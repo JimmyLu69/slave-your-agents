@@ -3,6 +3,24 @@
 @font-face{font-family:Fraunces;src:url('/fraunces.woff2') format('woff2');font-weight:100 900;font-display:swap}
 @font-face{font-family:Manrope;src:url('/manrope.woff2') format('woff2');font-weight:200 800;font-display:swap}
 
+#officeReports{position:fixed;top:109px;right:2.4%;width:min(307px,40vw);display:grid;gap:7px;z-index:2}
+#officeReports>div{display:flex;border-left:3px solid var(--tint);border-radius:8px;overflow:hidden;box-shadow:0 6px 24px #11282024;background:#162725ee;--tint:#9ce1b5}
+#officeReports .wait{--tint:#ffd28e}
+#officeReports .error{--tint:#ffad99}
+#officeReports button{background:none;color:#faf7ed;border:0;min-width:0;padding:11px;font:500 12px Manrope,"Microsoft YaHei";text-align:left}
+#officeReports button:hover{background:#fff1}
+#officeReports .reportOpen{flex:1}
+#officeReports b{font:700 13px/18px Manrope,'Microsoft YaHei',sans-serif;letter-spacing:0;color:var(--tint);float:left;margin-right:10px}
+#officeReports :is(span,strong){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#officeReports span{clear:both;color:#d8ded9;margin-top:5px}
+#officeReports strong{line-height:18px}
+@media(max-width:660px){#officeReports{top:130px;width:min(285px,84vw)}}
+#officeReports .reportDismiss{font-size:18px}
+#officeReports small{justify-self:end;padding:5px 9px;background:#162725de;border-radius:6px}
+body:has(aside:not([hidden]),dialog[open],#tour:not([hidden])) #officeReports,body.sighting #officeReports,body.caseView #officeReports{display:none}
+#employeeLabels>div.wait b,#employeeLabels>div.wait>div+div{color:#ffcf83}
+#employeeLabels>div.error b,#employeeLabels>div.error>div+div{color:#ffad99}
+#employeeLabels>div.report b,#employeeLabels>div.report>div+div{color:#9ce1b5}
 #employeeLabels{position:fixed;inset:0;pointer-events:none;overflow:hidden;font:500 12px/17px Manrope,"Microsoft YaHei",sans-serif}
 #employeeLabels>div{position:absolute;top:0;left:0;background:rgba(26,29,31,.87);border:1px solid #fff3;border-radius:7px;padding:5px 9px;box-shadow:0 3px 8px #10151024;white-space:nowrap}
 #employeeLabels>div::after{content:"";position:absolute;bottom:-5px;left:calc(50% - 4px);border:4px solid transparent;border-top-color:#222628;border-bottom:0}
@@ -317,6 +335,7 @@ aside textarea{min-height:67px;max-height:25vh;flex:none;resize:vertical;backgro
 <div id="guide"><button id="vinylOpen">黑胶</button><button id="graphics" title="点击切换画质">画质 · 中</button><button id="map">楼层导航　M</button><button data-meeting>全员会议　G</button><button id="projects">项目席位</button><button id="styleDesk">办公桌　B</button><button id="inspect">查验成果　I</button><button hidden data-trip="咖啡">Alex 喝咖啡</button><button hidden data-trip="饮水">饮水</button><button hidden data-trip="休息">休息</button></div>
 <div id="note">正在加载曼哈顿总部…</div><div id="tour" hidden><strong>曼哈顿总部　/　项目工作区 · 最多 60 席<i id="hideMap">关闭　×</i></strong><span>六人一组 · 随项目自动扩容　/　点击前往</span><em>接待区　/　东侧电梯厅</em></div>
 <section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
+<div id="officeReports" aria-live="polite"></div>
 <div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
 <div class="boardTop">
 <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#194e40"/><path d="M8 10h6v12H8zm10 0h6v5h-6zm0 9h6v3h-6z" fill="#e5f3e9"/></svg>

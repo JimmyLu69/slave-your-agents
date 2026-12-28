@@ -39,7 +39,13 @@ try{
  Date.now=()=>stamp()+24000
  const [idle]=(await get()).agents
  assert.equal(idle.busy,false)
+ assert.equal(idle.outcome,'done')
  assert.notEqual(version,get.version(idle.id))
  assert.equal(await get.recheck(idle.id,get.version(idle.id)),thread)
+ await appendFile(agent,line('event_msg',{type:'task_complete',root_turn_id:turn_id,error:{message:'private'}}))
+ Date.now=()=>stamp()+31000
+ const [failed]=(await get()).agents
+ assert.equal(failed.outcome,'error')
+ assert(!JSON.stringify(failed).includes('private'))
  console.log('Shared workspace, metadata filtering, end and idle OK')
 }finally{Date.now=stamp;await rm(base,{recursive:true,force:true})}

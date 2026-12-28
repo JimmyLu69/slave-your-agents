@@ -1,3 +1,5 @@
+import {phaseOf,phaseName,workHistory} from './task-panel.js'
+import {itemStage,toolStage} from './work-signals.mjs'
 import assert from 'node:assert/strict'
 import {mkdtemp,appendFile,stat,rm} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -38,7 +40,53 @@ try{
  assert.equal(three.messages.length,16)
  assert(three.image.stamp>one.image.stamp)
  assert.equal(three.messages.at(-1).text,'progress 21')
+ assert.equal(toolStage('exec_command','echo npm test'),'terminal')
+ assert.equal(toolStage('bash','cd ui && npm run test:browser'),'test')
+ assert.equal(itemStage({type:'commandExecution',command:'powershell -Command "pytest -q"'}),'test')
+ // Real Codex exec envelopes carry a script. Only a literal call counts.
+ const wrapped=input=>({type:'custom_tool_call',name:'exec',input})
+ assert.equal(itemStage(wrapped('text(await tools.exec_command({cmd:"node --test office.test.cjs",yield_time_ms:20000}))')),'test')
+ assert.equal(itemStage(wrapped('text(await tools.apply_patch(patch))')),'code')
+ assert.equal(itemStage(wrapped('const result = await tools.image_gen__imagegen({prompt:"test"})')),'image')
+ assert.equal(itemStage(wrapped('text("await tools.exec_command({cmd: node --test})")')),'work')
+ assert.equal(itemStage(wrapped('await tools.exec_command({cmd:variable})')),'terminal')
+ for(const [item,stage] of [
+  [{type:'reasoning',text:'hidden thoughts'},'think'],
+  [{type:'function_call',name:'exec_command',arguments:JSON.stringify({cmd:'npm test -- hidden'})},'test'],
+  [{type:'function_call_output',output:'hidden'},'work'],
+  [{type:'custom_tool_call',name:'apply_patch',input:'hidden'},'code'],
+  [{type:'image_generation_begin'},'image'],
+  [{type:'image_generation_call'},'review']
+ ]){
+  await appendFile(source,line(item))
+  const data=await read('first')
+  assert.equal(data.stage,stage)
+  assert(!JSON.stringify(data).includes('hidden'))
+ }
+ assert.equal((await feed.read(source,'first',await stat(source),false)).stage,undefined)
+ const tracker=workHistory()
+ const t={id:'t',status:'已完成',stage:'test'},a={id:'a',status:'工作中'}
+ assert.deepEqual(tracker.update([t,a],0),[])
+ assert.equal(phaseName(t),'本轮结束')
+ assert.equal(phaseOf(a),'work')
+ t.status='工作中';a.status='等待确认';a.busy=true
+ assert.deepEqual(tracker.update([t,a],100),['a'])
+ assert.equal(t.behavior,'test')
+ tracker.dismiss('a')
+ assert.deepEqual(tracker.update([a,t],200),[])
+ a.status='已停止';a.busy=false;t.status='已完成'
+ assert.deepEqual(tracker.update([a,t],300),['t'])
+ assert.equal(t.behavior,'report')
+ assert.deepEqual(tracker.update([a,t],9000),['t'])
+ assert.equal(t.behavior,'done')
+ assert.deepEqual(tracker.update([a,t],24500),[])
+ a.status='出错'
+ assert.deepEqual(tracker.update([t,a],25000),['a'])
+ assert.deepEqual(tracker.update([],26000),[])
+ assert.deepEqual(tracker.update([t],27000),[])
+ console.log('PASS: tool phases, privacy, task alerts and one-shot completion reports')
  process.env.SYA_PREVIEWS='off'
+ assert.equal((await read('first')).stage,undefined)
  assert.equal((await read('first')).messages,undefined)
  console.log('PASS: private roles, isolated images, appended messages, partial records, preview limits and opt-out')
 }finally{await rm(dir,{recursive:true,force:true})}

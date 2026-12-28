@@ -1,3 +1,4 @@
+import {itemStage} from './work-signals.mjs'
 import {picture,preview,visibleText} from './conversation.mjs'
 import {connect,input} from './codex-link.mjs'
 import {hash,directory} from './activity.mjs'
@@ -13,15 +14,17 @@ export function liveCodex(cwd,enabled,open=connect){
   if(thread.id!==threadId||!thread.cwd)return
   const id=hash('codex:'+threadId),project=await directory(thread.cwd)
   const status=thread.status?.type
-  if(status!=='active'&&status!=='idle')return
-  if(status==='idle'&&!known.has(id)&&open===connect)return
+  if(!['active','idle','systemError'].includes(status))return
+  if(status!=='active'&&!known.has(id)&&open===connect)return
   const {data}=await link.call('thread/turns/list',{threadId,limit:1,sortDirection:'desc',itemsView:'notLoaded'})
   const last=data[0]
   if(!last?.id||(status==='active')!==(last.status==='inProgress'))return
   const busy=status==='active'
+  const waiting=busy&&Array.isArray(thread.status.activeFlags)&&thread.status.activeFlags.some(f=>f==='waitingOnApproval'||f==='waitingOnUserInput')
+  const display=status==='systemError'?'出错':waiting?'等待确认':busy?'工作中':last.status==='completed'?'已完成':last.status==='failed'?'出错':last.status==='interrupted'?'已停止':'待命'
   const model=typeof thread.model==='string'&&/^[a-z0-9._:-]{2,64}$/i.test(thread.model)?{model:thread.model}:{}
-  const version=hash([threadId,last.id,status,project.key].join('/'))
-  return {threadId,turn:last.id,public:{id,project,...model,provider:'Codex',ref:threadId.slice(-8),control:true,busy,version,turnKey:hash(threadId+'/'+last.id),status:busy?'工作中':'待命'}}
+  const version=hash([threadId,last.id,status,waiting,project.key].join('/'))
+  return {threadId,turn:last.id,public:{id,project,...model,provider:'Codex',ref:threadId.slice(-8),control:true,busy,version,turnKey:hash(threadId+'/'+last.id),status:display,...waiting&&{canSteer:false}}}
  }
  async function refresh(){
   if(!enabled||Date.now()<retry)return []
@@ -80,8 +83,10 @@ export function liveCodex(cwd,enabled,open=connect){
     if(photo)image=photo
     if(text||photo)messages.push({role:user?'user':'assistant',text,at,image:photo||undefined})
    }
-   if(!messages.length)return
-   const detail=preview(messages,messages.at(-1).at,image)
+   const current=turn.items.findLast(i=>i.status==='inProgress')
+   if(!messages.length&&!current)return
+   const detail=preview(messages,messages.at(-1)?.at,image)
+   if(current&&saved.public.busy)detail.stage=itemStage(current)
    detail.messages=messages.slice(-16)
    previews.set(id,{version,until:Date.now()+2000,detail})
    return detail
@@ -98,6 +103,7 @@ export function liveCodex(cwd,enabled,open=connect){
      if(!now.public.busy)throw Error('没有运行中的任务')
      await link.call('turn/interrupt',{threadId,turnId:now.turn})
     }else{
+     if(now.public.canSteer===false)throw Error('请先在原客户端处理待确认请求')
      if(action==='continue')text='继续干活'
      else if(action!=='steer'||!text)throw Error('请填写追加指令')
      if(now.public.busy)await link.call('turn/steer',{threadId,expectedTurnId:now.turn,input:input(text)})

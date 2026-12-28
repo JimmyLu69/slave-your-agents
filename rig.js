@@ -436,6 +436,62 @@ function keyClearance(actor,wrist,s,tip){
  }
  return low
 }
+// One desk pose layer for the home and movable seats. Blend in the actor's
+// frame, then solve the wrist in world space against the animated portrait.
+const poseKeys=['think','image','test','error','wait','report','read','code','reply','work']
+function deskPose(actor,j,stage,t,dt,cam){
+ const p=actor.userData.deskPose??={clock:t}
+ if(actor.userData.physics)stage=null
+ p.stage=stage
+ for(const k of poseKeys){
+  const on=stage===k||(stage==='review'&&k==='image')||(stage==='terminal'&&k==='test')
+  p[k]=stage?T.MathUtils.damp(p[k]||0,Number(on),6,dt):0
+ }
+ p.clock+=dt*(.78+.62*p.code+.17*p.reply)
+ p.drive=p.code+p.reply+p.work*(.5+.5*Math.sin(t*1.9))
+ const {think,image,test,error,wait,report,read}=p
+ const focus=wait+report
+ if(!stage)return p
+ const a=actor.position
+ const angle=Math.atan2(cam.position.x-a.x,cam.position.z-a.z)-actor.rotation.y
+ const turn=focus*clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-1.08,1.08)
+ const scan=Math.sin(1.58*t)
+ j.Spine1.rotateY(.36*turn+image*.13*scan)
+ j.Spine1.rotateX(.146*think+.161*error-.137*image-.109*focus+.048*test)
+ j.Neck.rotateX(-.123*think-.155*focus+report*.106*Math.sin(t*5)+.04*test*scan-.075*image)
+ j.Neck.rotateZ(.109*think-.094*error)
+ j.Neck.rotateY(.62*turn+image*.22*scan+(test+read)*.074*Math.sin(3.5*t)+error*.088*Math.sin(5*t))
+ return p
+}
+function deskGesture(actor,j,bone,p,local,t){
+ const {think,error,wait,report}=p
+ const raised=wait+report,weight=think+error+raised
+ if(weight<.007)return
+ const hand=bone('Hand'),face=actor.userData.portrait
+ const goal=pos(hand).multiplyScalar(1-weight)
+ if(think)goal.addScaledVector(face.localToWorld(new V(-.068,-.094,.145)),think)
+ if(error)goal.addScaledVector(face.localToWorld(new V(-.118,.026,.124)),error)
+ if(raised){
+  const shoulder=pos(bone('Arm'))
+  const lift=wait/raised
+  goal.addScaledVector(shoulder.add(local(new V(-.179+.033*Math.sin(t*3.8),.162+.19*lift+.019*Math.sin(3*t),.191))),raised)
+ }
+ goal.add(local(new V(-.108,.082,.059)).multiplyScalar(Math.sin(weight*Math.PI)))
+ const axis=pos(bone('HandMiddle1')).sub(pos(hand)).normalize()
+ reachArm(bone,goal,local(new V(-.56,-1,.18)))
+ const dir=local(new V(raised*.23*Math.sin(t*4),raised,.094*raised))
+ if(think+error>.001)dir.add(new V(.24*think+.16*error,think+error,-.098*think-.31*error).applyQuaternion(face.getWorldQuaternion(new Q())))
+ aim(hand,bone('HandMiddle1'),axis.lerp(dir.normalize(),weight))
+ // Turn the palm toward the cheek before curling fingers onto the jaw.
+ if(think+error>.01){
+  const up=pos(bone('HandMiddle1')).sub(pos(hand)).normalize()
+  const across=pos(bone('HandIndex1')).sub(pos(bone('HandPinky1'))).projectOnPlane(up).normalize()
+  const target=new V(.72*think+.34*error,0,-think-error).applyQuaternion(face.getWorldQuaternion(new Q())).projectOnPlane(up).normalize()
+  const roll=Math.atan2(up.dot(across.clone().cross(target)),across.dot(target))
+  hand.rotateOnAxis(up.applyQuaternion(hand.getWorldQuaternion(new Q()).invert()),roll*(think+error))
+ }
+ fingers(j,'Right',.1+.31*think+.065*error-.066*raised,t)
+}
 function keyHands(actor,bone,s,sign,desk,time,amount,withdraw,near){
  const {x,z,keyboard,rise=0}=desk
  const beat=time*7.8,press=desk.stroke??Math.floor(beat),u=beat-Math.floor(beat)
@@ -830,13 +886,13 @@ function spectator(group,shapes,face,id,f,hair,number){
  const index=(f?3:0)+number%3,skin=face
  const width=1+.028*Math.sin(id*2.178),height=1+.021*Math.cos(id*3.193)
  const shape=new T.Vector4(.032*Math.sin(id*3.71)+(f?.029:-.048),.026*Math.cos(id*1.42),.035*Math.cos(id*2.82),.02*Math.sin(id*1.54))
- const motion=new T.Vector4()
+ const motion=new T.Vector4(),frown={value:0}
  const profile=new T.Vector4(...features[index],.5+.5*Math.sin(id*3.713))
  const fit=new T.Vector4(f?1:0,index===1?1:0,[16.6,15.6,17.9,18,15.8,15.8][index],.5+.5*Math.cos(id*2.27))
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.59,side:T.DoubleSide})
  mat.onBeforeCompile=shader=>{
- Object.assign(shader.uniforms,{fit:{value:fit},detailMap:{value:shapes.detailMap},eyeMap:{value:shapes.eyeMap},profile:{value:profile},shape:{value:shape},motion:{value:motion},skinColor:{value:skin},hairColor:{value:hair.color}})
- shader.vertexShader='attribute float part; uniform vec4 shape, motion, profile, fit; varying vec3 restPoint; varying float region;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ Object.assign(shader.uniforms,{frown,fit:{value:fit},detailMap:{value:shapes.detailMap},eyeMap:{value:shapes.eyeMap},profile:{value:profile},shape:{value:shape},motion:{value:motion},skinColor:{value:skin},hairColor:{value:hair.color}})
+ shader.vertexShader='attribute float part; uniform float frown; uniform vec4 shape, motion, profile, fit; varying vec3 restPoint; varying float region;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
  #include <begin_vertex>
  restPoint=position;region=part;
  float flank=abs(position.x),h=position.y;
@@ -877,6 +933,8 @@ function spectator(group,shapes,face,id,f,hair,number){
  float mid=fit.z-.0175*pow(abs(flank-31.),2.);
  float arch=15.9+fit.x*1.2+profile.w*1.9-.009*pow(abs(flank-31.),2.)-tail*fit.w*1.2;
  transformed.y+=arch-mid+(h-mid)*(.34-.27*fit.x);
+ transformed.y-=frown*(1.-tail)*3.8;
+ transformed.x-=frown*sign(position.x)*(1.-tail)*1.5;
  transformed.z+=.57;
  }else if(part<2.5){
  transformed.z-=motion.x*4.;
@@ -963,7 +1021,8 @@ function spectator(group,shapes,face,id,f,hair,number){
  lip.z+=2;lip.y+=shape.z*27
  let lod=2
  const closeKey=36+index
- head.userData.animate=(t,talking,distance)=>{
+ head.userData.animate=(t,talking,distance,pose)=>{
+ frown.value=pose?.error||0
  const near=distance<3.65+(lod>=2?.48:0)
  const next=distance<1.44+(lod===3?.24:0)?3:near?2:distance<9+(lod===1?.55:0)?1:0
  if(lod!==next){
@@ -974,7 +1033,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  }
  const phase=t+id*1.751,cycle=phase%(3.34+.29*(id%7))
  const closed=T.MathUtils.smoothstep(cycle,0,.072)*(1-T.MathUtils.smoothstep(cycle,.081,.204))
- motion.set(near?closed:0,.82+.12*Math.sin(phase*.69)+(talking?.29:0),.56*Math.sin(phase*1.63),.21*Math.cos(phase*1.39))
+ motion.set(near?closed:0,.82+.12*Math.sin(phase*.69)+((talking||pose?.report>.4)?.29:0),.56*Math.sin(phase*1.63),.21*Math.cos(phase*1.39))
  }
  return {mesh:head,point:lip}
 }
@@ -1635,7 +1694,6 @@ function staffFloor(scene,desks,library,limits,resources){
  m.drawn=true
  const local=v=>v.applyAxisAngle(new V(0,1,0),yaw)
  const time=t*(.9+i%7*.045)+i
- actor.userData.lip.mesh.userData.animate(time,m.talking,dist<2?dist:dist*[1.78,1.24,1][level])
  actor.userData.lip.cards.visible=dist<[5,7,9][level]
  j.Spine1.quaternion.copy(base.Spine1);j.Spine1.rotateX(.02+.015*Math.sin(time*2)+(typing?.092:0))
  // A brief glance towards someone beside the chair. Keep the wrists on the keys.
@@ -1651,6 +1709,8 @@ function staffFloor(scene,desks,library,limits,resources){
  balance(j,base,walk,local,lean)
  if(!typing&&!service&&!sit)j.Neck.rotateY(T.MathUtils.clamp(turnDelta*.24,-.43,.43))
  if(typing)j.Neck.rotateX(.134*read)
+ const pose=deskPose(actor,j,typing&&!m.talking?m.behavior:null,time,dt,cam)
+ actor.userData.lip.mesh.userData.animate(time,m.talking,dist<2?dist:dist*[1.78,1.24,1][level],pose)
  if(service){
  j.Neck.quaternion.copy(base.Neck)
  j.Neck.rotateX(.105+.151*service.nod-.238*service.sip-.058*service.swallow)
@@ -1699,7 +1759,8 @@ function staffFloor(scene,desks,library,limits,resources){
  }
  if(service&&s===-1)serveArm(actor,bone,m.cup,service)
  else if(dist<8)fingers(j,side,typing?.12:activity&&sit?.062:.18,time)
- if(typing||transfer&&withdraw<1)keyHands(actor,bone,s,sign,d,time,m.talking||!typing?0:1,withdraw,dist<6)
+ if(typing||transfer&&withdraw<1)keyHands(actor,bone,s,sign,d,pose.clock,pose.drive,withdraw,dist<6)
+ if(typing&&s===-1)deskGesture(actor,j,bone,pose,local,time)
  }
  if(stepping)locomotion(actor,j,m.legs,walk,activity?.height||0)
  brace(actor,j,dt,typing,sit>.5,local)
@@ -1913,7 +1974,6 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  const point=conference?.at||at
  alex.position.set(point.x,h+walk.bob,point.z)
  const local=v=>v.applyAxisAngle(new V(0,1,0),yaw)
- alex.userData.lip.mesh.userData.animate(t,open,cam.position.distanceTo(at))
  const typing=alex.visible&&!conference&&phase==='desk'&&(busy||holdDesk>0)
  desks[14].keyboard.release()
  active=T.MathUtils.damp(active,typing?1:0,9,dt)
@@ -1924,6 +1984,8 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  b.Spine1.rotateX(-.24*flinch);b.Neck.rotateY(.26*flinch)
  }
  balance(b,rest,walk,local,lean)
+ const pose=deskPose(alex,b,typing?drink.workPhase:null,t,dt,cam)
+ alex.userData.lip.mesh.userData.animate(t,open,cam.position.distanceTo(at),pose)
  const service=!conference&&phase==='pause'&&trip!=='休息'?serveMotion(age,drinkDuration-age):null
  cup.visible=!!service?.held
  if(service){
@@ -1950,7 +2012,8 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  const holding=!!service&&s===-1
  if(!walk.weight&&!sit)relaxedArm(alex,bone,s,local,t)
  fingers(b,side,holding?.52:.085+active*.055,t)
- if(withdraw<1)keyHands(alex,bone,s,1,desks[14],t,typing?active:0,withdraw,true)
+ if(withdraw<1)keyHands(alex,bone,s,1,desks[14],pose.clock,pose.drive*active,withdraw,true)
+ if(typing&&s===-1)deskGesture(alex,b,bone,pose,local,t)
  if(conference&&sit>.05){
   const lap=pos(bone('UpLeg')).lerp(pos(bone('Leg')),.65).add(local(new V(s*.02,.118,0)))
   reachArm(bone,pos(hand).lerp(lap,sit),local(new V(s*.56,-1,-.45)))

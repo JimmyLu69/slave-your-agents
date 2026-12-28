@@ -193,6 +193,30 @@ try{
  }
  await p.unroute('**/activity',occupancy)
  console.log('PASS: map, executive desk, external seat allocation and expansion to 60 then back to zero')
+ // Only structured events drive gestures. Test both seat types and the
+ // pointer-lock shortcut without speaking to any real agent.
+ const studio={name:'Studio',key:'studio'}
+ let finished=false
+ const signals=route=>route.fulfill({json:{agents:[
+  {id:'lead',provider:'Codex',project:studio,busy:!finished,status:finished?'已完成':'等待确认',answer:'Preview ready'},
+  {id:'member',provider:'Claude',project:studio,busy:!finished,status:finished?'出错':'工作中',stage:'test'}
+ ]}})
+ await p.route('**/activity',signals)
+ await p.waitForFunction(()=>qa.drawRig.actor.userData.deskPose?.wait>.65&&qa.staff.team[0]?.sessionView?.status==='运行测试')
+ await p.click('#close')
+ await p.waitForSelector('#officeReports .wait')
+ assert.match(await p.textContent('#state'),/1 需关注/)
+ await p.keyboard.press('j')
+ await p.waitForSelector('[data-task="lead"][aria-pressed=true]')
+ assert.equal(await p.locator('#officeReports .wait').count(),0)
+ finished=true
+ await p.waitForFunction(()=>qa.drink.workPhase==='report'&&qa.staff.team[0]?.behavior==='error')
+ await p.click('#close')
+ await p.click('#officeReports .error .reportOpen')
+ await p.waitForSelector('[data-task="member"][aria-pressed=true]')
+ assert.equal(await p.locator('#officeReports .done span').textContent(),'Preview ready')
+ await p.unroute('**/activity',signals)
+ console.log('PASS: waiting pose, live stage on desk, task-specific alerts and completion')
  // Simulate both desktop capability levels without addressing a real thread.
  const project={name:'Desktop fixture',key:'desktop-test'}
  let busy=true,stops=0

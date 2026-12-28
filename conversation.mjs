@@ -1,3 +1,4 @@
+import {itemStage} from './work-signals.mjs'
 import {open} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 
@@ -83,6 +84,7 @@ async function tail(file,id,info,prev,active){
  const floor=Math.max(incremental?prev.offset:0,info.size-(active?96:16)*1024*1024)
  let end=info.size,offset=end,rest=Buffer.alloc(0),skip=false
  const latest=[]
+ let stage
  try{
   while(end>floor){
    const start=Math.max(floor,end-1024*1024)
@@ -102,6 +104,17 @@ async function tail(file,id,info,prev,active){
     const line=block.subarray(left+1,right)
     right=left
     if(skip){skip=false;continue}
+    if(active&&!stage){
+     const head=line.toString('utf8',0,Math.min(180,line.length))
+     if(/"type":"(?:response_item|event_msg)"/.test(head)){
+      // A large result can end the current tool. Read its kind without
+      // decoding a base64 image or megabytes of console output.
+      if(line.length>=65536){
+       const kind=head.match(/"payload":\{"type":"(\w+)"/)?.[1]
+       stage=itemStage({type:kind})
+      }else try{stage=itemStage(JSON.parse(line.toString()).payload)}catch{}
+     }
+    }
     if(line.length>17e6)continue
     if(latest.length>=16&&(!line.includes('image')||image&&(!incremental||image!==prev.image)))continue
     const m=readMessage(line,id)
@@ -121,7 +134,7 @@ async function tail(file,id,info,prev,active){
    if(m.image)last.image=m.image
   }else messages.push(m)
  }
- return {size:info.size,time:info.mtimeMs,ino:info.ino,offset,messages:messages.slice(-16),image}
+ return {size:info.size,time:info.mtimeMs,ino:info.ino,offset,messages:messages.slice(-16),image,stage:stage||(incremental?prev.stage:undefined)}
 }
 export function conversations(){
  const cache=new Map()
@@ -133,7 +146,7 @@ export function conversations(){
     row=await tail(file,id,info,row,active)
     cache.set(id,row)
    }
-   return preview(row.messages,info.mtimeMs,row.image)
+   return {...preview(row.messages,info.mtimeMs,row.image),...active&&row.stage&&{stage:row.stage}}
   },
   prune(ids){for(const id of cache.keys())if(!ids.has(id))cache.delete(id)}
  }

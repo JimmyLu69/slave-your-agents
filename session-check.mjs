@@ -48,17 +48,17 @@ try{
    if(method==='thread/loaded/list')return {data:[...turns.keys()]}
    if(method==='thread/read'){
     assert.equal(p.includeTurns,false)
-    return {thread:{id:p.threadId,cwd,preview:'private',status:{type:turn?'active':'idle'}}}
+    return {thread:{id:p.threadId,cwd,preview:'private',status:{type:turn==='broken'?'systemError':turn?'active':'idle',activeFlags:turn==='one'?['waitingOnApproval']:[]}}}
    }
    if(method==='thread/turns/list'){
     if(p.itemsView==='full')return {data:[{id:turn||'prior',items:[
      {type:'userMessage',content:[{type:'text',text:'show '+p.threadId}]},
-     {type:'commandExecution',command:'private'},
+     {type:'commandExecution',status:'inProgress',command:'npm test -- private'},
      {type:'reasoning',text:'private'},
      {type:'agentMessage',text:'reply to '+turn}
     ]}]}
     assert.equal(p.itemsView,'notLoaded')
-    return {data:[{id:turn||'prior',status:turn?'inProgress':'interrupted'}]}
+    return {data:[{id:turn||'prior',status:turn==='broken'?'failed':turn?'inProgress':'interrupted'}]}
    }
    calls.push([method,p])
   }
@@ -68,8 +68,12 @@ try{
  assert.equal(agents.length,2)
  assert(!JSON.stringify(agents).includes('private'))
  const [one,two]=agents
+ assert.equal(one.status,'等待确认')
+ assert.equal(one.canSteer,false)
+ await assert.rejects(link.control(one.id,'steer','hello',one.version),/待确认/)
  if(process.env.SYA_PREVIEWS!=='off'){
   const detail=await link.details(two.id,two.version)
+  assert.equal(detail.stage,'test')
   assert.equal(detail.messages.length,2)
   assert.equal(detail.messages[1].text,'reply to two')
   assert(!JSON.stringify(detail).includes('private'))
@@ -83,9 +87,14 @@ try{
  await assert.rejects(link.control(one.id,'stop','',one.version))
  const idle=(await link.list()).find(a=>a.id===one.id)
  assert.equal(idle.busy,false)
+ assert.equal(idle.status,'已停止')
  await link.control(idle.id,'continue','',idle.version)
  assert.equal(calls[2][0],'turn/start')
  assert.equal(calls[2][1].threadId,'first')
+ turns.set('first','broken')
+ const failed=(await link.list()).find(a=>a.id===one.id)
+ assert.equal(failed.status,'出错')
+ assert.equal(failed.busy,false)
  link.dispose()
  console.log('Parallel queues, cancellation, context isolation and live proxy routing OK')
 }finally{

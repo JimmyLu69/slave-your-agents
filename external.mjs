@@ -77,7 +77,7 @@ export function externalSessions(cwd,available,managed){
   const found=await desktop.discover(snapshot.agents.filter(a=>!direct.has(a.id)))
   for(const a of snapshot.agents){
    if(claude.manages(a.id))continue
-   const t={...a,busy:a.busy!==false,status:a.busy===false?(a.interrupted?'已停止':'待命'):'工作中'}
+   const t={...a,busy:a.busy!==false,status:a.busy===false?(a.interrupted?'已停止':a.outcome==='error'?'出错':a.outcome==='done'?'已完成':'待命'):'工作中'}
    const route=found.get(a.id)
    const version=route?.version||queueOK&&activity.version(a.id)
    if(version){

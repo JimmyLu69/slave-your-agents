@@ -1,3 +1,4 @@
+import {toolStage} from './work-signals.mjs'
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {readFileSync,accessSync,constants,statSync} from 'node:fs'
@@ -72,7 +73,7 @@ export function acpSession(name,cwd,argv=command(name)){
  delete env.OPENCODE_SERVER_PASSWORD
  const child=spawn(bin,args,{cwd,env,windowsHide:true,stdio:['pipe','pipe','pipe']})
  const pending=new Map()
- let serial=0,sessionId,dead=false,output,ready
+ let serial=0,sessionId,dead=false,output,ready,stage
  function close(){
   if(dead)return
   dead=true
@@ -113,6 +114,11 @@ export function acpSession(name,cwd,argv=command(name)){
   }
   if(m.method==='session/update'&&sessionId&&m.params?.sessionId===sessionId){
    const u=m.params.update
+   if(u?.sessionUpdate==='agent_thought_chunk')stage?.('think')
+   if(['tool_call','tool_call_update'].includes(u?.sessionUpdate)){
+    if(['completed','failed'].includes(u.status))stage?.('work')
+    else if(u.kind)stage?.(toolStage(u.kind,u.rawInput?.command))
+   }
    if(u?.sessionUpdate==='agent_message_chunk'&&u.content?.type==='text'&&typeof u.content.text==='string')output?.(u.content.text)
    return
   }
@@ -131,7 +137,7 @@ export function acpSession(name,cwd,argv=command(name)){
  }
  return {
   close,get dead(){return dead},
-  async prompt(text,signal,append){
+  async prompt(text,signal,append,onStage){
    let timer
    function abort(){
     if(!sessionId)return close()
@@ -140,7 +146,7 @@ export function acpSession(name,cwd,argv=command(name)){
    }
    signal.throwIfAborted()
    signal.addEventListener('abort',abort,{once:true})
-   output=append
+   output=append;stage=onStage
    try{
     ready??=init().catch(e=>{close();throw e})
     await ready
@@ -148,7 +154,7 @@ export function acpSession(name,cwd,argv=command(name)){
     const result=await request('session/prompt',{sessionId,prompt:[{type:'text',text}]},0)
     if(result?.stopReason==='cancelled'&&!signal.aborted)throw Error('ACP 任务已取消')
    }finally{
-    clearTimeout(timer);output=null;signal.removeEventListener('abort',abort)
+    clearTimeout(timer);output=null;stage=null;signal.removeEventListener('abort',abort)
    }
   }
  }

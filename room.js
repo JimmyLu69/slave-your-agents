@@ -1,4 +1,4 @@
-import {taskPanel} from './task-panel.js'
+import {taskPanel,phaseName} from './task-panel.js'
 import {vinylDeck,fractures} from './studio-tools.js'
 import {mergeGeometries} from './utils/BufferGeometryUtils.js'
 import {pitMark,finishModel,createBallistics,positionMagazine,dressGear} from './firearms.js'
@@ -1861,19 +1861,22 @@ function paintConversation(g,m,side=0){
  g.restore()
  return true
 }
+function currentLog(t){
+ return t.number&&['terminal','test','error'].includes(t.behavior)?t.log?.slice(-1800):''
+}
 function syncConversationDesk(m,t){
  if(!t||!m.live)return
  const msg=t.messages?.at(-1),src=t.image?.url
- const body=t.stream||msg?.text||t.answer||t.current||t.title||'当前连接未提供会话正文'
+ const log=currentLog(t),body=log||t.stream||msg?.text||t.answer||t.current||t.title||'当前连接未提供会话正文'
  const request=t.messages?.findLast(r=>r.role==='user')?.text||t.current||t.title||'等待指令'
  const stamp=t.updatedAt||t.startedAt
  const time=stamp?new Date(stamp).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'实时'
  const photoTime=t.image?.stamp?new Date(t.image.stamp).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):''
- const key=JSON.stringify([t.id,t.status,body,src,request,time,t.project.key,photoTime])
+ const key=JSON.stringify([t.id,phaseName(t),body,src,request,time,t.project.key,photoTime])
  if(m.sessionView?.key===key)return
  const old=m.sessionView
  const view={key,id:t.id,provider:t.provider,project:t.project.name,ref:t.ref||'#'+t.number,
-  name:m.name,body,request,status:t.status,time,photoTime,src,label:t.stream||msg?.role==='assistant'?'最新回复':'当前任务'}
+  name:m.name,body,request,status:phaseName(t),time,photoTime,src,label:log?'任务日志':t.stream||msg?.role==='assistant'?'最新回复':'当前任务'}
  m.sessionView=view
  const redraw=()=>{
   const desk=m.reserved
@@ -3633,6 +3636,10 @@ onkeydown=e=>{
  if($('#review').open)return reviews.keydown(e)
  if(projectDialog.open||$('#playback').open)return
  if($('#projectsPanel').open)return
+ if(e.code==='KeyJ'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&drawer.hidden&&$('#officeReports')?.offsetHeight){
+  $('#officeReports .reportOpen')?.click()
+  return
+ }
  if(atDesk()){
  if(e.isComposing)return
  if(e.key==='Escape'||e.key==='Tab'&&!['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName)){
@@ -4192,11 +4199,12 @@ function applyActivity(data){
   staff.team.push(m)
  }
  m.onDuty=agent.busy;m.liveStatus=agent.status
+ m.atWork=m.onDuty||agent.reporting||['等待确认','出错'].includes(agent.status)
  m.request=agent.project;m.provider=agent.provider;m.liveModel=agent.model;m.linked=!!(agent.number||agent.control);m.liveTitle=agent.title
  }
  replan()
  for(const m of staff.team)if(m.live){
-  if(m.onDuty)staff.work(m,m.liveTitle||m.project.name+' · 本机任务')
+  if(m.atWork)staff.work(m,m.liveTitle||m.project.name+' · 本机任务')
   else staff.rest(m,true)
  }
  const total=staff.team.filter(m=>m.live&&m.onDuty).length
@@ -4205,7 +4213,7 @@ function applyActivity(data){
  previousActivity=token
  if($('#projectsPanel').open)showProjects()
 }
-const states={work:'在岗 · 正在敲键盘',out:'起身离席',break:'休息中',return:'返回工位',in:'准备就座'}
+const states={work:'在岗',out:'起身离席',break:'休息中',return:'返回工位',in:'准备就座'}
 // The badge belongs to the person, not to a desk. Project the animated skull
 // after pose evaluation, including while the player orbits in third person.
 function employeeLabels(){
@@ -4241,7 +4249,14 @@ function employeeLabels(){
  p.y+=.077
  r.dir.subVectors(p,view.position).normalize()
  point.copy(p);point.y+=.18
+ // Leave the hand visible during an approval request. Keep the original
+ // face anchor if the extended label would go off screen in a scope.
+ const lift=.235*(r.actor.userData.deskPose?.wait||0)
+ point.y+=lift
  point.project(view)
+ if(lift>.001&&point.y>1-330/h){
+  point.copy(p);point.y+=.18;point.project(view)
+ }
  if(Math.abs(point.x)>.98||point.y>1||point.y<-.84||point.z<0||point.z>1)continue
  const x=(point.x+1)*w*.5,y=(1-point.y)*h*.5
  // Rank by projected face rather than a fixed FOV approximation when zoomed.
@@ -4270,13 +4285,13 @@ function employeeLabels(){
  placed.push({left,top,right:left+width,bottom:top+height})
  r.draw=true
  const working=m?m.onDuty:busy
- const status=m?m.liveStatus:drawRig.status
+ const status=m?m.liveStatus:phaseName(state)
  const task=m?(working?(m.live?(m.liveTitle||(m.linked?'本机任务 · 联动':'本机任务 · 只读')):m.task||m.profile.problem):status):
- busy?state.current||state.title||'工作中':drawRig.away?status:state.status||'待命'
+ busy?state.current||state.title||status:status
  put(r.model,m?m.liveModel||m.provider:state.model||'Codex')
  put(r.project,m?.project.name||fixed.project)
- put(r.task,String(task).replace(/\s+/g,' ').slice(0,54))
- const style=(compact?'far':focus?'focus':'')+(working?' active':'')
+ put(r.task,(working&&task!==status?status+' · ':'')+String(task).replace(/\s+/g,' ').slice(0,54))
+ const style=(compact?'far':focus?'focus':'')+(working?' active':'')+' '+(m?m.behavior:drink.workPhase)
  if(tag.className!==style)tag.className=style
  tag.style.width=width+'px'
  tag.style.transform='translate('+Math.round(left)+'px,'+top+'px)'
@@ -5367,7 +5382,7 @@ function frame(ms){
  if(distance<best){best=distance;caseDesk=d}
  }
  }
- const count=staff.team.filter(m=>m.onDuty).length+Number(busy&&drink.hasLead)
+ const count=staff.team.filter(m=>m.onDuty&&!['wait','conflict'].includes(m.behavior)).length+Number(busy&&drink.hasLead&&!['wait','conflict'].includes(drink.workPhase))
  $('#staffCount').textContent=meeting?meeting.count+' 人参会':count+' / '+(staff.team.length+Number(drink.hasLead))+' 工作中'
  if(drink.air||drink.crawl||drink.jumpFrame!=null)target=null
  if(drink.action)target={name:({executive:'管理所有 Agent',toilet:'起身',lift:'放回哑铃',run:'停止跑步',rest:'起身',wash:'关水',flush:'结束冲水',eat:'离座'})[drink.action.type]}
@@ -5390,7 +5405,7 @@ function frame(ms){
  updateFootShadows(drink.camera||cam)
  effects(dt)
  showThrow()
- drawRig.render(renderer,cam,t,dt,!!(a||b),!drawer.hidden,busy)
+ drawRig.render(renderer,cam,t,dt,!!(a||b),!drawer.hidden,busy||['wait','error','report'].includes(drink.workPhase))
  badges.draw();reviews.afterFrame();requestAnimationFrame(frame)
 }
 const reviews=createReview()
@@ -5458,9 +5473,9 @@ function paintOutputs(){
  log.fillStyle='#1c3133';log.fillRect(0,0,896,78)
  log.fillStyle='#d8e6de';log.font='600 27px Manrope';log.fillText('SESSION   /   '+(state.provider||'Codex').toUpperCase(),36,51,600)
  log.fillStyle=online?'#9be1c2':'#fabe90';log.font='600 24px Manrope,Microsoft YaHei'
- log.fillText(online?state.status:'OFFLINE',717,51,140)
+ log.fillText(online?phaseName(state):'OFFLINE',717,51,140)
  log.fillStyle='#c4dccb';log.font='23px Consolas'
- const lines=((state.messages?.map(m=>(m.role==='user'?'你   ':state.provider+'   ')+(m.text||'〔图片〕')).join('\n')||state.log||'')+(state.stream?'\n'+state.stream:'')).split('\n').flatMap(row=>row.match(/.{1,56}/gu)||[''])
+ const lines=((currentLog(state)||state.messages?.map(m=>(m.role==='user'?'你   ':state.provider+'   ')+(m.text||'〔图片〕')).join('\n')||state.log||'')+(state.stream?'\n'+state.stream:'')).split('\n').flatMap(row=>row.match(/.{1,56}/gu)||[''])
  if(state.log||state.stream||state.messages?.length)lines.slice(-12).forEach((line,i)=>log.fillText(line,36,119+32*i,827))
  else{
  log.fillStyle='#a3bfb9';log.font='26px Manrope';log.fillText('LOCAL WORKSPACE',36,151)
@@ -5481,16 +5496,23 @@ taskBoard=taskPanel(data=>{
  online=data.online;drink.connected=online
  state=data.state
  drink.hasLead=!!state.conversation
+ drink.workPhase=state.behavior||'idle'
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=!drink.hasLead||!!meeting
  busy=state.busy??['工作中','停止中'].includes(state.status)
  if(data.local)applyActivity({local:data.local,agents:data.agents})
  if(connected!==online)updateExecutive()
  if(fixed.provider!==(state.provider||'Codex'))markDesk(fixed,null,state.project||localProject)
- $('#state').textContent=online?'Agent 工作台　'+data.count+' / '+data.total+(data.count?' 工作中':' 待命')+'　 Tab':'工作台 · 连接中断'
- for(const m of staff.team)if(m.live)syncConversationDesk(m,taskBoard.get(m.live))
+ $('#state').textContent=online?'Agent 工作台　'+data.count+' / '+data.total+(data.issues?' 工作中 · '+data.issues+' 需关注':data.count?' 工作中':' 待命')+'　 Tab':'工作台 · 连接中断'
+ for(const m of staff.team)if(m.live){
+  const task=taskBoard.get(m.live)
+  if(!task)continue
+  m.behavior=task.behavior
+  m.liveStatus=phaseName(task)
+  syncConversationDesk(m,task)
+ }
  if(meeting)tickMeeting(performance.now())
  reviews.sync(data.workspaces)
- if(connected!==online||last.id!==state.id||last.stream!==state.stream||last.messages?.at(-1)?.text!==state.messages?.at(-1)?.text||last.status!==state.status||last.log!==state.log||last.revision!==state.revision||last.answer!==state.answer||last.image?.url!==state.image?.url)paintOutputs()
+ if(connected!==online||last.id!==state.id||last.behavior!==state.behavior||last.stream!==state.stream||last.messages?.at(-1)?.text!==state.messages?.at(-1)?.text||last.status!==state.status||last.log!==state.log||last.revision!==state.revision||last.answer!==state.answer||last.image?.url!==state.image?.url)paintOutputs()
 },id=>staff.team.find(m=>m.live===id)?.name)
 // A dossier is scoped to a project identity, never a seat number.
 function createReview(){

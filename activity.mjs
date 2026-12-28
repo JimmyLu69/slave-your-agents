@@ -48,15 +48,16 @@ async function codex(file,info,cache){
   const marker=markers.at(-1)
   active=marker[1]==='task_started'
   const line=block.slice(marker.index,marker.index+4096).trimStart().split('\n',1)[0]
-  let sequence
+  let sequence,kind=marker[1]
   try{
    const event=JSON.parse(line).payload
+   if(kind==='task_complete'&&event.error)kind='turn_failed'
    sequence=event.turn_id||event.turn_attribution?.turn_id||event.root_turn_id
   }catch{
    sequence=line.match(/"turn_id"\s*:\s*"([a-f0-9-]{36})"/i)?.[1]
   }
   if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(sequence))sequence=undefined
-  turn=sequence&&marker[1]+sequence
+  turn=sequence&&kind+sequence
   break
  }
  if(start===floor)break
@@ -73,7 +74,7 @@ async function claude(file,managed){
  if(!Number.isSafeInteger(data.pid)||data.pid<=0||!data.cwd||!['busy','working','running','active','thinking','executing'].includes(data.status))return
  if(managed(data.sessionId))return
  process.kill(data.pid,0)
- return {id:hash('claude:'+data.sessionId+':'+data.pid),provider:'Claude',...modelTag(data.model),project:await directory(data.cwd)}
+ return {id:hash('claude:'+data.sessionId+':'+data.pid),provider:'Claude',...data.status==='thinking'&&{stage:'think'},...modelTag(data.model),project:await directory(data.cwd)}
 }
 export function activities(cwd,home=homedir(),managed=()=>false){
  const cache=new Map(),feed=conversations()
@@ -99,7 +100,7 @@ export function activities(cwd,home=homedir(),managed=()=>false){
    const version=hash([thread,turn,a.project.key,'queue'].join('/'))
    next.set(a.id,{file:f,thread,turn,version,desktop:a.desktop})
    const detail=await feed.read(f,a.id,info,a.busy).catch(()=>({updatedAt:info.mtimeMs}))
-   agents.push({...a,...detail,ref:thread.slice(-8),interrupted:turn.startsWith('turn_aborted')})
+   agents.push({...a,...detail,ref:thread.slice(-8),interrupted:turn.startsWith('turn_aborted'),outcome:turn.startsWith('task_complete')?'done':turn.startsWith('turn_failed')?'error':undefined})
   }else agents.push(a)
  }
  }catch{}

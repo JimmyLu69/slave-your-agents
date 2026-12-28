@@ -1,3 +1,4 @@
+import {itemStage} from './work-signals.mjs'
 import {picture} from './conversation.mjs'
 import {randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
@@ -54,7 +55,7 @@ export function office(projects,available,emit){
    if(!running)return
    clearTimeout(stopTimer)
    running=false;ctrl=null;previousTurn=turn;turn=null
-   state.status=status
+   state.status=status;state.stage='';pendingTools.clear()
    if(provider!=='Codex'&&state.answer)message('assistant',state.answer)
    state.stream=''
    if(status!=='已完成'&&queue.length){
@@ -76,18 +77,31 @@ export function office(projects,available,emit){
     if(!disposed&&state.round===round){state.diff=diff;publish()}
    })
   }
+  const pendingTools=new Map()
+  function setStage(stage){
+   if(!running||!stage||state.stage===stage)return
+   state.stage=stage;publish()
+  }
   function event(method,q){
    if(!running||!thread||q.threadId&&q.threadId!==thread)return
    const turnId=q.turnId||q.turn?.id
    if(turn&&turnId&&turnId!==turn)return
    if(!turn&&turnId&&previousTurn===turnId)return
    if(method==='turn/started'&&turnId){turn=turnId;publish()}
+   if(method==='item/started'&&q.item){
+    const stage=itemStage(q.item)||'work'
+    if(q.item.id)pendingTools.set(q.item.id,stage)
+    setStage(stage)
+   }
    if(method==='item/agentMessage/delta'){
+    state.stage='reply'
     state.stream=((state.stream||'')+q.delta).slice(-6000)
     publish(q.delta)
    }
    if(method==='item/completed'&&q.item){
     const i=q.item
+    pendingTools.delete(i.id)
+    setStage([...pendingTools.values()].at(-1)||(i.type==='imageGeneration'?'review':'work'))
     if(i.type==='agentMessage'){
      state.answer=i.text.slice(-8000);state.stream=''
      message('assistant',i.text)
@@ -129,7 +143,7 @@ export function office(projects,available,emit){
    running=true;turn=null;prompt=text
    const round=++state.round
    message('user',text)
-   Object.assign(state,{stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now()})
+   Object.assign(state,{stage:'work',stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now()})
    if(ws.running++===0)ws.files.start()
    publish((round===1?'› ':'\n↳ ')+text+'\n')
    if(provider==='Codex'){
@@ -146,6 +160,7 @@ export function office(projects,available,emit){
     '本会话近期记录\n'+history.map(h=>h.role+' '+h.content).join('\n').slice(-11000)+'\n最新任务\n':''
    const append=part=>{
     if(!running||signal.aborted||state.round!==round)return
+    state.stage='reply'
     state.answer=(state.answer+part).slice(-16000)
     state.stream=state.answer.slice(-6000)
     publish(part)
@@ -153,7 +168,7 @@ export function office(projects,available,emit){
    const run=async()=>{
     if(!isACP(provider))return dispatch(provider,context+text,cwd,signal,append,{session:id,resume:started,history,conversation})
     if(!acp||acp.dead)acp=acpSession(provider,cwd)
-    return acp.prompt(context+text,signal,append)
+    return acp.prompt(context+text,signal,append,stage=>{if(round===state.round&&!signal.aborted)setStage(stage)})
    }
    run().then(result=>{
     if(provider==='Antigravity'&&result)conversation=result

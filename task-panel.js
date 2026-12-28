@@ -1,5 +1,38 @@
 const $=s=>document.querySelector(s)
 const active=t=>t.busy??['工作中','停止中'].includes(t.status)
+const stageNames={think:'思考中',code:'编辑代码',image:'生成图片',review:'查看图片',test:'运行测试',read:'查阅资料',terminal:'执行命令',reply:'正在回复',work:'工作中',wait:'等待确认',error:'出错',done:'本轮结束',report:'本轮汇报',idle:'待命',stop:'已停止',stopping:'停止中',conflict:'多个来源'}
+export function phaseOf(t){
+ if(!t)return 'idle'
+ const terminal={'等待确认':'wait','多个来源':'conflict','出错':'error','已完成':'done','已停止':'stop','停止中':'stopping'}
+ if(Object.hasOwn(terminal,t.status))return terminal[t.status]
+ if(!active(t))return 'idle'
+ return ['think','code','image','review','test','read','terminal','reply'].includes(t.stage)?t.stage:t.stream?'reply':'work'
+}
+export function phaseName(t){return stageNames[t?.behavior||phaseOf(t)]}
+// Status history follows the conversation, including when it changes seats.
+// A loaded archive is not a new completion, and an idle/disconnected worker
+// does not imply success. Keep reports readable beyond the brief gesture.
+export function workHistory(){
+ const seen=new Map(),alerts=new Map()
+ function update(tasks,now){
+  const current=new Set()
+  for(const t of tasks){
+   const phase=phaseOf(t),old=seen.get(t.id)
+   current.add(t.id)
+   if(!old||old.phase!==phase){
+    alerts.delete(t.id)
+    const done=phase==='done'&&old?.running
+    if(done||phase==='wait'||phase==='error')alerts.set(t.id,{phase,until:done?now+24000:Infinity})
+    seen.set(t.id,{phase,running:!!active(t)&&phase!=='stopping',report:done?now+8500:0})
+   }
+   t.behavior=seen.get(t.id).report>now?'report':phase
+   if(alerts.get(t.id)?.until<=now)alerts.delete(t.id)
+  }
+  for(const id of seen.keys())if(!current.has(id)){seen.delete(id);alerts.delete(id)}
+  return [...alerts].sort((a,b)=>Number(a[1].phase==='done')-Number(b[1].phase==='done')).map(([id])=>id)
+ }
+ return {update,dismiss:id=>alerts.delete(id)}
+}
 export function taskPanel(change,seatName){
  const picker=$('#deskAgent'),workspace=$('#workspace'),input=$('aside textarea'),rows=$('#taskRows')
  const owned=new Map(),external=new Map(),projects=new Map(),drafts=new Map(),pending=new Set()
@@ -56,7 +89,7 @@ export function taskPanel(change,seatName){
    for(const t of tasks){
     const seat=who(t)
     const tag=[seat,mode(t),t.ref].filter(Boolean).join(' · ')
-    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),t.status+(t.queued?' +'+t.queued:''),active(t),tag,shortTime(t.updatedAt||t.startedAt),group(t)])
+    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),phaseName(t)+(t.queued?' +'+t.queued:''),active(t),tag,shortTime(t.updatedAt||t.startedAt),group(t)])
    }
   }
   const token=JSON.stringify(entries)+String(!!items.length)
@@ -149,7 +182,7 @@ export function taskPanel(change,seatName){
   $('#stop').textContent=task?.desktopStop&&pending.has(selected)?'处理中…':'中断'
   $('#openDesktop').hidden=!queueOnly||!task?.desktop||!busy||readOnly
   $('#openDesktop').disabled=disabled
-  $('#stop').disabled=disabled||!working&&!task?.worker
+  $('#stop').disabled=disabled||!working&&!task?.worker&&task?.status!=='等待确认'
   $('#resume').hidden=newTask||readOnly||busy
   $('#resume').textContent=queueOnly?'排队继续':'继续'
   $('#resume').disabled=disabled
@@ -157,7 +190,7 @@ export function taskPanel(change,seatName){
   $('#closeTask').disabled=disabled
   input.hidden=$('#urge').hidden=readOnly||!!task?.stopOnly
   input.placeholder=newTask?'输入新任务。可并行派发给多名 Agent。':working&&queued?'当前轮结束后，按顺序处理补充要求。':'补充当前会话的要求，或点继续发送「继续干活」。'
-  const label=task?[who(task),task.provider,mode(task),task.status].filter(Boolean).join('  ·  '):newTask?'派发新任务':'此会话已离线'
+  const label=task?[who(task),task.provider,mode(task),phaseName(task)].filter(Boolean).join('  ·  '):newTask?'派发新任务':'此会话已离线'
   $('#taskTitle').textContent=label
   $('#taskIcon').textContent=task?.provider?.[0]||'+'
   $('#taskIcon').dataset.provider=name
@@ -187,7 +220,38 @@ export function taskPanel(change,seatName){
   $('#output').textContent=image?'查看会话图片 ↗':''
   $('#output').onclick=()=>showImage(image,task?.answer||'')
  }
+ const history=workHistory(),inbox=$('#officeReports')
+ let noticeKey=''
+ function reports(ids){
+  const items=ids.slice(0,3).map(id=>{
+   const task=get(id),phase=phaseOf(task)
+   const headline=(who(task)||task.provider)+' · '+task.project.name
+   const last=task.messages?.at(-1)
+   const detail=phase==='done'?task.answer||(last?.role==='assistant'&&last.text)||'查看本轮产出':
+    phase==='wait'?'请在原客户端确认请求':'查看会话与错误信息'
+   return [id,phase,headline,detail.replace(/\s+/g,' ').slice(0,98)]
+  })
+  const token=JSON.stringify([items,ids.length])
+  if(token===noticeKey)return
+  noticeKey=token
+  inbox.replaceChildren()
+  for(const [id,phase,headline,detail] of items){
+   const card=element('div',phase),open=element('button','reportOpen',''),close=element('button','reportDismiss','×')
+   open.append(element('b','',stageNames[phase]),element('strong','',headline),element('span','',detail))
+   open.onclick=()=>{
+    if(!get(id))return
+    $('#agentSearch').value='';filter='all'
+    $('#state').click();select(id)
+    history.dismiss(id);sync()
+   }
+   close.setAttribute('aria-label','收起提醒')
+   close.onclick=()=>{history.dismiss(id);sync()}
+   card.append(open,close);inbox.append(card)
+  }
+  if(ids.length)inbox.append(element('small','','J  查看首条'+(ids.length>3?'　另有 '+(ids.length-3)+' 条提醒':'')))
+ }
  function sync(){
+  const notices=history.update(all(),performance.now())
   const home=projects.values().next().value
   const tasks=[...owned.values()]
   const local=tasks.filter(t=>t.project.key===home?.project.key)
@@ -199,8 +263,9 @@ export function taskPanel(change,seatName){
   change({online,state,workspaces:[...projects.values()],local:home?.project,
    agents:all().filter(t=>t.id!==lead).sort((a,b)=>Number(active(b))-Number(active(a)))
     .map(t=>({id:t.id,project:t.project,provider:t.provider,model:t.model,title:t.current||t.title,number:t.number,
-     control:t.control&&!t.stopOnly,busy:active(t),status:t.status})),
-   total:all().length,count:all().filter(active).length})
+     control:t.control&&!t.stopOnly,busy:active(t),status:t.status,reporting:t.behavior==='report'})),
+   total:all().length,count:all().filter(t=>group(t)==='work').length,issues:all().filter(t=>group(t)==='issue').length})
+  reports(notices)
   render()
  }
  let pollVersion=0,scanning=0

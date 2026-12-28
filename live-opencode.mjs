@@ -1,3 +1,4 @@
+import {toolStage} from './work-signals.mjs'
 import {picture,preview,visibleText} from './conversation.mjs'
 import {hash,directory} from './activity.mjs'
 import {isAbsolute} from 'node:path'
@@ -49,7 +50,15 @@ export function liveOpenCode(address,username,password){
         if(text||image)messages.push({role:info.role,text,at,image})
        }
        r.detail=preview(messages,messages.at(-1)?.at,messages.findLast(m=>m.image)?.image)
-      }catch{r.detail=old?.detail}
+       const last=items.at(-1)
+       if(last?.info.role==='assistant'){
+        const part=last.parts.at(-1)
+        if(t.busy&&part?.type==='tool'&&part.state?.status==='running')r.detail.stage=toolStage(part.tool,part.state.input?.command)
+        if(t.busy&&part?.type==='reasoning')r.detail.stage='think'
+        if(!t.busy&&last.info.error)r.detail.status=last.info.error.name==='MessageAbortedError'?'已停止':'出错'
+        else if(!t.busy&&last.info.finish==='stop')r.detail.status='已完成'
+       }
+      }catch{if(old?.public.version===t.version)r.detail=old.detail}
       Object.assign(t,r.detail)
      }))
     }
