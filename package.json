@@ -5,8 +5,9 @@
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",
+    "test:live": "node live-check.mjs",
     "test:browser": "node browser-check.mjs",
-    "test": "node activity-check.mjs && node session-check.mjs && node smoke.mjs"
+    "test": "node activity-check.mjs && node session-check.mjs && node bridge-check.mjs && node smoke.mjs"
   },
   "keywords": [],
   "author": "",
@@ -16,7 +17,8 @@
     "@fontsource-variable/fraunces": "^6.0.1",
     "@fontsource-variable/manrope": "^6.0.0",
     "playwright-core": "^1.56.1",
-    "three": "^0.180.0"
+    "three": "^0.180.0",
+    "ws": "8.23.4"
   },
   "engines": {
     "node": ">=20"

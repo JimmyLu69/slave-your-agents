@@ -32,8 +32,8 @@ async function codex(file,info,cache){
  const match=head.split('\n',1)[0].match(/"cwd"\s*:\s*("(?:[^"\\]|\\.)*")/)
  if(!match||!head.startsWith('{"timestamp"')||!head.includes('"session_meta"'))return
  const cwd=JSON.parse(match[1])
- const thread=head.split('\n',1)[0].match(/"payload"\s*:\s*\{\s*"id"\s*:\s*"([\w-]{1,100})"/)?.[1]
- let active=prior?.value!=null
+ const thread=head.split('\n',1)[0].match(/"id"\s*:\s*"([\w-]{1,100})"/)?.[1]
+ let active=prior?.value?.busy===true,turn=prior?.turn
  let model=prior?.value?.model
  const floor=Math.max(0,info.size-32*1024*1024,prior&&prior.size<info.size?prior.size-1024:0)
  for(let end=info.size;end>floor;){
@@ -42,12 +42,19 @@ async function codex(file,info,cache){
  const context=[...block.matchAll(/(?:^|\n)\{"timestamp":[^\n]{1,120}?"type":"turn_context","payload":\{[^\n]{0,4096}?"model"\s*:\s*"([a-zA-Z0-9._:-]{2,64})"/g)].at(-1)
  if(context)model=context[1]
  const markers=[...block.matchAll(/(?:^|\n)\{"timestamp":[^\n]{1,120}?"type":"event_msg","payload":\{"type":"(task_started|task_complete|turn_aborted|turn_failed)"/g)]
- if(markers.length){active=markers.at(-1)[1]==='task_started';break}
+ if(markers.length){
+  const marker=markers.at(-1)
+  active=marker[1]==='task_started'
+  const sequence=block.slice(marker.index,marker.index+2048).split('\n').filter(Boolean)[0]?.match(/"(?:root_)?turn_id"\s*:\s*"([a-f0-9-]{36})"/i)?.[1]
+  turn=sequence&&marker[1]+sequence
+  break
+ }
  if(start===floor)break
  end=start+256
  }
- const value=active?{id:thread?hash('codex:'+thread):hash(file),provider:'Codex',...modelTag(model),project:await directory(cwd)}:null
- cache.set(file,{value,time:info.mtimeMs,size:info.size})
+ const retain=turn&&prior?.thread===thread&&prior?.value
+ const value=active||retain?{busy:active,id:thread?hash('codex:'+thread):hash(file),provider:'Codex',...modelTag(model),project:await directory(cwd)}:null
+ cache.set(file,{value,thread,turn,time:info.mtimeMs,size:info.size})
  return value
  }finally{await fd.close()}
 }
@@ -60,9 +67,11 @@ async function claude(file,managed){
 }
 export function activities(cwd,home=homedir(),managed=()=>false){
  const cache=new Map()
+ let targets=new Map()
  let latest,until=0
  async function snapshot(){
  const local=await directory(cwd),agents=[]
+ const next=new Map()
  const seen=new Set()
  if(process.env.SYA_ACTIVITY!=='off'&&!process.argv[1]?.endsWith('fixture.mjs')){
  for(const f of await files(join(home===homedir()&&process.env.CLAUDE_CONFIG_DIR||join(home,'.claude'),'sessions'),0,'.json')){
@@ -74,12 +83,30 @@ export function activities(cwd,home=homedir(),managed=()=>false){
  if(Date.now()-info.mtimeMs>15*60*1000)continue
  seen.add(f)
  const a=await codex(f,info,cache)
- if(a)agents.push(a)
+ if(a){
+  const {thread,turn}=cache.get(f)
+  if(turn&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(thread)){
+   const version=hash([thread,turn,a.project.key,'queue'].join('/'))
+   next.set(a.id,{file:f,thread,turn,version})
+   agents.push({...a,ref:thread.slice(-8)})
+  }else agents.push(a)
+ }
  }catch{}
  }
  }
  for(const file of cache.keys())if(!seen.has(file))cache.delete(file)
+ targets=next
  return {local,agents:agents.sort((a,b)=>a.id.localeCompare(b.id))}
  }
- return ()=>{if(!latest||Date.now()>until){until=Date.now()+4000;latest=snapshot()}return latest}
+ const list=()=>{if(!latest||Date.now()>until){until=Date.now()+4000;latest=snapshot()}return latest}
+ list.version=id=>targets.get(id)?.version
+ list.recheck=async(id,version)=>{
+  const entry=targets.get(id)
+  if(!entry||entry.version!==version)return
+  const {file,thread,turn}=entry,info=await stat(file)
+  if(Date.now()-info.mtimeMs>15*60*1000)return
+  const current=await codex(file,info,cache)
+  if(current?.id===id&&turn===cache.get(file)?.turn&&hash([thread,turn,current.project.key,'queue'].join('/'))===version)return thread
+ }
+ return list
 }

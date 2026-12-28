@@ -3,6 +3,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {dispatch} from './providers.mjs'
 import {connect,input} from './codex-link.mjs'
+import {isACP,acpSession} from './acp.mjs'
 import {outputs} from './outputs.mjs'
 
 const exec=promisify(execFile)
@@ -32,7 +33,7 @@ export function office(projects,available,emit){
   const {project}=ws,cwd=project.cwd,id=randomUUID()
   const state={id,provider,model:provider==='DeepSeek'?process.env.DEEPSEEK_MODEL||'deepseek-v4-flash':provider,
    number:++serial,project,round:0,log:'',title:text.split(/\r?\n/)[0].slice(0,64),queued:0}
-  let rpc,thread,turn,previousTurn,ctrl,running=false,disposed=false,lastRecall=0,stopTimer
+  let acp,rpc,thread,turn,previousTurn,ctrl,running=false,disposed=false,lastRecall=0,stopTimer
   const queue=[],history=[]
   let writing=false,prompt,started=false,conversation
   function publish(line=''){
@@ -122,13 +123,19 @@ export function office(projects,available,emit){
    }
    ctrl=new AbortController()
    const signal=ctrl.signal
-   const context=(provider==='Antigravity'&&!conversation||provider==='Claude'&&!started)&&history.length?
+   const context=(isACP(provider)&&(!acp||acp.dead)||provider==='Antigravity'&&!conversation||provider==='Claude'&&!started)&&history.length?
     '本会话近期记录\n'+history.map(h=>h.role+' '+h.content).join('\n').slice(-11000)+'\n最新任务\n':''
-   dispatch(provider,context+text,cwd,signal,part=>{
+   const append=part=>{
     if(!running||signal.aborted||state.round!==round)return
     state.answer=(state.answer+part).slice(-16000)
     publish(part)
-   },{session:id,resume:started,history,conversation}).then(result=>{
+   }
+   const run=async()=>{
+    if(!isACP(provider))return dispatch(provider,context+text,cwd,signal,append,{session:id,resume:started,history,conversation})
+    if(!acp||acp.dead)acp=acpSession(provider,cwd)
+    return acp.prompt(context+text,signal,append)
+   }
+   run().then(result=>{
     if(provider==='Antigravity'&&result)conversation=result
     if(!signal.aborted)started=true
     finish(signal.aborted?'已停止':'已完成')
@@ -138,7 +145,7 @@ export function office(projects,available,emit){
    if(disposed||state.round!==round)throw Error('会话已切换，请刷新后重试')
    if(action==='close'){
     if(running)throw Error('请先中断正在运行的任务')
-    disposed=true;rpc?.close();tasks.delete(id);emit({removed:id});return
+    disposed=true;acp?.close();rpc?.close();tasks.delete(id);emit({removed:id});return
    }
    if(action==='stop'){
     if(state.status!=='工作中')throw Error('没有运行中的任务')
@@ -170,7 +177,7 @@ export function office(projects,available,emit){
     if(state.round===round)publish('↳ '+text+'\n')
    }finally{writing=false}
   }
-  tasks.set(id,{state,control,dispose(){disposed=true;queue.length=0;ctrl?.abort();rpc?.close()}})
+  tasks.set(id,{state,control,dispose(){disposed=true;queue.length=0;ctrl?.abort();acp?.close();rpc?.close()}})
   start(text)
   return id
  }

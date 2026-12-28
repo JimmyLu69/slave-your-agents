@@ -44,10 +44,47 @@ node launch.mjs --project="/path/to/game" --project="/path/to/site"
 | 标记 | 行为 |
 | --- | --- |
 | #编号 | 办公室派发，独立任务和日志，可中断、继续、追加 |
-| 联动 | 通过已有 Codex app-server 控制套接字找到的运行中会话。对原线程操作，发送前重新核对轮次。线程仍在原服务内加载时可继续 |
-| 只读 | 只有元数据，或原应用没有提供控制连接。显示模型、项目和活动状态，不会尝试终止外部进程 |
+| 联动 | 同一个 Codex app-server 上已加载的线程。直接中断、在当前轮追加、在原线程继续。也支持配置好的 OpenCode 服务 |
+| 队列 | 普通 Codex 会话。经 `codex queue` 排队追加，刚结束的会话可排队继续。当前客户端决定何时执行，不能强制中断 |
+| 编辑器 | 经 ACP 桥接的原会话。可以中断、继续、排队追加。中断会清空该桥接会话的待执行指令 |
+| 后台 | Claude Code 后台任务。使用原后台 ID 停止，再通过原会话 UUID 接续。运行中选择「中断并追加」会先停止原进程 |
+| 只读 | 原程序只公开了活动信息，或者当前 CLI 不支持所需操作。不会向不明终端输入内容，也不会按进程名终止程序 |
 
-Codex 从 `CODEX_HOME/sessions`（默认 `~/.codex/sessions`）读取最近 15 分钟有更新的会话生命周期标记。Claude 从 `CLAUDE_CONFIG_DIR/sessions`（默认 `~/.claude/sessions`）读取状态并检查进程存活。没有兼容状态文件、长时间无更新或缺少结束事件时可能漏报或暂时误报。外部对话正文不发给浏览器。不会自动启动守护进程或开启远程控制。设置 `SYA_ACTIVITY=off` 可关闭外部发现和联动。Antigravity 和 DeepSeek 仅跟踪由本服务发起的会话。
+同项目多个会话通过短标识区分。每次发送前重新核对目标。刷新遇到轮次变化时会保留草稿，请核对后再发。外部会话正文、完整会话 ID 和控制凭据不发给浏览器。外部会话的输出请在原客户端查看。设置 `SYA_ACTIVITY=off` 可关闭外部发现和控制。
+
+#### Codex
+
+服务自动检查默认的本机 app-server 控制套接字。它还从 `CODEX_HOME/sessions`（默认 `~/.codex/sessions`）识别最近 15 分钟有更新的活动标记。支持 `codex queue` 的版本可向有明确线程 ID 和轮次的会话排队。若客户端已退出，可能需要在原客户端重新打开线程。过旧的状态文件可能漏报或暂时误报。
+
+需要实时中断时，在项目目录运行以下命令。把路径换成实际仓库路径。可以先启动 CLI，稍后再开办公室。
+
+```sh
+node "/path/to/slave-your-agents/shared-codex.mjs"
+```
+
+该入口启动带临时令牌的本机 app-server 和官方 Codex 终端。要求 CLI 支持 `--remote` 和 `--ws-auth capability-token`。也可以在办公室进程环境配置已有的 `SYA_CODEX_WS=ws://127.0.0.1:端口` 及对应的 `SYA_CODEX_TOKEN`。不要把密钥写入仓库。仅有独占标准输入输出的桌面进程无法事后切换到共享连接。不要同时在两个服务恢复同一条活跃线程。
+
+#### 已安装的 Harness
+
+办公室只在派单时启动选中的工具。以下 ACP 工具检测到后会自动加入真实任务下拉框。每条办公室会话独占一个 ACP 进程，追加按顺序执行。中断优先发送 `session/cancel`。若进程未响应而被关闭，下一轮使用近期记录重建上下文。办公室不自动批准新增权限。
+
+| 名称 | 使用的命令 | 可选绝对路径变量 |
+| --- | --- | --- |
+| Gemini CLI | `gemini --acp` | `SYA_GEMINI_BIN` |
+| GitHub Copilot CLI | `copilot --acp --stdio` | `SYA_COPILOT_BIN` |
+| Cursor Agent | `cursor-agent acp` 或指定 Cursor 的 `agent` | `SYA_CURSOR_BIN` |
+| OpenCode | `opencode acp` | `SYA_OPENCODE_BIN` |
+| Qwen Code | `qwen --acp` | `SYA_QWEN_BIN` |
+| Kimi Code | `kimi acp` | `SYA_KIMI_BIN` |
+| 自定义 ACP v1 | 原生可执行文件和可选的 JSON 参数数组 | `SYA_ACP_BIN`、`SYA_ACP_ARGS` |
+
+若希望从编辑器启动后仍可控制，在编辑器的 ACP 配置中将命令设为 `node`，参数设为 `["/path/to/slave-your-agents/acp-bridge.mjs", "Gemini"]`，最后一个参数可替换为表中的名称（使用 Gemini、Copilot、Cursor、OpenCode、Qwen、Kimi 或 ACP）。桥接器转发编辑器与原工具的协议，办公室打开时自动发现这些会话。普通编辑器内已运行、未通过桥接器建立的私有 stdio 会话无法直接附加。只安装 IDE 图形界面不代表已安装 Agent CLI。
+
+已有 OpenCode 服务可在启动办公室前配置 `SYA_OPENCODE_URL=http://127.0.0.1:4096`，以实际端口为准。支持 `OPENCODE_SERVER_PASSWORD` 和 `OPENCODE_SERVER_USERNAME`。自动列出服务返回的最近 100 个会话中的运行中任务与近期会话。不会扫描本机端口。
+
+Claude 通过 `claude agents --json --all` 识别有唯一后台 ID 和会话 UUID 的后台任务。等待授权时请先回原客户端处理。普通桌面版和交互终端仅依据 `CLAUDE_CONFIG_DIR/sessions`（默认 `~/.claude/sessions`）显示运行情况。Antigravity 和 DeepSeek 的原有派单入口保留。
+
+共享 Codex 和编辑器桥接器在用户目录 `~/.slave-your-agents/` 中临时登记本机连接和随机凭据。请保护该目录，不要共享或上传。所有本机办公室实例都能看到该用户登记的连接。只在可信设备、账号和项目中启用。
 
 ## 在办公室能做什么
 
@@ -92,6 +129,8 @@ Codex 从 `CODEX_HOME/sessions`（默认 `~/.codex/sessions`）读取最近 15 �
 游戏墙为 play/ 使用独立回环端口与受限 iframe。不要将密钥或私有文件放入 play/。第三方本地游戏可能不允许嵌入。
 
 ## 测试与许可
+
+运行 `npm run test:live` 会使用已登录的 Codex 账号，在临时空目录新建真实测试线程，验证中断、继续、追加和旧轮次拒绝。该命令会消耗少量额度，Codex 可能保留测试历史。仅在需要实测时运行。
 
 运行 `npm test` 验证 GTK 模型及骨骼索引、三会话并行派单、轮次校验、队列取消、外部控制协议、项目隔离和试玩墙。测试不需要 Agent 登录，不向模型发送请求。安装了 Edge 时运行 `npm run test:browser` 验证三会话的工位、面板操作和页面刷新。可设置 `SYA_BROWSER=chrome` 选择 Chrome。
 

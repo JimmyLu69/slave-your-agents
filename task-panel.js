@@ -3,7 +3,7 @@ const active=t=>t.busy??['工作中','停止中'].includes(t.status)
 export function taskPanel(change,seatName){
  const picker=$('#deskAgent'),workspace=$('#workspace'),input=$('aside textarea'),rows=$('#taskRows')
  const owned=new Map(),external=new Map(),projects=new Map(),drafts=new Map(),pending=new Set()
- let selected='',providers={},online=false,lead='',lastRows='',view='log'
+ let queueNotice,selected='',providers={},online=false,lead='',lastRows='',view='log'
  const get=id=>owned.get(id)||external.get(id)
  const all=()=>[...owned.values(),...external.values()]
  const project=()=>get(selected)?.project||projects.get(workspace.value)?.project
@@ -31,8 +31,8 @@ export function taskPanel(change,seatName){
    const duplicate=[...groups.values()].filter(ts=>ts[0].project.name===p.name).length>1
    entries.push([null,p.name+(duplicate?' · '+key.slice(0,5):'')+'　 /　'+tasks.filter(active).length+' 运行中',p.cwd])
    for(const t of tasks){
-    const origin=t.number?'#'+t.number:t.control?'联动':'只读'
-    const label=t.title||t.model||'本机外部会话'
+    const origin=t.number?'#'+t.number:t.mode==='editor'?'编辑器':t.mode==='queue'?'队列':t.mode==='background'?'后台':t.control?'联动':'只读'
+    const label=(t.title||t.model||'外部会话')+(t.ref?' · '+t.ref:'')
     const seat=t.id===lead?'Alex':seatName(t.id)
     entries.push([t.id,origin+' '+t.provider,(seat?seat+' · ':'')+label,t.status+(t.queued?' +'+t.queued:''),active(t)])
    }
@@ -66,28 +66,35 @@ export function taskPanel(change,seatName){
   const disabled=!online||pending.has(selected)
   const name=task?.provider||picker.value
   const available=providers[name]
-  const queued=task?.number&&name!=='Codex'
+  const queueOnly=task?.mode==='queue',background=task?.mode==='background'
+  const queued=queueOnly||task?.mode==='editor'||task?.number&&name!=='Codex'
   $('#taskCount').textContent=all().filter(active).length+' 运行中'
   $('#dispatch').hidden=!newTask
   $('#run').hidden=!newTask
   $('#run').disabled=disabled||!available||!workspace.value
   $('#steer').hidden=newTask||readOnly
-  $('#steer').disabled=disabled||busy&&!working||working&&task?.canSteer===false
-  $('#steer').textContent=working&&queued?'排队追加':'追加指令'
-  $('#stop').hidden=!busy||readOnly
-  $('#stop').disabled=disabled||!working
+  $('#steer').disabled=disabled||busy&&(!working||task?.canSteer===false)
+  $('#steer').textContent=(queueOnly||working&&queued)?'排队追加':background&&busy?'中断并追加':'追加指令'
+  $('#stop').hidden=queueOnly||readOnly||!(busy||task?.worker)
+  $('#stop').disabled=disabled||!working&&!task?.worker
   $('#resume').hidden=newTask||readOnly||busy
+  $('#resume').textContent=queueOnly?'排队继续':'继续'
   $('#resume').disabled=disabled
   $('#closeTask').hidden=!task?.number||busy
   $('#closeTask').disabled=disabled
   input.hidden=$('#urge').hidden=readOnly
   input.placeholder=newTask?'输入新任务。可并行派发给多名 Agent。':working&&queued?'当前轮结束后，按顺序处理补充要求。':'补充当前会话的要求，或点继续发送「继续干活」。'
-  $('#taskTitle').textContent=newTask?'':task?(task.provider+'　/　'+(task.title||'外部会话')+' · '+task.status):'会话已离线，请重新选择'
+  $('#taskTitle').textContent=newTask?'':task?(task.provider+'　/　'+(task.title||task.ref||'外部会话')+' · '+task.status):'会话已离线，请重新选择'
   $('#path').textContent=project()?.cwd||task?.project.name||''
   $('#agentInfo').textContent=readOnly?'仅同步本机状态，原客户端未提供控制连接。':
+   queueOnly&&queueNotice===selected?'已写入 Codex 队列，等待原客户端处理。':
+   queueOnly?'发送到原线程的队列。若原客户端已关闭，需在 Codex 中重新打开该会话。':
+   background?(task.canSteer===false?'请在原客户端处理权限确认。':'使用 Claude Code 后台会话。追加或继续会先停止原进程，再用同一会话 ID 接续，回复在 Claude 中。'):
+   task?.mode==='editor'?'通过 ACP 操作编辑器的原会话。执行中追加会排队，中断会清空待执行指令。':
+   task?.mode==='opencode'?'向本机 OpenCode 服务的原会话发送请求，执行进度和回复见原客户端。':
    task?.control?'通过本机 Codex 控制连接操作原会话。对话内容保留在原客户端。':
    !available?'未检测到 '+name+'，请检查本机 CLI 或 API 配置。':
-   ({Codex:'可在执行中追加指令，中断后可继续。',Claude:'使用本机 Claude 会话，执行中追加的指令将排队。',Antigravity:'使用本机 agy，按会话 ID 继续。没有 ID 时使用近期记录。',DeepSeek:'仅向 DeepSeek 发送此会话文字，按账户计费，无文件操作。'})[name]
+   ({Codex:'可在执行中追加指令，中断后可继续。',Claude:'使用本机 Claude 会话，执行中追加的指令将排队。',Antigravity:'使用本机 agy，按会话 ID 继续。没有 ID 时使用近期记录。',DeepSeek:'仅向 DeepSeek 发送此会话文字，按账户计费，无文件操作。'})[name]||'通过本机 ACP 会话执行。运行中追加将排队，需额外授权的工具请求会被取消。'
   $('#taskTabs').hidden=$('aside pre').hidden=!task?.number
   $('#log').classList.toggle('active',view==='log')
   $('#diff').classList.toggle('active',view==='diff')
@@ -137,13 +144,32 @@ export function taskPanel(change,seatName){
   const task=get(id),create=action==='run'
   if(!online||pending.has(id))throw Error('服务未连接或操作正在进行')
   if(!create&&(!task||!task.number&&!task.control))throw Error('此会话不可控制')
-  const path=create?'/run/'+workspace.value+'/'+picker.value:'/'+action+'/'+id+'/'+(task.round||task.version)
+  let path=create?'/run/'+workspace.value+'/'+picker.value:'/'+action+'/'+id+'/'+(task.round||task.version)
   pending.add(id);render()
   try{
+   if(task?.turnKey&&action==='steer'&&active(task)){
+    // An answer may have arrived since the last poll. Only follow the
+    // busy -> idle transition of that exact turn, never a new turn.
+    await scan()
+    const current=get(id)
+    if(current?.control&&current.turnKey===task.turnKey&&!active(current))path='/steer/'+id+'/'+current.version
+   }
    const r=await fetch(path,{method:'POST',headers:{'Content-Type':'text/plain'},body:text})
    const result=await r.text()
-   if(!r.ok)throw Error(result||'操作失败')
-   if(task?.control)await scan()
+   if(!r.ok){
+    if(task?.control&&r.status===409)await scan()
+    throw Error(result||'操作失败')
+   }
+   if(task?.control){
+    await scan()
+    if(task.mode!=='queue')for(const delay of [450,1400,2700])setTimeout(()=>{
+     if(selected===id&&online&&!pending.has(id))scan()
+    },delay)
+    if(task.mode==='queue'&&selected===id){
+     queueNotice=id
+     setTimeout(()=>{if(queueNotice===id){queueNotice=null;render()}},6000)
+    }
+   }
    return result
   }finally{pending.delete(id);render()}
  }
@@ -170,6 +196,7 @@ export function taskPanel(change,seatName){
   online=true
   if(packet.tasks){
    projects.clear();owned.clear();providers=packet.providers
+   for(const key of Object.keys(providers))if(![...picker.options].some(o=>o.value===key))picker.add(new Option(key,key))
    for(const t of packet.tasks)owned.set(t.id,t)
    for(const w of packet.workspaces)projects.set(w.project.key,w)
    const old=workspace.value

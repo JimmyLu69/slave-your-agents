@@ -2,9 +2,9 @@ import {detect} from './providers.mjs'
 import {mkdirSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
 import {media} from './media.mjs'
-import {activities,directory} from './activity.mjs'
+import {directory} from './activity.mjs'
 import {office} from './sessions.mjs'
-import {liveCodex} from './live.mjs'
+import {externalSessions} from './external.mjs'
 import http from 'node:http'
 import {spawn} from 'node:child_process'
 import {readFileSync,realpathSync,createReadStream} from 'node:fs'
@@ -28,8 +28,7 @@ files['/rig.js']='rig.js'
 files['/keyboards.js']='keyboards.js'
 files['/firearms.js']='firearms.js'
 for(const font of ['fraunces','manrope'])files['/'+font+'.woff2']='node_modules/@fontsource-variable/'+font+'/files/'+font+'-latin-wght-normal.woff2'
-const available=detect()
-if(process.argv[1]?.endsWith('fixture.mjs'))for(const key of Object.keys(available))available[key]=key==='Codex'
+const available=process.argv[1]?.endsWith('fixture.mjs')?{Codex:true,Claude:false,Antigravity:false,DeepSeek:false}:detect()
 const clients=new Set(),pending=new Map()
 let timer
 function write(r,data){
@@ -51,14 +50,8 @@ for(const path of [cwd,...process.argv.filter(a=>a.startsWith('--project=')).map
  if(!projects.some(p=>p.key===project.key))projects.push({...project,cwd:path})
 }
 const manager=office(projects,available,publish)
-const activity=activities(cwd,undefined,manager.has)
-const live=liveCodex(cwd,available.Codex&&process.env.SYA_ACTIVITY!=='off'&&!process.argv[1]?.endsWith('fixture.mjs'))
-async function discover(){
- const [snapshot,linked]=await Promise.all([activity(),live.list()])
- const agents=new Map(snapshot.agents.map(a=>[a.id,{...a,busy:true,status:'工作中'}]))
- for(const a of linked)agents.set(a.id,{...agents.get(a.id),...a})
- return {local:snapshot.local,agents:[...agents.values()]}
-}
+const live=externalSessions(cwd,available,manager.has)
+const discover=()=>live.list()
 function shutdown(){live.dispose();manager.dispose();process.exit(0)}
 process.once('SIGINT',shutdown)
 process.once('SIGTERM',shutdown)

@@ -13,14 +13,14 @@ export function liveCodex(cwd,enabled,open=connect){
   const id=hash('codex:'+threadId),project=await directory(thread.cwd)
   const status=thread.status?.type
   if(status!=='active'&&status!=='idle')return
-  if(status==='idle'&&!known.has(id))return
+  if(status==='idle'&&!known.has(id)&&open===connect)return
   const {data}=await link.call('thread/turns/list',{threadId,limit:1,sortDirection:'desc',itemsView:'notLoaded'})
   const last=data[0]
   if(!last?.id||(status==='active')!==(last.status==='inProgress'))return
   const busy=status==='active'
   const model=typeof thread.model==='string'&&/^[a-z0-9._:-]{2,64}$/i.test(thread.model)?{model:thread.model}:{}
   const version=hash([threadId,last.id,status,project.key].join('/'))
-  return {threadId,turn:last.id,public:{id,project,...model,provider:'Codex',control:true,busy,version,status:busy?'工作中':'待命'}}
+  return {threadId,turn:last.id,public:{id,project,...model,provider:'Codex',ref:threadId.slice(-8),control:true,busy,version,turnKey:hash(threadId+'/'+last.id),status:busy?'工作中':'待命'}}
  }
  async function refresh(){
   if(!enabled||Date.now()<retry)return []

@@ -2,9 +2,10 @@ import {accessSync,constants,statSync} from 'node:fs'
 import {join,delimiter,isAbsolute} from 'node:path'
 import {spawn} from 'node:child_process'
 import {homedir} from 'node:os'
+import {installed} from './acp.mjs'
 
 const names={Codex:'codex',Claude:'claude',Antigravity:'agy'}
-function resolveBinary(provider){
+export function resolveBinary(provider){
  const command=names[provider]
  if(!command)return
  const configured=process.env['SYA_'+command.toUpperCase()+'_BIN']
@@ -17,7 +18,7 @@ function resolveBinary(provider){
  }
 }
 export function detect(){
- return {...Object.fromEntries(Object.keys(names).map(k=>[k,!!resolveBinary(k)])),DeepSeek:!!process.env.DEEPSEEK_API_KEY?.trim()}
+ return {...Object.fromEntries(Object.keys(names).map(k=>[k,!!resolveBinary(k)])),DeepSeek:!!process.env.DEEPSEEK_API_KEY?.trim(),...installed()}
 }
 export const codexBin=()=>resolveBinary('Codex')||'codex'
 export async function dispatch(provider,prompt,cwd,signal,append,options={}){

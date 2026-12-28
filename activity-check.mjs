@@ -26,5 +26,20 @@ try{
  await state('idle')
  Date.now=()=>stamp()+12000
  assert.deepEqual((await get()).agents,[])
+ const thread='00112233-0000-1111-2222-123456789012'
+ const turn_id='00442211-0000-1111-2222-123456789012'
+ await writeFile(agent,line('session_meta',{account_scoped:true,session_id:thread,id:thread,cwd:base})+line('event_msg',{type:'task_started',turn_attribution:{turn_id}}))
+ Date.now=()=>stamp()+18000
+ const [running]=(await get()).agents
+ const version=get.version(running.id)
+ assert(version)
+ assert.equal(await get.recheck(running.id,version),thread)
+ await appendFile(agent,line('event_msg',{type:'task_complete',root_turn_id:turn_id}))
+ assert.equal(await get.recheck(running.id,version),undefined)
+ Date.now=()=>stamp()+24000
+ const [idle]=(await get()).agents
+ assert.equal(idle.busy,false)
+ assert.notEqual(version,get.version(idle.id))
+ assert.equal(await get.recheck(idle.id,get.version(idle.id)),thread)
  console.log('Shared workspace, metadata filtering, end and idle OK')
 }finally{Date.now=stamp;await rm(base,{recursive:true,force:true})}
