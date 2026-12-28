@@ -33,13 +33,34 @@ try{
  assert(await p.evaluate(()=>qa.staff.team.length===0&&!qa.drawRig.actor.visible&&qa.pool.every(m=>!m.actor.visible)))
  // Every map landing is walkable. Check the real map and E binding together.
  assert.deepEqual(await p.evaluate(()=>qa.routes.filter(([,x,z])=>!qa.free(x,z,true)).map(r=>r[0])),[])
- await p.keyboard.press('m')
- await p.getByRole('button',{name:'老板办公室'}).click()
- await p.waitForFunction(()=>!document.querySelector('#prompt').hidden&&document.querySelector('#prompt').textContent.includes('项目总览'))
- await p.keyboard.press('e')
- await p.waitForSelector('aside:not([hidden])')
+ const sitAtDesk=async()=>{
+  await p.keyboard.press('m')
+  await p.getByRole('button',{name:'老板办公室'}).click()
+  await p.waitForFunction(()=>!document.querySelector('#prompt').hidden&&document.querySelector('#prompt').textContent.includes('老板椅'))
+  await p.keyboard.press('e')
+  await p.waitForSelector('#standUp')
+  assert(await p.evaluate(()=>qa.drink.action?.type==='executive'&&qa.drink.action.sit===1))
+ }
+ await sitAtDesk()
+ await p.click('#deskLight')
+ assert.equal(await p.getAttribute('#deskLight','aria-pressed'),'false')
  await p.keyboard.press('Tab')
  await p.waitForSelector('aside[hidden]',{state:'attached'})
+ await p.keyboard.press('l')
+ assert.equal(await p.getAttribute('#deskLight','aria-pressed'),'true')
+ await p.keyboard.press('v')
+ await p.waitForFunction(()=>qa.drink.third&&qa.drink.avatar.visible)
+ assert(await p.evaluate(()=>{
+  let hands=0
+  qa.drink.avatar.traverse(o=>{
+   if(o.isBone&&/^(Left|Right)Hand$/.test(o.name)&&o.matrixWorld.elements.every(Number.isFinite)&&o.matrixWorld.elements[13]>.84)hands++
+  })
+  return hands===2&&qa.drink.action?.type==='executive'
+ }))
+ await p.keyboard.press('v')
+ await p.keyboard.press('e')
+ await p.click('#standUp')
+ assert(await p.evaluate(()=>!qa.drink.action&&qa.free(qa.cam.position.x,qa.cam.position.z,true)))
  await p.keyboard.press('r')
  // Use the production raycast and impact path. A reversed desk swaps the
  // exposed faces, while LOD culling can reorder the GPU instances.
@@ -98,7 +119,18 @@ try{
  assert.equal(sent.length,0)
  await p.keyboard.press('g')
  await p.waitForFunction(()=>!qa.meeting&&qa.staff.team.every(m=>!m.meeting))
- await p.keyboard.press('Tab')
+ await sitAtDesk()
+ assert.equal(await p.locator('#taskRows button').count(),3)
+ await p.keyboard.press('Escape')
+ const point=await p.evaluate(()=>{
+  const {executive:{monitor,rows},cam}=qa
+  const uv=monitor.position.clone().set((.52-.5)*1.794,(.5-240/560)*.785,0)
+  const ndc=monitor.localToWorld(uv).project(cam)
+  return [(1+ndc.x)*innerWidth/2,(1-ndc.y)*innerHeight/2,rows[1].id]
+ })
+ await p.mouse.click(point[0],point[1])
+ await p.waitForSelector('#standUp')
+ assert.equal(await p.getAttribute('#taskRows [aria-pressed=true]','data-task'),point[2])
  await select(0)
  await p.evaluate(([a,b,c])=>{qa.hit(b,'ranged');qa.hit(b,'ranged');qa.hit(c,'melee');qa.hit(a,'blast')},ids)
  await p.waitForFunction(ids=>ids.every(id=>qa.board.get(id)?.messages?.some(m=>m.text==='fixture 继续干活')),ids)
@@ -124,6 +156,13 @@ try{
  await p.waitForTimeout(1900)
  await p.click('#resume')
  await p.waitForFunction(()=>document.querySelector('aside pre').textContent.includes('fixture 继续干活'))
+ assert(await p.evaluate(()=>qa.drink.action?.type==='executive'))
+ await p.keyboard.press('Escape')
+ await p.waitForSelector('aside[hidden]',{state:'attached'})
+ assert(await p.evaluate(()=>qa.drink.action?.type==='executive'))
+ await p.keyboard.press('Escape')
+ assert(await p.evaluate(()=>!qa.drink.action))
+ console.log('PASS: chair, lamp, skeletal hand pose, seated task switching and controls, stand up')
  await p.reload();await ready();await active(2)
  await p.evaluate(id=>qa.converse(qa.staff.team.find(m=>m.live===id)),ids[2])
  assert.equal(await p.getAttribute('#taskRows [aria-pressed=true]','data-task'),ids[2])

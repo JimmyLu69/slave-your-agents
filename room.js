@@ -856,10 +856,11 @@ function cushion(x,y,z,w,h,d,mat,rx=0,ry=0,rz=0){
  }
  geo.computeVertexNormals()
  const obj=mesh(geo,mat,x,y,z);obj.rotation.set(rx,ry,rz)
+ // Slim back cushions need the piping to run around the front face.
  const seam=[]
  for(let i=0;i<80;i++){
  const t=i*Math.PI/40,a=pow(Math.cos(t)),b=pow(Math.sin(t))
- seam.push(h<d?new T.Vector3(a*w*.499,.022,b*d*.499):new T.Vector3(a*w*.499,b*h*.499,.012))
+ seam.push(h<d?new T.Vector3(a*w*.499,.022,b*d*.499):new T.Vector3(a*w*.495,b*h*.495,Math.min(.009,d*.052)))
  }
  const cord=mesh(new T.TubeGeometry(new T.CatmullRomCurve3(seam,true),96,.0037,6,true),mat===upholstery?piping:mat,x,y,z)
  cord.rotation.copy(obj.rotation)
@@ -1245,7 +1246,7 @@ for(const x of [-15.5,-10.5])for(const z of [7.1,10.3])for(const s of [-1,1]){
 }
 for(const [x,z,w,d] of atriumSeats)station('rest','中庭 · 坐下休息',x,z-d*.427,1.32,[x,1.19,z-d*.17,d>0?0:Math.PI,-.045],{atrium:d})
 for(const x of [-5.7,-1.3])for(const k of [-1,0,1])station('rest','坐下休息',x+k,10.15,1.62,[x+k,1.22,10.5,0,-.08])
-for(const x of [-20,-10,10,20])for(const k of [-1.4,0,1.4])station('rest','窗边就座',x+k,-19.74,1.4,[x+k,1.45,-19.74,0,.045])
+for(const x of [-20,-10,10])for(const k of [-1.4,0,1.4])station('rest','窗边就座',x+k,-19.74,1.4,[x+k,1.45,-19.74,0,.045])
 station('directory','查看楼层导览',3.63,5.1,1.72,null)
 const meal=new T.Group();facilities.add(meal);meal.visible=false
 for(const y of [.009,.065]){
@@ -1260,6 +1261,7 @@ function closest(p){
  let score=Infinity,best
  for(const s of spots){
  if(s.type==='project'&&p.z<s.z)continue
+ if(s.type==='executive'&&p.z<s.z-.38)continue
  if(s.atrium&&(p.z-s.z)*s.atrium>0)continue
  if(s.type==='gate'){
  if(Math.abs(p.z-10.43)>.73||Math.abs(p.x-s.x)>.94)continue
@@ -1346,7 +1348,6 @@ function resolveUse(){
 }
 function activate(s){
  unlock()
- if(s.type==='executive')return openPanel(true)
  if(s.type==='conference')return toggleMeeting()
  if(s.type==='blinds'){
  executive.closed=!executive.closed
@@ -1382,6 +1383,13 @@ function activate(s){
  if(s.type==='rest'&&s.x===-1.3)drawRig.yieldDevice('休息')
  const a=drink.action={...s,age:0,speed:6,distance:0,stride:0,returnTo:[...cam.position.toArray(),yaw,pitch]}
  keys.clear()
+ if(a.type==='executive'){
+ freeMouse=false;pressed=aimHeld=false
+ document.body.classList.add('atDesk')
+ $('#standUp').hidden=false
+ a.openOnArrival=true
+ a.desk={x:s.x,z:executive.kb.root.position.z-.206,keyboard:executive.kb,rise:.04,stroke:0}
+ }
  if(a.type==='run'){beltPanel.hidden=false;setPace(a.speed)}
  if(a.pair)a.pair.visible=false
  if(a.type==='eat'){meal.scale.setScalar(1);meal.visible=true;a.foodView=new T.Vector3();a.foodRotation=new T.Quaternion()}
@@ -1400,11 +1408,17 @@ function endAction(){
  if(a.basin&&a.type==='flush'){
  if(a.stall.waste.scale.x<1)a.stall.waste.visible=false
  a.stall.waste.scale.setScalar(1);a.basin.position.y=.508;a.swirls.forEach(o=>o.visible=false);a.push.position.z=12.053}
+ if(a.type==='executive'){
+ document.body.classList.remove('atDesk')
+ $('#standUp').hidden=true
+ openPanel(false)
+ executive.kb.release()
+ }
  if(a.type==='run')beltPanel.hidden=true
  if(a.pair)a.pair.visible=true
  if(a.readout){statusPanel(a.readout.map.image.getContext('2d'),0,a.distance,a.age);a.readout.map.needsUpdate=true}
  meal.visible=false;drink.action=null
- const msg={toilet:'已起身 · E 冲水',run:'跑步结束 · '+Math.floor(a.distance)+' 米',lift:'完成 '+Math.floor((a.releaseAt??a.age)/2)+' 次弯举',wash:'已关水',flush:'冲水结束',rest:'已起身',eat:a.age>=5?'用餐结束':'已离座'}
+ const msg={executive:'已离开老板椅',toilet:'已起身 · E 冲水',run:'跑步结束 · '+Math.floor(a.distance)+' 米',lift:'完成 '+Math.floor((a.releaseAt??a.age)/2)+' 次弯举',wash:'已关水',flush:'冲水结束',rest:'已起身',eat:a.age>=5?'用餐结束':'已离座'}
  say(msg[a.type])
 }
 function updateAction(dt){
@@ -1415,6 +1429,20 @@ function updateAction(dt){
  a.age+=dt
  const u=a.age
  const settle=T.MathUtils.smootherstep(u,0,.46)
+ if(a.type==='executive'){
+ const [px,py,pz,ry,rp]=a.returnTo
+ // Finish the horizontal approach before lowering the eye into the seat.
+ const turn=T.MathUtils.smootherstep(u,0,.47)
+ const sit=T.MathUtils.smootherstep(u,.23,.72)
+ cam.position.set(px+(x-px)*turn,py+(y-py)*sit,pz+(z+.15-pz)*turn-.15*sit)
+ yaw+=(1-turn)*Math.atan2(Math.sin(ry-r),Math.cos(ry-r))
+ pitch+=(1-turn)*(rp-h)
+ a.sit=sit
+ if(a.openOnArrival&&u>=.74){
+ openExecutive()
+ }
+ return drawer.hidden?'老板椅　·　Tab 工作台　/　Esc 起身':''
+ }
  if(['eat','rest','run','lift'].includes(a.type)){
  const [px,py,pz,ry,rp]=a.returnTo
  cam.position.lerp(new T.Vector3(px,py,pz),1-settle)
@@ -2395,6 +2423,74 @@ for(const bay of [0,1])for(let i=0;i<5;i++){
  }
 }
 for(const x of [-15,15])planter(x,-6.36,1.25)
+// Reusable tabletop objects. Materials and cover textures are shared across
+// the lounge and the three reading bars; cups join the existing breakable set.
+const bookPaint=['#253f38','#a15135','#c9b893'].map((color,i)=>panel(384,512,g=>{
+ g.fillStyle=color;g.fillRect(0,0,384,512)
+ g.fillStyle=i===2?'#203b36':'#f9f1d8'
+ g.font='500 46px Fraunces';g.fillText(['Manhattan','Form','Habitat'][i],26,71)
+ g.font='600 12px Manrope';g.fillText('N E W   Y O R K     /     0'+(i+1),28,103)
+ g.beginPath();g.arc(192,307,133,0,Math.PI*2);g.clip()
+ g.fillStyle=['#bd7548','#d8bb91','#406c63'][i];g.fillRect(0,0,384,512)
+ g.strokeStyle='#fff6df';g.lineWidth=3
+ for(let k=0;k<20;k++){
+ g.beginPath();g.arc(214,434,52+13*k,0,Math.PI*2);g.stroke()
+ }
+}))
+function book(x,y,z,i,angle){
+ const group=new T.Group()
+ scene.add(group);group.position.set(x,y,z);group.rotation.y=angle
+ const cover=[sage,cocoa,walnut][i]
+ for(const h of [.002,.035])box(0,h,0,.213,.004,.28,cover,0,group)
+ box(-.105,.018,0,.009,.035,.28,cover,.002,group)
+ box(0,.018,0,.203,.031,.272,studioWhite,0,group)
+ mesh(new T.PlaneGeometry(.213,.28),bookPaint[i],0,.0375,0,group).rotation.x=-Math.PI/2
+}
+const crema=panel(192,192,g=>{
+ g.fillStyle='#a36138';g.fillRect(0,0,192,192)
+ g.lineWidth=6;g.strokeStyle='#e5b986';g.beginPath();g.arc(96,96,87,0,Math.PI*2);g.stroke()
+ g.fillStyle='#fae0b9'
+ for(let n=0;n<8;n++)for(const sign of [-1,1]){
+ g.beginPath();g.ellipse(96+sign*(14+n*1.22),46+n*12,10+n*2.7,5.3,sign*.38,0,Math.PI*2);g.fill()
+ }
+ g.fillRect(94,39,4,125)
+})
+function latte(x,y,z){
+ mesh(new T.CylinderGeometry(.081,.079,.009,32),cocoa,x,y+.005,z)
+ teacup(x,y+.01,z,ceramic)
+ const cup=cups.at(-1)
+ const drinkTop=mesh(new T.CircleGeometry(.039,40),crema,0,.082,0,cup.root)
+ drinkTop.rotation.x=-Math.PI/2
+ cupIndex.set(drinkTop,cup)
+ cup.surface=y+.013
+}
+const globe=new T.MeshStandardMaterial({color:0xfff4df,emissive:0xffdea8,emissiveIntensity:.49,roughness:.31})
+const globeShade=turned([[.018,0],[.157,-.09],[.182,-.127],[.184,-.145],[.176,-.143],[.149,-.096],[.018,-.012]],40)
+for(const [i,x] of [-20,-10,10].entries()){
+ // Fluted apron, recessed lighting and a continuous foot rail.
+ box(x,.123,-20.169,4.53,.153,.039,graphite)
+ for(let j=-27;j<=27;j++)box(x+.081*j,.556,-20.181,.053,.777,.041,cocoa)
+ box(x,.942,-20.153,4.418,.018,.017,warm)
+ rod([x-2.19,.254,-20.036],[x+2.19,.254,-20.036],.017,brass)
+ for(const k of [-2.15,-.65,.65,2.15])rod([x+k,.225,-20.18],[x+k,.254,-20.036],.016,brass)
+ for(const k of [-1.4,0,1.4]){
+ const u=x+k,h=2.482+(k?.12:0)
+ rod([u,3.365,-20.297],[u,h,-20.297],.006,graphite)
+ rod([u,h+.073,-20.297],[u,h-.021,-20.297],.024,brass)
+ mesh(globeShade,i===1?sage:cocoa,u,h,-20.297)
+ oval(u,h-.126,-20.297,.101,.093,.101,globe)
+ shadow(u,.012,-19.74,.84,.683)
+ mesh(new T.TorusGeometry(.163,.011,8,40),brass,u,.304,-19.74).rotation.x=Math.PI/2
+ rod([u-.163,.304,-19.74],[u+.163,.304,-19.74],.009,brass)
+ oval(u,.61,-19.74,.209,.035,.209,cocoa)
+ box(u,1.04,-20.758,.24,.007,.075,graphite,.003)
+ for(const s of [-1,1])box(u+s*.043,1.044,-20.758,.048,.002,.012,metal)
+ }
+ const bx=x+(i===1?.76:-.786)
+ book(bx,1.037,-20.41,i,.18)
+ book(bx+.026,1.075,-20.418,(i+1)%3,-.084)
+ latte(x+(i===1?-.68:.724),1.038,-20.324)
+}
 // Northeast corner suite. Two separate approaches from the promenade and
 // the east aisle let visitors reach the meeting console without crossing the desk.
 const executive=(()=>{
@@ -2423,7 +2519,13 @@ const executive=(()=>{
  shadow(center,.019,z,5.2,2.76)
  block(center,.787,z,3.38,.092,1.126,cocoa,.044)
  box(center,.737,z,3.28,.014,1.034,brass)
- box(center,.836,z+.128,1.803,.009,.763,graphite,.004)
+ const deskLeather=surface('#24332f',2,15);deskLeather.roughness=.64
+ box(center,.836,z+.128,1.803,.009,.763,deskLeather,.004)
+ const seam=panel(1536,640,g=>{
+ g.strokeStyle='#b29a73';g.lineWidth=1.6;g.setLineDash([9,5]);g.strokeRect(11,11,1514,618)
+ })
+ seam.depthWrite=false
+ display(center,.841,z+.128,1.80,.759,seam).rotation.x=-Math.PI/2
  for(const s of [-1,1]){
  const u=center+1.19*s
  box(u,.387,z,.69,.68,.926,cocoa,.053)
@@ -2437,19 +2539,54 @@ const executive=(()=>{
  box(center,.863,z-.17,.43,.032,.243,metal,.014)
  box(center,1.096,z-.208,.109,.45,.077,graphite,.011)
  box(center,1.343,z-.116,1.84,.833,.066,black,.03)
- display(center,1.346,z-.08,1.794,.785,led)
- const kb=makeKeyboard(4);kb.root.position.set(center,.04,z+.264);scene.add(kb.root)
- oval(center+.415,.858,z+.26,.039,.027,.066,dark)
+ const monitor=display(center,1.346,z-.08,1.794,.785,led)
+ const kb=makeKeyboard(4);kb.root.position.set(center,.04,z+.35);scene.add(kb.root)
+ oval(center+.31,.858,z+.354,.039,.027,.066,dark)
+ for(const side of [-1,1])oval(center+.31+side*.014,.874,z+.333,.017,.011,.036,graphite)
+ rod([center+.306,.884,z+.333],[center+.314,.884,z+.333],.009,aluminum)
+ box(center,.947,z-.081,.346,.006,.006,brass)
+ oval(center+.873,.947,z-.081,.004,.004,.003,'#d7ebdb')
+ latte(center-1.005,.833,z+.336)
  // Task light, desk folio and pen.
  const lampX=center-1.26
  oval(lampX,.852,z,.147,.026,.147,brass)
  rod([lampX,.85,z],[lampX,1.34,z],.014,brass)
  mesh(turned([[.01,0],[.215,0],[.214,.02],[.187,.083],[.133,.138],[.051,.166],[.001,.169]]),brass,lampX,1.247,z)
- oval(lampX,1.249,z,.193,.016,.193,warm)
- box(center+1.248,.859,z+.122,.366,.043,.464,0x486158,.014).rotation.y=.17
- rod([center+1.155,.886,z+.26],[center+1.201,.886,z+.098],.007,brass)
+ const bulb=oval(lampX,1.249,z,.193,.016,.193,globe.clone())
+ rod([lampX,1.412,z],[lampX,1.437,z],.022,brass)
+ rod([lampX,.871,z],[lampX,.943,z],.023,graphite)
+ rod([lampX-.129,.855,z],[lampX+.129,.855,z],.008,brass)
+ // A small baked falloff keeps the desk light local even on low graphics.
+ const wash=panel(256,256,g=>{
+ const grad=g.createRadialGradient(128,128,9,128,128,127)
+ grad.addColorStop(0,'#ffce85a6');grad.addColorStop(.48,'#ffbb5b48');grad.addColorStop(1,'#ffbd5b00')
+ g.fillStyle=grad;g.fillRect(0,0,256,256)
+ })
+ wash.depthWrite=false;wash.blending=T.AdditiveBlending
+ const pool=display(lampX,.835,z,.819,1.038,wash)
+ pool.rotation.x=-Math.PI/2
+ rod([lampX+.135,1.249,z],[lampX+.135,1.076,z],.0019,brass)
+ oval(lampX+.135,1.07,z,.009,.018,.009,brass)
+ const light=()=>{
+ pool.visible=!pool.visible
+ bulb.material.emissiveIntensity=pool.visible?.49:0
+ bulb.material.color.set(pool.visible?0xfff4df:0x897767)
+ $('#deskLight').setAttribute('aria-pressed',String(pool.visible))
+ $('#deskLight').textContent=pool.visible?'关台灯':'开台灯'
+ }
+ $('#deskLight').onclick=light
+ const folio=new T.Group()
+ folio.position.set(center+1.248,.834,z+.122);folio.rotation.y=.17;scene.add(folio)
+ box(0,.022,0,.361,.037,.454,studioWhite,.009,folio)
+ for(const height of [.003,.044])box(0,height,0,.374,.006,.468,sage,.003,folio)
+ box(-.18,.022,0,.018,.043,.466,sage,.009,folio)
+ box(.134,.048,0,.012,.004,.472,brass,0,folio)
+ box(.046,.014,.239,.009,.002,.045,brass,0,folio)
+ rod([center+1.155,.89,z+.26],[center+1.201,.89,z+.098],.007,graphite)
+ rod([center+1.196,.89,z+.116],[center+1.201,.89,z+.098],.0075,brass)
+ rod([center+1.181,.896,z+.169],[center+1.195,.896,z+.119],.002,brass)
  // Full-height executive task chair, kept clear of the approach on either side.
- const chairZ=-17.38
+ const chairZ=-17.44,chairStart=scene.children.length
  solid(center,chairZ,.824,.82,1.38)
  shadow(center,.02,chairZ,1.7,1.45)
  const leather=surface('#684435',1,9);leather.roughness=.52
@@ -2458,15 +2595,25 @@ const executive=(()=>{
  rod([center,.156,chairZ],[u,.105,v],.025,metal)
  oval(u,.067,v,.041,.057,.044,graphite)
  }
- rod([center,.12,chairZ],[center,.476,chairZ],.052,metal)
- cushion(center,.505,chairZ,.721,.155,.631,leather)
- cushion(center,.975,chairZ+.28,.726,.964,.128,leather,-.102)
- for(let n=0;n<4;n++)cushion(center,.71+n*.19,chairZ+.213+n*.018,.612,.19,.102,leather,-.102)
+ rod([center,.12,chairZ],[center,.398,chairZ],.049,metal)
+ rod([center,.133,chairZ],[center,.29,chairZ],.059,graphite)
+ rod([center,.231,chairZ],[center,.246,chairZ],.06,brass)
+ box(center,.354,chairZ,.464,.056,.51,graphite,.025)
+ rod([center-.144,.337,chairZ],[center-.316,.303,chairZ-.047],.009,metal)
+ box(center-.337,.301,chairZ-.05,.082,.021,.047,graphite,.009)
+ cushion(center,.394,chairZ,.666,.133,.576,leather)
+ cushion(center,.922,chairZ+.284,.675,1.016,.154,leather,-.102)
+ for(let n=0;n<4;n++)cushion(center,.625+n*.212,chairZ+.182+n*.021,.604,.217,.113,leather,-.102)
  for(const s of [-1,1]){
- rod([center+s*.33,.47,chairZ],[center+s*.33,.746,chairZ],.018,brass)
- box(center+s*.33,.743,chairZ,.079,.058,.392,leather,.025)
+ rod([center+s*.299,.367,chairZ],[center+s*.321,.688,chairZ],.018,brass)
+ box(center+s*.321,.673,chairZ,.056,.064,.167,graphite,.012)
+ box(center+s*.321,.706,chairZ,.078,.047,.386,leather,.021)
  }
- for(let i=-4;i<=4;i++)box(center+i*.064,1.023,chairZ+.34,.004,.702,.012,0x97664a).rotation.x=-.102
+ for(const s of [-1,1])box(center+s*.225,.934,chairZ+.361,.012,.667,.013,cocoa,.005).rotation.x=-.102
+ box(center,1.187,chairZ+.391,.514,.047,.023,brass,.008).rotation.x=-.102
+ const seat=new T.Group()
+ seat.name='Executive chair'
+ seat.add(...scene.children.slice(chairStart));scene.add(seat)
  // Private reading nook and low library on the inner wall.
  block(22.58,.389,-15.094,4.12,.767,.555,cocoa,.028)
  box(22.58,.788,-15.094,4.19,.037,.593,limestone,.014)
@@ -2494,6 +2641,18 @@ const executive=(()=>{
  shadow(sx,.012,-17.68,2.36,1.73)
  block(sx,.242,-17.68,1.406,.461,.742,cocoa,.087)
  box(sx,.477,-17.68,1.522,.056,.817,limestone,.024)
+ book(sx-.342,.505,-17.621,1,-.215)
+ book(sx-.304,.543,-17.637,0,.083)
+ mesh(turned([[.096,0],[.11,.016],[.122,.127],[.098,.16],[.047,.211],[.049,.245],[.04,.245],[.039,.214]]),celadon,sx+.344,.505,-17.782)
+ for(let j=0;j<7;j++){
+ const t=j*2.4,dx=Math.sin(t),dz=Math.cos(t),h=.296+.11*Math.cos(j*5)
+ const u=sx+.344,v=-17.782
+ rod([u,.699,v],[u+.157*dx,.699+h,v+.157*dz],.003,greens[1])
+ for(let i=2;i<=4;i++){
+ const leaf=mesh(sprig,greens[(i+j)%5],u+.039*i*dx,.699+h*i/4,v+.039*i*dz)
+ leaf.scale.set(.067,.151,.076);leaf.rotation.set(.83,t+.77*(i%2?1:-1),.23,'YXZ')
+ }
+ }
  planter(16.82,-20.54,1.56)
  // Recessed oak slats flank an original linen triptych. The drawing runs
  // continuously across the three framed panels, with a narrow shadow gap.
@@ -2541,27 +2700,30 @@ const executive=(()=>{
  box(14.58,1.303,-19.37,.079,.251,.141,brass,.021)
  box(14.63,1.303,-19.37,.028,.158,.091,graphite)
  station('blinds','降下百叶帘',14.646,-19.37,1.91)
- station('executive','项目总览 · 打开 Agent 工作台',center,z+.27,2.2)
+ station('executive','坐上老板椅 · 项目总览与会话管理',center,chairZ,1.91,[center,1.303,chairZ-.34,0,-.089],{chairZ})
  station('conference','召集全员会议',21.37,-15.328,1.68)
  const panelMat=signPanel('MEETING   /   全员会议','G',1024,96)
  box(21.43,1.368,-15.025,1.577,.194,.051,graphite,.015)
  display(21.43,1.368,-15.054,1.54,.151,panelMat).rotation.y=Math.PI
  for(const x of [20.815,22.045])box(x,1.052,-15.02,.023,.49,.03,brass)
- return {led,shadeGroup,closed:false}
+ return {led,shadeGroup,closed:false,seat,kb,monitor,light}
 })()
 function updateExecutive(){
  const g=executive.led.map.image.getContext('2d')
  const byProject=new Map()
- function add(project,working){
- const row=byProject.get(project.key)||{name:project.name,total:0,running:0}
+ const sessions=taskBoard?.all()||[]
+ for(const task of sessions){
+ const {project}=task,working=task.busy??['工作中','停止中'].includes(task.status)
+ const row=byProject.get(project.key)||{key:project.key,name:project.name,total:0,running:0,id:task.id}
+ if(working&&!row.running)row.id=task.id
  row.total++;if(working)row.running++
  byProject.set(project.key,row)
  }
- if(drink.hasLead)add(state.project||localProject,busy)
- for(const m of staff.team)add(m.project,m.onDuty)
  const rows=[...byProject.values()].sort((a,b)=>b.running-a.running||b.total-a.total)
+ executive.rows=rows.slice(0,5)
+ executive.hasMore=rows.length>5
  const active=rows.reduce((sum,row)=>sum+row.running,0)
- const total=staff.team.length+Number(drink.hasLead)
+ const total=sessions.length
  g.fillStyle='#172b2b';g.fillRect(0,0,1280,560)
  function text(value,x,y,size,color='#f6f0de',width=1200){
  g.fillStyle=color;g.font='500 '+size+'px Manrope, Microsoft YaHei';g.fillText(value,x,y,width)
@@ -2574,7 +2736,7 @@ function updateExecutive(){
  text('/  '+total,223,303,58,'#9ab6a9')
  text(rows.length+' 个项目   ·   '+pods.filter(p=>p.active).length+' 组工位',57,390,24)
  if(!rows.length)text(online?'等待本机会话':'工作台未连接',468,253,42)
- for(const [i,r] of rows.slice(0,5).entries()){
+ for(const [i,r] of executive.rows.entries()){
  const y=183+60*i
  text(r.name,460,y,29,'#f3eee1',439)
  g.fillStyle='#38534f';g.fillRect(940,y-14,141,8)
@@ -2582,7 +2744,8 @@ function updateExecutive(){
  text(r.running+' / '+r.total,1114,y,25)
  }
  g.fillStyle='#223c39';g.fillRect(0,475,1280,85)
- text('E    打开工作台',55,530,27,'#e9d2a2')
+ text('E    管理会话',55,530,27,'#e9d2a2')
+ if(rows.length)text('点击项目进入会话',460,530,24,'#b3cac1')
  text(rows.length>5?'另有 '+(rows.length-5)+' 个项目':'G    全员会议',986,530,25)
  executive.led.map.needsUpdate=true
 }
@@ -3393,7 +3556,30 @@ function reset(){resetHeight();orbit=0;elevation=.23;cam.position.set(-4.94,1.58
 reset()
 // Start in the atrium. R returns to the main aisle by the lead table.
 cam.position.set(-8.24,1.58,-7.82);yaw=-1.538;pitch=.027
-function openPanel(show){if(show){closeCase();endAction()}keys.clear();drag=false;drawer.hidden=!show;if(show)$('#tour').hidden=true;$('#prompt').hidden=show}
+function atDesk(){return drink.action?.type==='executive'}
+function openExecutive(row){
+ $('#agentSearch').value=''
+ $('#filters [data-status="all"]').click()
+ openPanel(true)
+ // Select by session identity rather than project name or a changing row index.
+ if(row&&taskBoard.get(row.id)?.project.key===row.key)taskBoard.select(row.id)
+}
+function openPanel(show){
+ if(atDesk())drink.action.openOnArrival=false
+ if(show){
+ unlock();closeCase()
+ if(!atDesk())endAction()
+ tour.hidden=true
+ }else if(drawer.contains(document.activeElement))document.activeElement.blur()
+ keys.clear();drag=false;drawer.hidden=!show;$('#prompt').hidden=show
+}
+$('#standUp').onclick=endAction
+drawer.addEventListener('keydown',e=>{
+ if(!atDesk()||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.key.length!==1)return
+ // Animate a key press without recording any characters from the workbench.
+ executive.tap=performance.now()
+ drink.action.desk.stroke++
+})
 $('#state').onclick=$('#manage').onclick=$('#prompt').onclick=()=>openPanel(true)
 $('#close').onclick=()=>openPanel(false)
 // Inspect the real batched chassis without teleporting the player or changing the collision camera.
@@ -3447,6 +3633,21 @@ onkeydown=e=>{
  if($('#review').open)return reviews.keydown(e)
  if(projectDialog.open||$('#playback').open)return
  if($('#projectsPanel').open)return
+ if(atDesk()){
+ if(e.isComposing)return
+ if(e.key==='Escape'||e.key==='Tab'&&!['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName)){
+ e.preventDefault()
+ if(!e.repeat){
+ if(e.key==='Escape'&&drawer.hidden)endAction()
+ else openPanel(drawer.hidden)
+ }
+ return
+ }
+ if(!drawer.hidden)return
+ if(e.code==='KeyL'){if(!e.repeat)executive.light();return}
+ if(e.code==='KeyE'){if(!e.repeat)openPanel(true);return}
+ if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code)){endAction();return}
+ }
  if(drink.stationView){
  if(e.repeat)return
  if(e.code==='KeyF'||e.code==='Escape')return closeCase()
@@ -3546,6 +3747,18 @@ canvas.onpointerdown=e=>{
  if(document.pointerLockElement===canvas&&e.button===0&&drink.gear){attackStart();pressed=true;return}
  if(document.pointerLockElement===canvas&&e.button!==1)return
  if(e.button===1&&drink.third)e.preventDefault()
+ if(e.button===0&&atDesk()&&drawer.hidden&&!drink.third){
+ const r=canvas.getBoundingClientRect(),ray=new T.Raycaster()
+ ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},cam)
+ const hit=ray.intersectObject(executive.monitor,false)[0]
+ if(hit){
+ const x=hit.uv.x*1280,y=(1-hit.uv.y)*560
+ if(y>475&&x>940&&!executive.hasMore)return toggleMeeting()
+ const row=x>410?executive.rows[Math.floor((y-143)/60)]:null
+ openExecutive(row)
+ return
+ }
+ }
  if(e.button===0&&drink.action?.type==='run'&&!drink.third){
  const r=canvas.getBoundingClientRect(),ray=new T.Raycaster()
  ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},cam)
@@ -3763,6 +3976,7 @@ function leaveMeeting(){
  say('散会 · 返回办公室')
 }
 function toggleMeeting(){
+ if(atDesk())endAction()
  pendingUse=null;focusMirror(false);openPanel(false);tour.hidden=true
  if(meeting)return leaveMeeting()
  if(!taskBoard)return
@@ -3960,7 +4174,7 @@ $('#projects').onclick=()=>{
 setInterval(()=>{if($('#projectsPanel').open)refreshSeats()},2000)
 $('#leaveProjects').onclick=()=>$('#projectsPanel').close()
 function applyActivity(data){
- const token=JSON.stringify([data,!!busy,state.conversation,state.provider,state.project?.key])
+ const token=JSON.stringify([data,!!busy,state.conversation,state.provider,state.project?.key,state.project?.name])
  if(token===previousActivity)return
  localProject=data.local
  const roster=data.agents.slice(0,pool.length)
@@ -4014,7 +4228,7 @@ function employeeLabels(){
  const visible=[],placed=[],point=new T.Vector3()
  const put=(node,value)=>{if(node.textContent!==value)node.textContent=value}
  function draw(){
- host.hidden=!mode||!drawer.hidden||!tour.hidden||!!drink.stationView||!!drink.inspect||!!drink.look||!!transit||!!document.querySelector('dialog[open]')
+ host.hidden=!mode||atDesk()||!drawer.hidden||!tour.hidden||!!drink.stationView||!!drink.inspect||!!drink.look||!!transit||!!document.querySelector('dialog[open]')
  if(host.hidden)return
  const view=drink.camera||cam,w=innerWidth,h=innerHeight
  visible.length=placed.length=0
@@ -4098,6 +4312,7 @@ function nearby(p){
 }
 function interact(){
  focusMirror(false)
+ if(atDesk())return openPanel(true)
  if(drink.action)return releaseAction()
  if(drink.air||drink.crawl||drink.jumpFrame!=null)return
  if(pendingUse)return
@@ -4174,9 +4389,9 @@ function thirdView(){
  return chase
  }
  function bayForView(){return ledges.find(l=>!l.sofa&&Math.abs(l.x-cam.position.x)<1&&Math.abs(l.z-cam.position.z)<1.56)}
- const seat=mode==='toilet'||mode==='rest'||mode==='eat'
- aimPoint.set(cam.position.x,seat?.69:mode==='run'?1.23:.926+.72*drink.air-.33*drink.crouch,cam.position.z)
- const base=yaw+(drink.gear?.27:({toilet:2.58,wash:1.14,lift:-2.25,drink:1.22,run:.45,eat:1.25,rest:2.2}[mode]??0))+orbit
+ const seat=mode==='toilet'||mode==='rest'||mode==='eat'||mode==='executive'
+ aimPoint.set(cam.position.x,mode==='executive'?.94:seat?.69:mode==='run'?1.23:.926+.72*drink.air-.33*drink.crouch,cam.position.z)
+ const base=yaw+(drink.gear?.27:({executive:-1.23,toilet:2.58,wash:1.14,lift:-2.25,drink:1.22,run:.45,eat:1.25,rest:2.2}[mode]??0))+orbit
  const attention=drink.look?.weight||0
  aimPoint.y+=.31*attention
  const desired=2.47-.54*attention,cos=Math.cos(elevation)
@@ -4372,7 +4587,7 @@ function updateCups(dt){
  p.age+=dt
  if(p.age>=p.life){o.removeFromParent();cupFragments.splice(i,1);continue}
  const tray=o.position.distanceToSquared(c.center)<.0144
- const floor=tray?c.center.y-(c.machine?.067:.046):o.position.z>3.81&&o.position.z<4.65&&Math.abs(o.position.x+5.8)<1.38?1.046:.009
+ const floor=tray?(c.surface??c.center.y-(c.machine?.067:.046)):o.position.z>3.81&&o.position.z<4.65&&Math.abs(o.position.x+5.8)<1.38?1.046:.009
  v.y-=9.81*dt;o.position.addScaledVector(v,dt)
  if(o.position.y<floor){o.position.y=floor;v.y=Math.abs(v.y)*.27;v.x*=.73;v.z*=.73}
  if(v.lengthSq()>.02){o.rotateX(dt*11);o.rotateY(dt*6)}
@@ -5100,6 +5315,14 @@ function frame(ms){
  drink.obstructed=!free(p.x-.31*Math.sin(yaw),p.z-.31*Math.cos(yaw))
  resolveUse()
  const message=updateAction(dt)
+ const seatUse=atDesk()?drink.action:null
+ executive.seat.position.z=seatUse?-.246*seatUse.sit:T.MathUtils.damp(executive.seat.position.z,0,9,dt)
+ if(seatUse){
+ const f=(ms-(executive.tap??-1000))/156
+ seatUse.tap=f>0&&f<1?Math.sin(f*Math.PI):0
+ seatUse.desk.tap=seatUse.tap
+ executive.kb.release()
+ }
  cam.rotation.set(pitch,yaw,0,'YXZ')
  if(!drink.action&&!free(p.x,p.z)){
  for(let k=0;k<32;k++){
@@ -5147,7 +5370,7 @@ function frame(ms){
  const count=staff.team.filter(m=>m.onDuty).length+Number(busy&&drink.hasLead)
  $('#staffCount').textContent=meeting?meeting.count+' 人参会':count+' / '+(staff.team.length+Number(drink.hasLead))+' 工作中'
  if(drink.air||drink.crawl||drink.jumpFrame!=null)target=null
- if(drink.action)target={name:({toilet:'起身',lift:'放回哑铃',run:'停止跑步',rest:'起身',wash:'关水',flush:'结束冲水',eat:'离座'})[drink.action.type]}
+ if(drink.action)target={name:({executive:'管理所有 Agent',toilet:'起身',lift:'放回哑铃',run:'停止跑步',rest:'起身',wash:'关水',flush:'结束冲水',eat:'离座'})[drink.action.type]}
  $('#prompt').hidden=!drawer.hidden||!target||!tour.hidden||drink.action?.type==='run'
  if(target===rackSpot)target.name=drink.gear?'归还 '+drink.gear.name+'  ·  1–5 换取':'拿取 '+gearNames[chosen]+'  ·  1–5 选择'
  const facility=deviceOf(target)

@@ -50,7 +50,7 @@ function relaxedArm(actor,bone,s,local,time){
  const span=shoulder.distanceTo(elbow)+elbow.distanceTo(wrist)
  const half=Math.abs(actor.worldToLocal(shoulder.clone()).x)
  const sway=.008*Math.sin(time*1.36+s)
- const hem=actor.userData.hemClearance
+ const hem=actor.userData.hemClearance??.248
  const spread=T.MathUtils.clamp(hem-half,.043,.176)*actor.scale.x
  const forward=.044+sway
  const drop=Math.sqrt((span*.985)**2-spread**2-forward**2)
@@ -437,15 +437,15 @@ function keyClearance(actor,wrist,s,tip){
  return low
 }
 function keyHands(actor,bone,s,sign,desk,time,amount,withdraw,near){
- const {x,z,keyboard}=desk
- const beat=time*7.8,press=Math.floor(beat),u=beat-press
+ const {x,z,keyboard,rise=0}=desk
+ const beat=time*7.8,press=desk.stroke??Math.floor(beat),u=beat-Math.floor(beat)
  const which=[0,1,0,2,1,3,1,0,2,0,1,2][press%12]
  const pulse=smooth(u,0,.34)*(1-smooth(u,.55,.98))
  const drive=amount*(press%23<18?1:0)
- const tap=(s===(press%2?-1:1)?pulse:0)*drive
+ const tap=s===(press%2?-1:1)?(desk.tap??pulse*drive):0
  const reach=1-withdraw
  const dx=.087+keyboard.spread+.018*Math.sin(time*3.6+s)+.009*Math.sin(time*5.9+s*2)
- const goal=new V(x+sign*(keyboard.offset-s*dx),.909-.004*tap,z+sign*(.363+.021*Math.sin(time*4.3+s)))
+ const goal=new V(x+sign*(keyboard.offset-s*dx),.909+rise-.004*tap,z+sign*(.363+.021*Math.sin(time*4.3+s)))
  const wrist=bone('Hand')
  if(withdraw){
  const end=pos(wrist)
@@ -486,7 +486,7 @@ function keyHands(actor,bone,s,sign,desk,time,amount,withdraw,near){
  if(withdraw<.28){
  const h=keyClearance(actor,wrist,s)
  if(!Number.isFinite(h))return
- const correction=T.MathUtils.clamp(.851-.008*tap-h,-.025,.038)*(1-smooth(withdraw,0,.28))
+ const correction=T.MathUtils.clamp(.851+rise-.008*tap-h,-.025,.038)*(1-smooth(withdraw,0,.28))
  const rotation=wrist.getWorldQuaternion(new Q())
  const handGoal=pos(wrist);handGoal.y+=correction
  // Normalize the home row by finger reach, not by a single wrist depth.
@@ -502,7 +502,7 @@ function keyHands(actor,bone,s,sign,desk,time,amount,withdraw,near){
  const tx=(tip.x-x)*sign,tz=(tip.z-z)*sign-.206
  const stroke=tap>.58?keyboard.press(tx,tz,smooth(tap,.58,1),press):0
  const corrected=pos(wrist)
- let residual=.851-.0085*tap-stroke-low
+ let residual=.851+rise-.0085*tap-stroke-low
  if(stroke){
  // Keep one switch under the fingertip through the bottom of the stroke.
  const key=keyboard.active
@@ -513,9 +513,9 @@ function keyHands(actor,bone,s,sign,desk,time,amount,withdraw,near){
  // Neighbouring caps are still at rest, even at maximum travel.
  for(let i=0;i<contactPoints.length;i+=3){
  const y=contactPoints[i+1]
- if(y+residual>=.8422)continue
+ if(y+residual>=.8422+rise)continue
  const k=keyboard.keyAt((contactPoints[i]-x)*sign+dx,(contactPoints[i+2]-z)*sign-.206+dz)
- if(k!==key)residual=.8422-y
+ if(k!==key)residual=.8422+rise-y
  }
  }
  corrected.y+=T.MathUtils.clamp(residual,-.012,.012)
@@ -2504,7 +2504,7 @@ function jacketDrape(b,p,tails,bundled=false){
  const bindHip=b.Hips.matrixWorld.clone()
  const relativeHip=new T.Matrix4()
  const knee=new V()
- function drape(){
+ function drape(seatLine=0){
  relativeHip.copy(b.Hips.matrixWorld).invert().premultiply(bindHip)
  function sweep(leg){
  knee.setFromMatrixPosition(leg.matrixWorld).applyMatrix4(relativeHip)
@@ -2526,7 +2526,11 @@ function jacketDrape(b,p,tails,bundled=false){
  const crease=.008*Math.sin(slack*66)*smooth(slack,0,.14)
  const side=flank*(drop*leg.out*(1-leg.fold)+gather*(.184-Math.abs(x))*.58*smooth(slack,0,.15))
  const forward=drop*lift*1.25*(1-gather)+gather*(crease+.013)*smooth(slack,0,.11)
- p.setXYZ(i,x+s*side,y+height+drop*(1-Math.cos(bend)+.76*lift*lift)*(1-gather),z-sweep+forward)
+ const py=y+height+drop*(1-Math.cos(bend)+.76*lift*lift)*(1-gather)
+ // Gather the back of the coat on the leather seat instead of letting it
+ // hang vertically through the cushion. Keep the fabric rows ordered.
+ const tuck=Math.max(0,seatLine+.06-py)
+ p.setXYZ(i,x+s*side,py+.86*tuck,z-sweep+forward+.071*tuck*rear)
  }
  p.needsUpdate=true
  }
@@ -2637,13 +2641,16 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  }
  const Y=new V(0,1,0)
  const legs=deskLegs(player,b,classic?'classic':'player',0)
+ const hipHeight=pos(b.Hips).y
+ const handRoots={Left:b.LeftHand.position.clone(),Right:b.RightHand.position.clone()}
  const armRoots={Left:b.LeftArm.position.clone(),Right:b.RightArm.position.clone()}
  const handling={held:null,lastYaw:0,lastPitch:0}
  let strafe=0
  return (cam,t,dt)=>{
  updateCarry(handling,cam,drink,dt)
  const a=drink.action,wash=a?.type==='wash',belt=a?.type==='run'
- const lifting=a?.type==='lift',seated=a?.type==='toilet'||a?.type==='rest'||a?.type==='eat'
+ const atChair=a?.type==='executive',sit=atChair?a.sit:0
+ const lifting=a?.type==='lift',seated=atChair||a?.type==='toilet'||a?.type==='rest'||a?.type==='eat'
  const holding=!!drink.kind,third=!!drink.third&&!drink.scopeView
  const motion=belt||(!a&&drink.travel>.0001)
  for(const bell of weights)bell.visible=third&&lifting
@@ -2669,7 +2676,9 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const lather=a?.lather||0
  player.position.add(new V(0,0,wash?-.113:drink.gear?-.038:-.148).applyAxisAngle(Y,cam.rotation.y+Math.PI))
  player.rotation.y=yaw
- if(seated){
+ if(atChair){
+ player.position.set(cam.position.x,(.667-hipHeight)*sit,cam.position.z+.094*sit)
+ }else if(seated){
  player.position.set(a.view[0],a.type==='toilet'?-.231:a.type==='eat'?-.37:a.view[1]>1.4?-.119:a.atrium?-.31:-.276,a.view[2])
  }
  for(const k of ['Hips','Spine','Spine1','Spine2','Neck'])b[k].quaternion.copy(rest[k])
@@ -2719,7 +2728,8 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  b.Hips.rotateX(bend*.78);b.Spine.rotateX(bend*.22)
  b.Neck.rotateX(-bend*(.35+.06*crawl))
  }
- b.Spine1.rotateX((wash?.23:0)+.009*Math.sin(t*2))
+ b.Spine1.rotateX((wash?.23:0)+.009*Math.sin(t*2)+.169*sit)
+ if(atChair)b.Neck.rotateX(-.126*sit)
  b.Neck.rotateX(third?wash?.17:holding?-.14*T.MathUtils.smoothstep(drink.elapsed,0,.8):a?.type==='eat'?.21:.03:-cam.rotation.x*.42)
  // The first-person eye remains just ahead of the face as the recorded spine
  // leans forward. Keep the collision origin, mirror pose and hand targets coherent.
@@ -2743,8 +2753,13 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  for(const [side,s,start] of [['Left',1,0],['Right',-1,15]]){
  const joint=n=>b[side+n]
  joint('Arm').position.copy(armRoots[side])
+ joint('Hand').position.copy(handRoots[side])
  for(const k of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])joint(k).quaternion.copy(rest[side+k])
- if(!activity)for(const [i,from,to,v] of [[0,'UpLeg','Leg',new V(s*.062,-1,.036)],[1,'Leg','Foot',new V(0,-1,-.03)],[2,'Foot','ToeBase',new V(0,-.55,1)]]){
+ if(atChair){
+ const dirs=[new V(),new V(),new V()]
+ foldLeg(dirs,s,legs,seatedTransfer(legs,hipHeight-.046,sit))
+ for(const [idx,from,to] of [[0,'UpLeg','Leg'],[1,'Leg','Foot'],[2,'Foot','ToeBase']])aim(joint(from),joint(to),local(dirs[idx]))
+ }else if(!activity)for(const [i,from,to,v] of [[0,'UpLeg','Leg',new V(s*.062,-1,.036)],[1,'Leg','Foot',new V(0,-1,-.03)],[2,'Foot','ToeBase',new V(0,-.55,1)]]){
  if(seated&&i===0)v.set(s*.09,-.085,1)
  if(drink.gear&&!drink.gear.firearm&&!take&&i<2){
  const drive=drink.attack?Math.sin(Math.PI*drink.attack.age/drink.attack.duration):0
@@ -2779,6 +2794,15 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const q=new Q().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z))
  wrist.quaternion.copy(wrist.parent.getWorldQuaternion(new Q()).invert().multiply(q))
  return q
+ }
+ if(atChair&&third){
+ relaxedArm(player,joint,s,local,t)
+ for(const finger of ['Index','Middle','Ring','Pinky'])for(let k=1;k<=3;k++){
+ const id=side+'Hand'+finger+k
+ b[id].quaternion.copy(rest[id])
+ }
+ keyHands(player,joint,s,1,a.desk,t*.28,0,1-smooth(a.age,.33,.88),true)
+ continue
  }
  if(third&&(lifting||holding&&s===-1)){
  const m=takes[lifting?'79_93':'79_38'],sample=(f,index)=>{
@@ -2974,7 +2998,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  }
  }
  const beforeFeet=player.position.y
- if(activity)locomotion(player,b,legs,g,belt?.306:(drink.air||0),activity*strafe-pivot)
+ if(activity&&!atChair)locomotion(player,b,legs,g,belt?.306:(drink.air||0),activity*strafe-pivot)
  else if(!wash&&!seated){
  const floor=belt?.306:0
  const sole=Math.min(...['Left','Right'].flatMap(n=>[pos(b[n+'Foot']).y-(classic?.11:.077),pos(b[n+'ToeBase']).y-(classic?.036:.009)]))
@@ -2999,7 +3023,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  if(drink.gear&&!drink.gear.firearm)toolPose(cam,drink,b,rest,local,third,t,activity)
  if(!drink.gear?.firearm){
  player.updateMatrixWorld(true)
- drape()
+ drape(atChair?(.462-player.position.y)/player.scale.y:0)
  fitHand(!classic&&third&&lifting?weights:drink.gear?.id===0?drink.gear.item:null)
  nailFit()
  }

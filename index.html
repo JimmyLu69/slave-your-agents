@@ -165,6 +165,14 @@ body.caseView :is(header,footer,#note,#guide,#prompt){display:none}
 #ammo.low b{color:#ffb084}
 #ammo:after{content:'';display:block;height:2px;background:linear-gradient(90deg,#fff var(--level),#ffffff32 var(--level))}
 
+.atDesk .boardTop h2::before{content:"老板办公室　/　";color:#85683f;font-size:14px}
+body:not(.atDesk) #deskLight{display:none}
+.atDesk #standUp{color:#754e25;border-color:#dfceb8;background:#fcf6ed}
+.atDesk #standUp:hover{background:#f3e6d6}
+.atDesk :is(#guide,#reticle,#note,footer>span:first-child){display:none}
+.atDesk footer::before{content:"V　视角　　L　台灯　　Tab　工作台　　Esc　起身";color:white;text-shadow:0 1px 3px #111}
+.atDesk #prompt{bottom:10%}
+@media(max-width:940px){.atDesk .boardTop h2::before{content:none}.atDesk .boardTop{flex-wrap:wrap}}
 #guide [data-meeting]{background:#23614d;color:#fff}
 .gathered #styleDesk,.gathered #vinylOpen{display:none}
 @media(max-width:660px){.boardTop [data-meeting]{display:none}}
@@ -313,7 +321,7 @@ aside textarea{min-height:67px;max-height:25vh;flex:none;resize:vertical;backgro
 <div class="boardTop">
 <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#194e40"/><path d="M8 10h6v12H8zm10 0h6v5h-6zm0 9h6v3h-6z" fill="#e5f3e9"/></svg>
 <h2>Agent 工作台</h2><small id="taskCount" aria-live="polite"></small>
-<button data-meeting>全员会议　G</button><button id="newTask" class="primary">＋ 新任务</button><button id="expandBoard" aria-label="展开工作台" title="展开工作台">⛶</button><button id="close" aria-label="关闭面板">×</button></div>
+<button data-meeting>全员会议　G</button><button id="newTask" class="primary">＋ 新任务</button><button id="deskLight" aria-pressed="true">关台灯</button><button id="standUp" hidden>起身</button><button id="expandBoard" aria-label="展开工作台" title="展开工作台">⛶</button><button id="close" aria-label="关闭面板">×</button></div>
 <div id="boardBody">
 <div id="agentList">
 <div id="filters" role="group" aria-label="筛选会话">
