@@ -33,6 +33,7 @@ async function codex(file,info,cache){
  if(!match||!head.startsWith('{"timestamp"')||!head.includes('"session_meta"'))return
  const cwd=JSON.parse(match[1])
  const thread=head.split('\n',1)[0].match(/"id"\s*:\s*"([\w-]{1,100})"/)?.[1]
+ const desktop=/"originator"\s*:\s*"Codex Desktop"/i.test(head.split('\n',1)[0])
  let active=prior?.value?.busy===true,turn=prior?.turn
  let model=prior?.value?.model
  const floor=Math.max(0,info.size-32*1024*1024,prior&&prior.size<info.size?prior.size-1024:0)
@@ -45,7 +46,15 @@ async function codex(file,info,cache){
  if(markers.length){
   const marker=markers.at(-1)
   active=marker[1]==='task_started'
-  const sequence=block.slice(marker.index,marker.index+2048).split('\n').filter(Boolean)[0]?.match(/"(?:root_)?turn_id"\s*:\s*"([a-f0-9-]{36})"/i)?.[1]
+  const line=block.slice(marker.index,marker.index+4096).trimStart().split('\n',1)[0]
+  let sequence
+  try{
+   const event=JSON.parse(line).payload
+   sequence=event.turn_id||event.turn_attribution?.turn_id||event.root_turn_id
+  }catch{
+   sequence=line.match(/"turn_id"\s*:\s*"([a-f0-9-]{36})"/i)?.[1]
+  }
+  if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(sequence))sequence=undefined
   turn=sequence&&marker[1]+sequence
   break
  }
@@ -53,7 +62,7 @@ async function codex(file,info,cache){
  end=start+256
  }
  const retain=turn&&prior?.thread===thread&&prior?.value
- const value=active||retain?{busy:active,id:thread?hash('codex:'+thread):hash(file),provider:'Codex',...modelTag(model),project:await directory(cwd)}:null
+ const value=active||retain?{busy:active,...desktop&&{desktop:true},id:thread?hash('codex:'+thread):hash(file),provider:'Codex',...modelTag(model),project:await directory(cwd)}:null
  cache.set(file,{value,thread,turn,time:info.mtimeMs,size:info.size})
  return value
  }finally{await fd.close()}
@@ -87,8 +96,8 @@ export function activities(cwd,home=homedir(),managed=()=>false){
   const {thread,turn}=cache.get(f)
   if(turn&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(thread)){
    const version=hash([thread,turn,a.project.key,'queue'].join('/'))
-   next.set(a.id,{file:f,thread,turn,version})
-   agents.push({...a,ref:thread.slice(-8)})
+   next.set(a.id,{file:f,thread,turn,version,desktop:a.desktop})
+   agents.push({...a,ref:thread.slice(-8),interrupted:turn.startsWith('turn_aborted')})
   }else agents.push(a)
  }
  }catch{}
@@ -100,6 +109,21 @@ export function activities(cwd,home=homedir(),managed=()=>false){
  }
  const list=()=>{if(!latest||Date.now()>until){until=Date.now()+4000;latest=snapshot()}return latest}
  list.version=id=>targets.get(id)?.version
+ list.target=(id,version)=>{
+  const t=targets.get(id)
+  if(t?.desktop&&t.version===version&&t.turn.startsWith('task_started'))return {...t,turnId:t.turn.slice('task_started'.length)}
+ }
+ list.outcome=async({file,thread,turnId})=>{
+  try{
+   await codex(file,await stat(file),cache)
+   const row=cache.get(file)
+   if(row?.thread===thread){
+    if(row.turn==='task_started'+turnId)return 'active'
+    if(row.turn==='turn_aborted'+turnId)return 'interrupted'
+   }
+   return 'changed'
+  }finally{until=0}
+ }
  list.recheck=async(id,version)=>{
   const entry=targets.get(id)
   if(!entry||entry.version!==version)return
@@ -107,6 +131,7 @@ export function activities(cwd,home=homedir(),managed=()=>false){
   if(Date.now()-info.mtimeMs>15*60*1000)return
   const current=await codex(file,info,cache)
   if(current?.id===id&&turn===cache.get(file)?.turn&&hash([thread,turn,current.project.key,'queue'].join('/'))===version)return thread
+  until=0
  }
  return list
 }

@@ -121,6 +121,7 @@ http.createServer((req,r)=>{
     if(!body.trim())throw Error('请填写任务')
     return manager.create(id,arg,body.trim())
    }
+   if(action==='open'&&!manager.has(id))return live.control(id,action,'',arg)
    if(!['stop','steer','continue','close'].includes(action))throw Error('不支持该操作')
    if(manager.has(id))await manager.control(id,action,body.trim(),Number(arg))
    else await live.control(id,action,body.trim(),arg)

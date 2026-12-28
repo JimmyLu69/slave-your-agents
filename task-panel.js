@@ -31,7 +31,7 @@ export function taskPanel(change,seatName){
    const duplicate=[...groups.values()].filter(ts=>ts[0].project.name===p.name).length>1
    entries.push([null,p.name+(duplicate?' · '+key.slice(0,5):'')+'　 /　'+tasks.filter(active).length+' 运行中',p.cwd])
    for(const t of tasks){
-    const origin=t.number?'#'+t.number:t.mode==='editor'?'编辑器':t.mode==='queue'?'队列':t.mode==='background'?'后台':t.control?'联动':'只读'
+    const origin=t.number?'#'+t.number:t.mode==='editor'?'编辑器':t.desktopStop?'桌面':t.mode==='queue'?'队列':t.mode==='background'?'后台':t.control?'联动':'只读'
     const label=(t.title||t.model||'外部会话')+(t.ref?' · '+t.ref:'')
     const seat=t.id===lead?'Alex':seatName(t.id)
     entries.push([t.id,origin+' '+t.provider,(seat?seat+' · ':'')+label,t.status+(t.queued?' +'+t.queued:''),active(t)])
@@ -72,22 +72,27 @@ export function taskPanel(change,seatName){
   $('#dispatch').hidden=!newTask
   $('#run').hidden=!newTask
   $('#run').disabled=disabled||!available||!workspace.value
-  $('#steer').hidden=newTask||readOnly
+  $('#steer').hidden=newTask||readOnly||!!task?.stopOnly
   $('#steer').disabled=disabled||busy&&(!working||task?.canSteer===false)
   $('#steer').textContent=(queueOnly||working&&queued)?'排队追加':background&&busy?'中断并追加':'追加指令'
-  $('#stop').hidden=queueOnly||readOnly||!(busy||task?.worker)
+  $('#stop').hidden=queueOnly&&!task?.desktopStop||readOnly||!(busy||task?.worker)
+  $('#stop').textContent=task?.desktopStop&&pending.has(selected)?'处理中…':'中断'
+  $('#openDesktop').hidden=!queueOnly||!task?.desktop||!busy||readOnly
+  $('#openDesktop').disabled=disabled
   $('#stop').disabled=disabled||!working&&!task?.worker
   $('#resume').hidden=newTask||readOnly||busy
   $('#resume').textContent=queueOnly?'排队继续':'继续'
   $('#resume').disabled=disabled
   $('#closeTask').hidden=!task?.number||busy
   $('#closeTask').disabled=disabled
-  input.hidden=$('#urge').hidden=readOnly
+  input.hidden=$('#urge').hidden=readOnly||!!task?.stopOnly
   input.placeholder=newTask?'输入新任务。可并行派发给多名 Agent。':working&&queued?'当前轮结束后，按顺序处理补充要求。':'补充当前会话的要求，或点继续发送「继续干活」。'
   $('#taskTitle').textContent=newTask?'':task?(task.provider+'　/　'+(task.title||task.ref||'外部会话')+' · '+task.status):'会话已离线，请重新选择'
   $('#path').textContent=project()?.cwd||task?.project.name||''
   $('#agentInfo').textContent=readOnly?'仅同步本机状态，原客户端未提供控制连接。':
    queueOnly&&queueNotice===selected?'已写入 Codex 队列，等待原客户端处理。':
+   task?.desktopStop?'已连接桌面会话。中断只针对当前轮次，收到中断记录后才会更新状态。':
+   queueOnly&&task.desktop&&busy?'桌面端未开放中断接口。可排队追加，或打开原会话手动停止。':
    queueOnly?'发送到原线程的队列。若原客户端已关闭，需在 Codex 中重新打开该会话。':
    background?(task.canSteer===false?'请在原客户端处理权限确认。':'使用 Claude Code 后台会话。追加或继续会先停止原进程，再用同一会话 ID 接续，回复在 Claude 中。'):
    task?.mode==='editor'?'通过 ACP 操作编辑器的原会话。执行中追加会排队，中断会清空待执行指令。':
@@ -160,18 +165,26 @@ export function taskPanel(change,seatName){
     if(task?.control&&r.status===409)await scan()
     throw Error(result||'操作失败')
    }
+   if(action==='open')return result
    if(task?.control){
     await scan()
     if(task.mode!=='queue')for(const delay of [450,1400,2700])setTimeout(()=>{
      if(selected===id&&online&&!pending.has(id))scan()
     },delay)
-    if(task.mode==='queue'&&selected===id){
+    if(task.mode==='queue'&&action!=='stop'&&selected===id){
      queueNotice=id
      setTimeout(()=>{if(queueNotice===id){queueNotice=null;render()}},6000)
     }
    }
    return result
   }finally{pending.delete(id);render()}
+ }
+ $('#openDesktop').onclick=async()=>{
+  const id=selected
+  try{
+   const url=await send('open',id)
+   if(selected===id&&/^codex:\/\/threads\/[a-f0-9-]{36}$/i.test(url))location.href=url
+  }catch(e){$('#error').textContent=e.message}
  }
  for(const action of ['run','steer','stop','resume','closeTask'])$('#'+action).onclick=async()=>{
   const id=selected,typed=input.value,needsText=['run','steer'].includes(action)

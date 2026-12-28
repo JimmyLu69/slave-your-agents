@@ -67,8 +67,25 @@ try{
  await p.click('#stop');await active(1)
  await select(1);await p.click('#stop');await active(0)
  for(const n of [0,1,2]){await select(n);await p.click('#closeTask')}
+ // Simulate both desktop capability levels without addressing a real thread.
+ const project={name:'Desktop fixture',key:'desktop-test'}
+ let busy=true,stops=0
+ await p.route('**/activity',route=>route.fulfill({json:{agents:[
+  {id:'queue-fallback',provider:'Codex',project,control:true,desktop:true,mode:'queue',busy:true,version:'old',status:'工作中'},
+  {id:'desktop-job',provider:'Codex',project,control:true,desktop:true,mode:'queue',busy,desktopStop:busy,version:busy?'one':'two',status:busy?'工作中':'已停止'}
+ ]}}))
+ await p.route('**/stop/desktop-job/one',route=>{busy=false;stops++;return route.fulfill({body:'desktop-job'})})
+ await p.click('[data-task="queue-fallback"]')
+ assert(await p.isHidden('#stop'))
+ assert(await p.isVisible('#openDesktop'))
+ await p.click('[data-task="desktop-job"]')
+ await p.click('#stop')
+ await p.waitForSelector('#resume:not([hidden])')
+ assert.equal(stops,1)
+ assert(await p.isHidden('#stop'))
+ assert(await p.isHidden('#openDesktop'))
  assert(!errors.length)
- console.log('PASS: Tab x3, grouping, controls, refresh, seat dialogue and close')
+ console.log('PASS: Tab x3, grouping, controls, refresh, seat dialogue, close and Desktop control states')
 }finally{
  server.kill()
  await browser?.close()
