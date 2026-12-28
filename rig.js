@@ -1515,6 +1515,15 @@ function staffFloor(scene,desks,library,limits,resources){
  camera=cam.position
  for(const [i,m] of team.entries()){
  const {actor,d,sign,seat,joints:j,base,meeting}=m
+ // A new session can claim a desk while its previous owner is standing up.
+ // Let the outgoing animation finish before drawing the incoming worker there.
+ if(!meeting&&m.waitForSeat){
+ const old=m.waitForSeat
+ if(old.live&&old.d===d&&old.destination&&old.phase==='out'){
+ actor.visible=false;continue
+ }
+ m.waitForSeat=null
+ }
  const at=meeting?.at||m.at
  if(!meeting&&!m.talking)m.until-=dt
  if(!meeting&&m.until<=0&&!m.destination){
@@ -1618,9 +1627,8 @@ function staffFloor(scene,desks,library,limits,resources){
  const dist=at.distanceTo(view.position)
  // Leave simulation running for hidden staff. Include extra space for their animated limbs.
  bounds.center.set(at.x,.9,at.z)
- const behindWall=typing&&Math.abs(at.x-view.position.x)>9.9&&
- ((at.z> -6&&view.position.z> -6&&view.position.z<.72)||(at.z< -9&&view.position.z< -9&&view.position.z> -16.38))
- actor.visible=!behindWall&&(frustum.intersectsSphere(bounds)||cam.position.x>11.54&&cam.position.z>6.7&&at.z>4)
+ // Open sightlines now cross several islands, including both outer wings.
+ actor.visible=frustum.intersectsSphere(bounds)||cam.position.x>11.54&&cam.position.z>6.7&&at.z>4
  if(!actor.visible&&(!activity||meeting)&&!actor.userData.physics)continue
  const level=drink.quality??2
  if((!activity||meeting&&sit===1)&&!actor.userData.physics&&dist>[6,9,11][level]&&((Math.floor(t*30)+i)%[7,5,4][level])&&m.drawn)continue
@@ -1698,12 +1706,15 @@ function staffFloor(scene,desks,library,limits,resources){
  }
  }
  function detach(m){
+  if(!m.waitForSeat)m.d.chair.position.z=0
+  m.waitForSeat=null
   release(m)
   m.actor.visible=m.cup.visible=false
   delete m.actor.userData.physics
   Object.assign(m,{live:null,meeting:null,request:null,lit:false,task:'',manual:true,age:0,until:Infinity,returning:false,recalled:false,path:[],makeWay:null,pendingHome:false,phase:'work',use:0,speed:0,drawn:false,pausedTask:'',destination:null,activity:'',sessionView:null})
  }
  function join(m,d){
+  m.waitForSeat=team.find(n=>n!==m&&n.live&&n.d===d&&!n.joining&&['work','in','out'].includes(n.phase))
   bindSeat(m,d);m.at.copy(m.seat);m.angle=m.sign===1?Math.PI:0
  }
  return {team,work,rest,update,places,relocate,detach,join}

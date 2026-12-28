@@ -89,7 +89,11 @@ body.sighting:after{content:"";position:fixed;inset:0;background:radial-gradient
 #dismissStaff{float:right}
 #staffCount{padding:0 8px;font-size:12px;color:#e7dbc5}
 #tour button:nth-of-type(n+25){grid-row:10;grid-column:span 4;background:#244051}
-#tour button:nth-of-type(-n+5){transform:none}
+#tour button:nth-of-type(-n+5){transform:none;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere}
+#tour button:nth-of-type(6){grid-column:1/15}
+#tour button:nth-of-type(32){grid-area:2/15/3/-1;background:#6c5539;color:#ffefd9;border-top:2px solid #e1c396}
+#tour button:nth-of-type(30){grid-area:11/1/12/11}
+#tour button:nth-of-type(31){grid-area:11/11/12/-1}
 #projectsPanel{width:min(630px,90vw);background:#192432;color:#f4f5f8;padding:25px;border:1px solid #405066;border-radius:16px;max-height:78vh}
 #projectsPanel::backdrop{background:#08101ca6}
 #projectsPanel h2{margin:0 0 8px;font-size:22px}
@@ -303,7 +307,7 @@ aside textarea{min-height:67px;max-height:25vh;flex:none;resize:vertical;backgro
 </section>
 <button id="prompt"><kbd>E</kbd>　与 Alex 对话</button>
 <div id="guide"><button id="vinylOpen">黑胶</button><button id="graphics" title="点击切换画质">画质 · 中</button><button id="map">楼层导航　M</button><button data-meeting>全员会议　G</button><button id="projects">项目席位</button><button id="styleDesk">办公桌　B</button><button id="inspect">查验成果　I</button><button hidden data-trip="咖啡">Alex 喝咖啡</button><button hidden data-trip="饮水">饮水</button><button hidden data-trip="休息">休息</button></div>
-<div id="note">正在加载曼哈顿总部…</div><div id="tour" hidden><strong>曼哈顿总部　/　理科研究团队 · 60 席<i id="hideMap">关闭　×</i></strong><span>←　主通道　•　点击区域前往　→</span><em>接待区　/　东侧电梯厅</em></div>
+<div id="note">正在加载曼哈顿总部…</div><div id="tour" hidden><strong>曼哈顿总部　/　项目工作区 · 最多 60 席<i id="hideMap">关闭　×</i></strong><span>六人一组 · 随项目自动扩容　/　点击前往</span><em>接待区　/　东侧电梯厅</em></div>
 <section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
 <div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
 <div class="boardTop">

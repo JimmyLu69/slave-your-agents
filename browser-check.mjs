@@ -25,12 +25,22 @@ try{
  p.on('response',r=>{if(r.status()>=400)console.log(r.status(),r.url())})
  await p.route('**/room.js',async r=>{
   const res=await r.fetch()
-  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={staff,converse,drawRig,pool,scene,hardware,trace,scar,drink,get meeting(){return meeting},get board(){return taskBoard},hit(id,kind){const m=staff.team.find(t=>t.live===id);if(!m&&id!==taskBoard.lead())throw Error("unbound");const object=m?.actor||drawRig.actor,hit={object,point:object.position.clone()};if(kind==="blast")react(hit,m,false,true);else hitResult(hit,kind==="ranged")}};taskBoard=taskPanel(data=>{')})
+  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={staff,pods,desks,routes,free,closest,executive,cam,converse,drawRig,pool,scene,hardware,trace,scar,drink,get meeting(){return meeting},get board(){return taskBoard},hit(id,kind){const m=staff.team.find(t=>t.live===id);if(!m&&id!==taskBoard.lead())throw Error("unbound");const object=m?.actor||drawRig.actor,hit={object,point:object.position.clone()};if(kind==="blast")react(hit,m,false,true);else hitResult(hit,kind==="ranged")}};taskBoard=taskPanel(data=>{')})
  })
  await p.goto('http://127.0.0.1:'+port+'/')
  const ready=()=>p.waitForFunction(()=>window.qa&&document.querySelector('#workspace').options.length===2,null,{timeout:60000})
  await ready()
  assert(await p.evaluate(()=>qa.staff.team.length===0&&!qa.drawRig.actor.visible&&qa.pool.every(m=>!m.actor.visible)))
+ // Every map landing is walkable. Check the real map and E binding together.
+ assert.deepEqual(await p.evaluate(()=>qa.routes.filter(([,x,z])=>!qa.free(x,z,true)).map(r=>r[0])),[])
+ await p.keyboard.press('m')
+ await p.getByRole('button',{name:'老板办公室'}).click()
+ await p.waitForFunction(()=>!document.querySelector('#prompt').hidden&&document.querySelector('#prompt').textContent.includes('项目总览'))
+ await p.keyboard.press('e')
+ await p.waitForSelector('aside:not([hidden])')
+ await p.keyboard.press('Tab')
+ await p.waitForSelector('aside[hidden]',{state:'attached'})
+ await p.keyboard.press('r')
  // Use the production raycast and impact path. A reversed desk swaps the
  // exposed faces, while LOD culling can reorder the GPU instances.
  await p.evaluate(()=>{
@@ -38,7 +48,7 @@ try{
  const jacket=drink.avatar.getObjectByName('Wolf3D_Outfit_Top')||drink.avatar.getObjectByName('Office_Outfit')
  if(!jacket?.isSkinnedMesh||(!drink.avatar.userData.coatVertices&&jacket.name==='Office_Outfit'))throw Error('Missing suit')
  for(const reverse of [false,true]){
- const id=hardware.units.findIndex(u=>!!u.d.reverse===reverse)
+ const id=hardware.units.findIndex(u=>u.d.pod.active&&!!u.d.reverse===reverse)
  if(id<0)throw Error('Missing desk orientation')
  for(const pane of hardware.casePanes.slice(id*2,id*2+2)){
  const {normal,panel}=pane.userData
@@ -80,7 +90,8 @@ try{
  console.log('Seats:',seats.map(r=>r.slice(1)))
  assert.equal(seats.length,2)
  assert.equal(seats.find(r=>r[0]===ids[1])[2],2)
- assert.notEqual(seats.find(r=>r[0]===ids[2])[2],2)
+ assert.equal(seats.find(r=>r[0]===ids[2])[2],2)
+ assert.equal(new Set(seats.map(r=>r[1])).size,2)
  await p.click('aside [data-meeting]')
  await p.waitForFunction(()=>qa.meeting?.count===3&&qa.meeting.seats.every(s=>s.sit===1))
  assert.equal(await p.evaluate(()=>new Set(qa.meeting.seats.map(s=>s.at.x)).size),3)
@@ -120,6 +131,29 @@ try{
  await select(1);await p.click('#stop');await active(0)
  for(const n of [0,1,2]){await select(n);await p.click('#closeTask')}
  await p.waitForFunction(()=>qa.staff.team.length===0&&!qa.drawRig.actor.visible)
+ // External-only offices must also get six usable seats per island,
+ // including the centre desk. No external commands go to these fixtures.
+ let size=0
+ const occupancy=route=>route.fulfill({json:{agents:Array.from({length:size},(_,i)=>({
+  id:'layout-'+i,provider:i%2?'DeepSeek':'Codex',busy:true,status:'工作中',
+  project:{key:'p'+Math.floor(i/3),name:'Project '+Math.floor(i/3)}
+ }))}})
+ await p.route('**/activity',occupancy)
+ for(const count of [6,7,60,1,0]){
+  size=count
+  await p.waitForFunction(n=>qa.staff.team.length+Number(!!qa.drink.hasLead)===n,count)
+  const result=await p.evaluate(()=>{
+   const {pods,staff,desks,drink}=qa
+   const seats=desks.filter(d=>d.real?drink.hasLead:d.occupant)
+   return [pods.filter(p=>p.active).length,new Set(seats.map(d=>d.index)).size,
+    pods.every(p=>p.active!==p.shared.visible&&p.objects.every(o=>o.visible===p.active)),
+    staff.team.every(m=>m.reserved.occupant===m&&m.reserved.pod.active),
+    seats.every(d=>seats.filter(o=>d.projectKey===o.projectKey).every(o=>o.pod===d.pod))]
+  })
+  assert.deepEqual(result,[Math.max(1,Math.ceil(count/6)),count,true,true,true])
+ }
+ await p.unroute('**/activity',occupancy)
+ console.log('PASS: map, executive desk, external seat allocation and expansion to 60 then back to zero')
  // Simulate both desktop capability levels without addressing a real thread.
  const project={name:'Desktop fixture',key:'desktop-test'}
  let busy=true,stops=0

@@ -192,9 +192,10 @@ export function taskPanel(change,seatName){
   const tasks=[...owned.values()]
   const local=tasks.filter(t=>t.project.key===home?.project.key)
   const current=local.find(t=>t.id===lead&&active(t))||local.find(active)||local.at(-1)
-  const fallback=!current&&all().length>=60?all().find(t=>t.id===lead)||all()[0]:null
+  // The centre seat belongs to a real session even when all jobs are external.
+  const fallback=!current?(all().find(t=>t.id===lead)||all().find(active)||all()[0]):null
   lead=current?.id||fallback?.id||''
-  const state={status:'待命',...home,...(current||fallback),image:(current||fallback)?.image,source:current?.source,providers,conversation:lead,cwd:home?.project.cwd}
+  const state={status:'待命',...home,...(current||fallback),image:(current||fallback)?.image,source:(current||fallback)?.source,providers,conversation:lead,cwd:home?.project.cwd}
   change({online,state,workspaces:[...projects.values()],local:home?.project,
    agents:all().filter(t=>t.id!==lead).sort((a,b)=>Number(active(b))-Number(active(a)))
     .map(t=>({id:t.id,project:t.project,provider:t.provider,model:t.model,title:t.current||t.title,number:t.number,
