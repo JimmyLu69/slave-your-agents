@@ -4,8 +4,8 @@ import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {detect} from './providers.mjs'
 const prefix='--project='
-const project=process.argv.find(a=>a.startsWith(prefix))
-if(project)process.argv[process.argv.indexOf(project)]=prefix+resolve(project.slice(prefix.length))
+const projects=process.argv.filter(a=>a.startsWith(prefix))
+for(let i=2;i<process.argv.length;i++)if(process.argv[i].startsWith(prefix))process.argv[i]=prefix+resolve(process.argv[i].slice(prefix.length))
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 if(Number(process.versions.node.split('.')[0])<20)throw Error('Node.js 20+ required')
 const lock=readFileSync('package-lock.json','utf8')
@@ -17,6 +17,6 @@ if(!existsSync(installed)||readFileSync(installed,'utf8')!==lock||!existsSync('n
  writeFileSync(installed,lock)
 }
 console.log('Detected providers',detect())
-if(!project)mkdirSync('studio',{recursive:true})
+if(!projects.length)mkdirSync('studio',{recursive:true})
 if(!process.argv.includes('--no-open'))process.argv.push('--open')
 await import('./server.mjs')

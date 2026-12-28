@@ -5,13 +5,15 @@ cp.spawn=(bin,args,opts)=>{
  if(bin!=='codex')throw Error(bin)
  return spawn(process.execPath,['-e',`
  const send=data=>console.log(JSON.stringify(data))
-const complete=status=>send({method:'turn/completed',params:{turn:{id:'one',status}}})
+let current=0
+const complete=status=>send({method:'turn/completed',params:{turn:{id:String(current),status}}})
 require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
  const {method,id,params}=JSON.parse(l)
  if(method==='initialized')return
  const s=params.input?.[0].text
- if(method==='turn/steer'&&params.expectedTurnId!=='one')throw Error('wrong turn')
- send({id,result:{thread:{id:'test'},turn:{id:'one'}}})
+ if(method==='turn/start')current++
+ if(method==='turn/steer'&&params.expectedTurnId!==String(current))throw Error('wrong turn')
+ send({id,result:{thread:{id:'test'},turn:{id:String(current)}}})
  if(method==='turn/interrupt')return complete('interrupted')
  if(!s)return
  if(String(s)==='preview'&&process.argv[1]){

@@ -2,8 +2,8 @@ import {readdir,stat,open,readFile,realpath} from 'node:fs/promises'
 import {join,basename} from 'node:path'
 import {homedir} from 'node:os'
 import {createHash} from 'node:crypto'
-const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,20)
-async function directory(path){
+export const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,20)
+export async function directory(path){
  const cwd=await realpath(path).catch(()=>path)
  return {key:hash(process.platform==='win32'?cwd.toLowerCase():cwd),name:basename(cwd)||cwd}
 }
@@ -32,9 +32,10 @@ async function codex(file,info,cache){
  const match=head.split('\n',1)[0].match(/"cwd"\s*:\s*("(?:[^"\\]|\\.)*")/)
  if(!match||!head.startsWith('{"timestamp"')||!head.includes('"session_meta"'))return
  const cwd=JSON.parse(match[1])
+ const thread=head.split('\n',1)[0].match(/"payload"\s*:\s*\{\s*"id"\s*:\s*"([\w-]{1,100})"/)?.[1]
  let active=prior?.value!=null
  let model=prior?.value?.model
- const floor=Math.max(0,info.size-32*1024*1024,prior&&prior.size<=info.size?prior.size-1024:0)
+ const floor=Math.max(0,info.size-32*1024*1024,prior&&prior.size<info.size?prior.size-1024:0)
  for(let end=info.size;end>floor;){
  const start=Math.max(floor,end-512*1024)
  const block=await read(start,end-start)
@@ -45,28 +46,29 @@ async function codex(file,info,cache){
  if(start===floor)break
  end=start+256
  }
- const value=active?{id:hash(file),provider:'Codex',...modelTag(model),project:await directory(cwd)}:null
+ const value=active?{id:thread?hash('codex:'+thread):hash(file),provider:'Codex',...modelTag(model),project:await directory(cwd)}:null
  cache.set(file,{value,time:info.mtimeMs,size:info.size})
  return value
  }finally{await fd.close()}
 }
-async function claude(file){
+async function claude(file,managed){
  const data=JSON.parse(await readFile(file,'utf8'))
  if(!Number.isSafeInteger(data.pid)||data.pid<=0||!data.cwd||!['busy','working','running','active','thinking','executing'].includes(data.status))return
+ if(managed(data.sessionId))return
  process.kill(data.pid,0)
  return {id:hash('claude:'+data.sessionId+':'+data.pid),provider:'Claude',...modelTag(data.model),project:await directory(data.cwd)}
 }
-export function activities(cwd,home=homedir()){
+export function activities(cwd,home=homedir(),managed=()=>false){
  const cache=new Map()
  let latest,until=0
  async function snapshot(){
  const local=await directory(cwd),agents=[]
  const seen=new Set()
  if(process.env.SYA_ACTIVITY!=='off'&&!process.argv[1]?.endsWith('fixture.mjs')){
- for(const f of await files(join(home,'.claude','sessions'),0,'.json')){
- try{const a=await claude(f);if(a)agents.push(a)}catch{}
+ for(const f of await files(join(home===homedir()&&process.env.CLAUDE_CONFIG_DIR||join(home,'.claude'),'sessions'),0,'.json')){
+ try{const a=await claude(f,managed);if(a)agents.push(a)}catch{}
  }
- for(const f of await files(join(home,'.codex','sessions'),3,'.jsonl')){
+ for(const f of await files(join(home===homedir()&&process.env.CODEX_HOME||join(home,'.codex'),'sessions'),3,'.jsonl')){
  try{
  const info=await stat(f)
  if(Date.now()-info.mtimeMs>15*60*1000)continue

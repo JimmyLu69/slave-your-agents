@@ -16,7 +16,8 @@ await once(free,'close')
 const office='http://127.0.0.1:'+port
 const post=(path,body,origin=office)=>fetch(office+path,{method:'POST',headers:{Origin:origin,'Content-Type':'text/plain'},body})
 const get=path=>fetch(office+path,{headers:{'Sec-Fetch-Site':'same-origin'}})
-const server=spawn(process.execPath,['fixture.mjs','--project='+dir],{env:{...process.env,SYA_PORT:port,SYA_ACTIVITY:'off'},windowsHide:true})
+const alt=await mkdtemp(join(tmpdir(),'sya-other-'))
+const server=spawn(process.execPath,['fixture.mjs','--project='+dir,'--project='+alt],{env:{...process.env,SYA_PORT:port,SYA_ACTIVITY:'off'},windowsHide:true})
 try{
  await once(server.stdout,'data')
  assert.equal((await get('/')).status,200)
@@ -59,16 +60,46 @@ try{
  if(pred(s))return s
  }
  }
- const ready=await until(s=>s.status==='待命')
+ const ready=await until(s=>s.tasks&&s.workspaces)
  assert.deepEqual(Object.keys(ready.providers).sort(),['Antigravity','Claude','Codex','DeepSeek'])
- assert.equal((await post('/run','long')).status,200)
- await until(s=>s.canSteer)
- assert.equal((await post('/steer','keep')).status,200)
- assert.equal((await post('/stop','')).status,200)
- await until(s=>s.status==='已停止')
- assert.equal((await post('/run','ok')).status,200)
- await until(s=>s.status==='已完成'&&s.answer==='fixture ok')
+ assert.equal(ready.workspaces.length,2)
+ const run=async (text,i=0)=>{
+  const r=await post('/run/'+ready.workspaces[i].project.key+'/Codex',text)
+  assert.equal(r.status,200);return r.text()
+ }
+ const first=await run('long'),second=await run('long'),other=await run('long',1)
+ const states=new Map()
+ const observe=async predicate=>{
+  const matches=()=>predicate(states.get(first),states.get(second),states.get(other))
+  if(matches())return
+  await until(s=>{if(s.task)states.set(s.task.id,s.task);return matches()})
+ }
+ await observe((a,b,c)=>a?.canSteer&&b?.canSteer&&c?.canSteer)
+ assert.equal(states.get(first).project.key,states.get(second).project.key)
+ assert.notEqual(states.get(first).project.key,states.get(other).project.key)
+ const send=async(action,id,body='',round=1)=>assert.equal((await post('/'+action+'/'+id+'/'+round,body)).status,200)
+ await send('steer',second,'only B')
+ await send('stop',first)
+ await observe((a,b,c)=>a?.status==='已停止'&&b?.log.includes('fixture only B')&&c?.canSteer)
+ assert(!states.get(first).log.includes('only B'))
+ assert(!states.get(other).log.includes('only B'))
+ assert.equal((await post('/stop','')).status,409)
+ assert.equal((await post('/stop/invalid/1','')).status,409)
+ await send('continue',first)
+ await observe((a,b)=>a?.status==='已完成'&&a.round===2&&b.canSteer)
+ assert.equal((await post('/stop/'+first+'/1','')).status,409)
+ await send('steer',first,'preview',2)
+ await observe((a,b)=>a?.round===3&&a.status==='已完成'&&b.canSteer)
+ await send('stop',other)
+ await send('stop',second)
+ await observe((a,b,c)=>b?.status==='已停止'&&c?.status==='已停止')
+ await send('close',other)
+ assert.equal((await post('/continue/'+other+'/1','')).status,409)
+ const reports=await (await get('/reports')).json()
+ assert(reports.some(x=>x.name==='sample.md'))
+ assert(!JSON.stringify(await (await get('/reports/'+ready.workspaces[1].project.key)).json()).includes('sample.md'))
  await reader.cancel()
+ console.log('Concurrent sessions, per-turn controls, isolated projects and outputs OK')
  // Use Node itself as a deterministic fake -p executable. Never run a live agent.
  for(const [provider,bin] of [['Claude','CLAUDE'],['Antigravity','AGY']]){
  process.env['SYA_'+bin+'_BIN']=process.execPath
@@ -89,5 +120,6 @@ try{
 }finally{
  server.kill()
  await Promise.race([once(server,'exit'),wait(1000)])
+ await rm(alt,{recursive:true,force:true})
  await rm(dir,{recursive:true,force:true})
 }

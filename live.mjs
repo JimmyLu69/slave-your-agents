@@ -1,0 +1,79 @@
+import {connect,input} from './codex-link.mjs'
+import {hash,directory} from './activity.mjs'
+
+// Resolve capabilities against the server that owns the turn. Never use a
+// transcript PID as a control target or resume it in another app-server.
+export function liveCodex(cwd,enabled,open=connect){
+ let socket,retry=0,polling
+ const known=new Map(),pending=new Set()
+ async function read(link,threadId){
+  const params={threadId,includeTurns:false}
+  const {thread}=await link.call('thread/read',params)
+  if(thread.id!==threadId||!thread.cwd)return
+  const id=hash('codex:'+threadId),project=await directory(thread.cwd)
+  const status=thread.status?.type
+  if(status!=='active'&&status!=='idle')return
+  if(status==='idle'&&!known.has(id))return
+  const {data}=await link.call('thread/turns/list',{threadId,limit:1,sortDirection:'desc',itemsView:'notLoaded'})
+  const last=data[0]
+  if(!last?.id||(status==='active')!==(last.status==='inProgress'))return
+  const busy=status==='active'
+  const model=typeof thread.model==='string'&&/^[a-z0-9._:-]{2,64}$/i.test(thread.model)?{model:thread.model}:{}
+  const version=hash([threadId,last.id,status,project.key].join('/'))
+  return {threadId,turn:last.id,public:{id,project,...model,provider:'Codex',control:true,busy,version,status:busy?'工作中':'待命'}}
+ }
+ async function refresh(){
+  if(!enabled||Date.now()<retry)return []
+  try{
+   if(!socket){
+    const link=open(cwd,()=>{},()=>{if(socket===link){socket=null;retry=Date.now()+30000}},true)
+    socket=link
+    await link.initialize()
+   }
+   const link=socket,ids=[]
+   let cursor
+   do{
+    const page=await link.call('thread/loaded/list',{limit:100,cursor})
+    ids.push(...page.data);cursor=page.nextCursor
+   }while(cursor&&ids.length<500)
+   const records=[]
+   for(let i=0;i<ids.length;i+=8){
+    const batch=await Promise.all(ids.slice(i,i+8).map(id=>read(link,id).catch(()=>null)))
+    records.push(...batch.filter(Boolean))
+   }
+   if(link!==socket)return []
+   known.clear()
+   for(const r of records)known.set(r.public.id,r)
+   return records.map(r=>r.public)
+  }catch{
+   retry=Date.now()+30000;socket?.close();socket=null
+   return []
+  }
+ }
+ return {
+  async list(){
+   polling??=refresh().finally(()=>{polling=null})
+   return polling
+  },
+  async control(id,action,text,version){
+   const saved=known.get(id),link=socket
+   if(!link||!saved||pending.has(id)||saved.public.version!==version)throw Error('会话不可操作或已切换')
+   pending.add(id)
+   try{
+    const now=await read(link,saved.threadId)
+    if(!now||now.public.version!==version)throw Error('外部会话已变化，请重试')
+    const threadId=now.threadId
+    if(action==='stop'){
+     if(!now.public.busy)throw Error('没有运行中的任务')
+     await link.call('turn/interrupt',{threadId,turnId:now.turn})
+    }else{
+     if(action==='continue')text='继续干活'
+     else if(action!=='steer'||!text)throw Error('请填写追加指令')
+     if(now.public.busy)await link.call('turn/steer',{threadId,expectedTurnId:now.turn,input:input(text)})
+     else await link.call('turn/start',{threadId,input:input(text)})
+    }
+   }finally{pending.delete(id)}
+  },
+  dispose(){socket?.close()}
+ }
+}

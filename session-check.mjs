@@ -1,0 +1,83 @@
+import {strict as assert} from 'node:assert'
+import {mkdtemp,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {office} from './sessions.mjs'
+import {directory} from './activity.mjs'
+import {liveCodex} from './live.mjs'
+import {setTimeout as wait} from 'node:timers/promises'
+const cwd=await mkdtemp(join(tmpdir(),'office-parallel-'))
+const project={...await directory(cwd),cwd}
+const env=process.env.DEEPSEEK_API_KEY,originalFetch=globalThis.fetch
+const service=office([project],{DeepSeek:true},()=>{})
+try{
+ process.env.DEEPSEEK_API_KEY='fixture'
+ const requests=[]
+ globalThis.fetch=async(url,{body,signal})=>{
+  const {messages}=JSON.parse(body)
+  requests.push(messages)
+  await wait(40,null,{signal})
+  return Response.json({choices:[{message:{content:'reply '+messages.at(-1).content}}]})
+ }
+ const a=service.create(project.key,'DeepSeek','A')
+ const b=service.create(project.key,'DeepSeek','B')
+ await service.control(a,'steer','A2',1)
+ await service.control(b,'steer','discard',1)
+ await service.control(b,'stop','',1)
+ const state=id=>service.snapshot().tasks.find(t=>t.id===id)
+ async function until(test){
+  for(let i=0;i<150;i++){if(test())return;await wait(12)}
+  throw Error('timed out')
+ }
+ await until(()=>state(a).round===2&&state(a).canResume&&state(b).canResume)
+ assert.equal(state(b).status,'已停止')
+ assert.equal(state(b).queued,0)
+ assert.equal(requests.length,3)
+ assert.deepEqual(requests[2].map(m=>m.content),['A','reply A','A2'])
+ await service.control(b,'continue','',1)
+ await until(()=>state(b).canResume)
+ assert.deepEqual(requests[3].map(m=>m.content),['B','继续干活'])
+ assert.throws(()=>service.create('invalid','DeepSeek','test'))
+ // Exercise the same proxy protocol without reading or modifying real threads.
+ const turns=new Map([['first','one'],['second','two']])
+ const calls=[]
+ const fake=()=>({
+  initialize:async()=>{},close(){},
+  async call(method,p){
+   const turn=turns.get(p.threadId)
+   if(method==='thread/loaded/list')return {data:[...turns.keys()]}
+   if(method==='thread/read'){
+    assert.equal(p.includeTurns,false)
+    return {thread:{id:p.threadId,cwd,preview:'private',status:{type:turn?'active':'idle'}}}
+   }
+   if(method==='thread/turns/list'){
+    assert.equal(p.itemsView,'notLoaded')
+    return {data:[{id:turn||'prior',status:turn?'inProgress':'interrupted'}]}
+   }
+   calls.push([method,p])
+  }
+ })
+ const link=liveCodex(cwd,true,fake)
+ const agents=await link.list()
+ assert.equal(agents.length,2)
+ assert(!JSON.stringify(agents).includes('private'))
+ const [one,two]=agents
+ await link.control(two.id,'steer','next',two.version)
+ await link.control(one.id,'stop','',one.version)
+ assert.equal(calls[0][1].expectedTurnId,'two')
+ assert.equal(calls[1][1].turnId,'one')
+ turns.set('first',null)
+ await assert.rejects(link.control(one.id,'stop','',one.version))
+ const idle=(await link.list()).find(a=>a.id===one.id)
+ assert.equal(idle.busy,false)
+ await link.control(idle.id,'continue','',idle.version)
+ assert.equal(calls[2][0],'turn/start')
+ assert.equal(calls[2][1].threadId,'first')
+ link.dispose()
+ console.log('Parallel queues, cancellation, context isolation and live proxy routing OK')
+}finally{
+ service.dispose();globalThis.fetch=originalFetch
+ if(env==null)delete process.env.DEEPSEEK_API_KEY
+ else process.env.DEEPSEEK_API_KEY=env
+ await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:80})
+}

@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",
-    "test": "node activity-check.mjs && node smoke.mjs"
+    "test:browser": "node browser-check.mjs",
+    "test": "node activity-check.mjs && node session-check.mjs && node smoke.mjs"
   },
   "keywords": [],
   "author": "",

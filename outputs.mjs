@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process'
 
 const formats={'.jpg':'jpeg','.jpeg':'jpeg','.png':'png','.webp':'webp','.gif':'gif'}
 const text=/\.(md|txt|js|mjs|jsx|ts|tsx|css|html|py|rs|go|java|cpp|vue|svelte|sql|sh|json)$/i
-export function outputs(cwd,notify){
+export function outputs(cwd,notify,prefix='/output/'){
  let watcher,timer,started,version=0,run=0
  // Keep a bounded session archive. Repeated saves replace the same file within a task.
  const records=[]
@@ -40,7 +40,7 @@ export function outputs(cwd,notify){
     if(formats[ext]){
      const sig=bytes.subarray(0,4).toString('hex')
      if(!/^(89504e47|ffd8ff|52494646|47494638)/.test(sig))continue
-     delta.image={name:local,url:'/output/'+(version+1)}
+     delta.image={name:local,url:prefix+(version+1)}
      remember({...delta.image,kind:'图片',stamp,bytes,type:'image/'+formats[ext]})
     }else{
      if(bytes.includes(0))continue
@@ -60,19 +60,19 @@ export function outputs(cwd,notify){
  return {
   start(){
    started=Date.now();run++;prior.clear()
-   try{watcher=watch(cwd,{recursive:true},(_,name)=>add(name));watcher.on('error',()=>watcher.close())}catch{}
+   try{watcher=watch(cwd,{recursive:true},(_,name)=>add(name));watcher.on('error',()=>watcher?.close())}catch{}
   },
   add,
   finish(){
    watcher?.close()
    try{
-    const paths=execFileSync('git',['ls-files','--modified','--others','--exclude-standard','-z'],{cwd,encoding:'utf8',windowsHide:true,timeout:2500})
+    const paths=execFileSync('git',['ls-files','--modified','--others','--exclude-standard','-z'],{cwd,encoding:'utf8',windowsHide:true,timeout:2500,stdio:['ignore','pipe','ignore']})
     paths.split('\0').forEach(add)
    }catch{}
    flush()
   },
-  summary(status,body){
-   if(body)remember({kind:'回复',name:'Codex · '+status,body:body.slice(-16000),stamp:Date.now()})
+  summary(status,body,label='Codex'){
+   if(body)remember({kind:'回复',name:label+' · '+status,body:body.slice(-16000),stamp:Date.now()})
   },
   get revision(){return version},
   history(){return records.map(({bytes,type,...meta})=>meta)},

@@ -1,12 +1,12 @@
-import {detect,dispatch,codexBin} from './providers.mjs'
+import {detect} from './providers.mjs'
 import {mkdirSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
 import {media} from './media.mjs'
-import {activities} from './activity.mjs'
-import {outputs} from './outputs.mjs'
+import {activities,directory} from './activity.mjs'
+import {office} from './sessions.mjs'
+import {liveCodex} from './live.mjs'
 import http from 'node:http'
-import {randomUUID} from 'node:crypto'
-import {spawn,execFileSync} from 'node:child_process'
+import {spawn} from 'node:child_process'
 import {readFileSync,realpathSync,createReadStream} from 'node:fs'
 import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -21,6 +21,7 @@ const types={wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',glt
 for(const f of ["herringbone_parquetDiffuse.jpg","herringbone_parquetnor_gl.jpg","terrazzo_tilesDiffuse.jpg","terrazzo_tilesnor_gl.jpg","white_oak_veneerDiffuse.jpg","white_oak_veneernor_gl.jpg","manhattan.jpg","view9.jpg","view117.jpg","view28.jpg","view81.jpg","view70.jpg","view119.jpg","left.glb","right.glb","motion.json"])files['/assets/'+f]='assets/'+f
 files['/wardrobe.js']='wardrobe.js'
 for(const f of ['driver.glb', 'driver.jpg', 'driverBrow.jpg', 'driverEye.jpg', 'driverHair.jpg', 'driverIris.jpg', 'driverNormal.jpg', 'gtk-wardrobe.bin', 'gtk-people.bin'])files['/assets/'+f]='assets/'+f
+files['/task-panel.js']='task-panel.js'
 files['/studio-tools.js']='studio-tools.js'
 files['/hands.js']='hands.js'
 files['/rig.js']='rig.js'
@@ -28,141 +29,39 @@ files['/keyboards.js']='keyboards.js'
 files['/firearms.js']='firearms.js'
 for(const font of ['fraunces','manrope'])files['/'+font+'.woff2']='node_modules/@fontsource-variable/'+font+'/files/'+font+'-latin-wght-normal.woff2'
 const available=detect()
-if(process.argv[1]?.endsWith('fixture.mjs'))available.Codex=true
-const clients=new Set(),activity=activities(cwd)
-let job,standby,state={cwd,status:'待命',log:'',diff:''}
-const artifacts=outputs(cwd,delta=>{Object.assign(state,delta);publish()})
-function publish(line=''){
- state.providers=available
- state.revision=artifacts.revision
- state.log=(state.log+line).slice(-50000)
- for(const r of clients) r.write('data: '+JSON.stringify(state)+'\n\n')
+if(process.argv[1]?.endsWith('fixture.mjs'))for(const key of Object.keys(available))available[key]=key==='Codex'
+const clients=new Set(),pending=new Map()
+let timer
+function write(r,data){
+ if(!r.destroyed)r.write('data: '+JSON.stringify(data)+'\n\n')
 }
-function changes(){
- const git=(...args)=>execFileSync('git',args,{cwd,encoding:'utf8',windowsHide:true,timeout:5000,maxBuffer:2000000})
- try{return (git('status','--short')+git('diff','--no-ext-diff','--no-textconv','HEAD','--','.')).slice(0,40000)||'没有 Git 改动'}
- catch{return '无法读取 Git 差异，请检查项目仓库和改动大小。'}
-}
-function runExternal(provider,prompt){
- standby?.dispose()
- const ctrl=new AbortController()
- const session=job={stop:()=>{state.status='停止中';publish();ctrl.abort()}}
- artifacts.start()
- state={cwd,provider,model:provider==='DeepSeek'?process.env.DEEPSEEK_MODEL||'deepseek-v4-flash':provider,status:'工作中',log:'› '+prompt+'\n',diff:'',canSteer:false}
- publish()
- const finish=(status,msg='')=>{
- if(job!==session)return
- state.status=status;job=null
- artifacts.finish();artifacts.summary(status,state.answer);state.diff=changes();publish(msg)
- }
- dispatch(provider,prompt,cwd,ctrl.signal,part=>{
- if(job!==session||ctrl.signal.aborted)return
- state.answer=((state.answer||'')+part).slice(-8000)
- publish(part)
- }).then(()=>finish(ctrl.signal.aborted?'已停止':'已完成'),e=>finish(ctrl.signal.aborted?'已停止':'出错',ctrl.signal.aborted?'':e.message))
-}
-function run(prompt){
- standby?.dispose()
- artifacts.start()
- state={cwd,status:'工作中',log:'› '+prompt+'\n',diff:'',canSteer:false,conversation:randomUUID()}
- publish()
- const env={...process.env};delete env.DEEPSEEK_API_KEY
- const child=spawn(process.argv[1]?.endsWith('fixture.mjs')?'codex':codexBin(),['app-server','--listen','stdio://'],{cwd,env,windowsHide:true})
- const session=job={child,key:state.conversation},pending=new Map()
- let seq=0,buf='',err='',ended=false
- const send=data=>child.stdin.write(JSON.stringify(data)+'\n')
- function call(method,params){
-  return new Promise((resolve,reject)=>{
-   const id=++seq
-   const timer=setTimeout(()=>{pending.delete(id);reject(Error('等待 Codex 超时'))},30000)
-   pending.set(id,m=>{clearTimeout(timer);if(m.error)reject(Error(m.error.message));else resolve(m.result)})
-   send({id,method,params})
-  })
- }
- // Keep only the most recently dispatched ephemeral thread, in memory.
- session.dispose=()=>{
-  if(standby===session)standby=null
-  child.stdin.end()
-  setTimeout(()=>{if(child.exitCode===null)child.kill()},3000).unref()
- }
- function finish(status,line='',retain=false){
-  if(ended)return
-  ended=true;state.canSteer=false;state.status=status
-  for(const cb of pending.values())cb({error:{message:'会话已结束'}})
+// Coalesce token bursts separately for each conversation.
+function publish(delta){
+ const key=delta.task?.id||delta.removed||delta.workspace.project.key
+ pending.set(key,delta)
+ timer??=setTimeout(()=>{
+  timer=null
+  for(const data of pending.values())for(const r of clients)write(r,data)
   pending.clear()
-  artifacts.finish();artifacts.summary(status,state.answer);state.diff=changes();job=null
-  if(retain&&session.thread&&child.exitCode===null)standby=session
-  else{delete state.conversation;session.dispose()}
-  publish(line)
- }
- const input=text=>[{type:'text',text,text_elements:[]}]
- async function startTurn(text){
-  const {turn}=await call('turn/start',{threadId:session.thread,input:input(text)})
-  if(!ended){session.turn=turn.id;state.canSteer=true;publish()}
- }
- session.resume=async text=>{
-  if(standby!==session||job||child.exitCode!==null)throw Error('上次会话已关闭')
-  standby=null;job=session;ended=false;session.turn=null
-  artifacts.start()
-  state={cwd,status:'工作中',model:state.model,log:state.log,diff:'',canSteer:false,conversation:session.key}
-  publish('↳ '+text+'\n')
-  try{await startTurn(text)}catch(e){finish('出错',e.message);throw e}
- }
- session.steer=async text=>{
-  if(!state.canSteer||ended)throw Error('当前没有可追加的运行中任务')
-  await call('turn/steer',{threadId:session.thread,expectedTurnId:session.turn,input:input(text)})
-  if(session===job)publish('↳ '+text+'\n')
- }
- session.stop=async()=>{
-  state.status='停止中';state.canSteer=false;publish()
-  if(!session.turn){child.kill();finish('已停止');return}
-  const stoppedTurn=session.turn
-  setTimeout(()=>{if(!ended&&session.turn===stoppedTurn){child.kill();finish('已停止')}},4500).unref()
-  try{await call('turn/interrupt',{threadId:session.thread,turnId:session.turn})}
-  catch{if(!ended){child.kill();finish('已停止')}}
- }
- child.on('error',e=>finish('出错',e.message))
- child.on('close',()=>{
-  if(standby===session){standby=null;delete state.conversation;publish()}
-  else finish('出错',err||'Codex 连接已关闭')
- })
- child.stdin.on('error',()=>{})
- child.stderr.setEncoding('utf8').on('data',s=>err=(err+s).slice(-3000))
- child.stdout.setEncoding('utf8').on('data',s=>{
-  const lines=(buf+s).split('\n');buf=lines.pop()
-  for(const line of lines){
-   if(ended)break
-   let m
-   try{m=JSON.parse(line)}catch{continue}
-   if(m.id!=null){
-    if(m.method)send({id:m.id,error:{code:-32601,message:'Unsupported request'}})
-    else{pending.get(m.id)?.(m);pending.delete(m.id)}
-    continue
-   }
-   const q=m.params||{},i=q.item
-   if(q.threadId&&session.thread&&q.threadId!==session.thread)continue
-   if(m.method==='item/agentMessage/delta')publish(q.delta)
-   if(m.method==='item/completed'){
-    if(i.type==='agentMessage')state.answer=i.text.slice(-8000)
-    for(const c of i.changes||[])artifacts.add(c.path)
-    const text=i.command||i.changes?.map(c=>c.path).join(', ')||i.text
-    if(text)publish((i.text&&state.log.endsWith(i.text)?'':text)+'\n')
-   }
-   if(m.method==='turn/completed'){
-    const status=q.turn.status
-    finish(status==='completed'?'已完成':status==='interrupted'?'已停止':'出错',q.turn.error?.message,status==='completed'||status==='interrupted')
-   }
-  }
- })
- ;(async()=>{
-  await call('initialize',{clientInfo:{name:'office',title:'Office',version:'1.0'}})
-  send({method:'initialized'})
-  const {thread,model}=await call('thread/start',{cwd,ephemeral:true,sandbox:'workspace-write',approvalPolicy:'never'})
-  if(typeof model==='string'&&model.length<=64)state.model=model
-  session.thread=thread.id
-  await startTurn(prompt)
- })().catch(e=>finish('出错',e.message))
+ },65)
 }
+const projects=[]
+for(const path of [cwd,...process.argv.filter(a=>a.startsWith('--project=')).map(a=>realpathSync(resolve(a.slice(10))))]){
+ const project=await directory(path)
+ if(!projects.some(p=>p.key===project.key))projects.push({...project,cwd:path})
+}
+const manager=office(projects,available,publish)
+const activity=activities(cwd,undefined,manager.has)
+const live=liveCodex(cwd,available.Codex&&process.env.SYA_ACTIVITY!=='off'&&!process.argv[1]?.endsWith('fixture.mjs'))
+async function discover(){
+ const [snapshot,linked]=await Promise.all([activity(),live.list()])
+ const agents=new Map(snapshot.agents.map(a=>[a.id,{...a,busy:true,status:'工作中'}]))
+ for(const a of linked)agents.set(a.id,{...agents.get(a.id),...a})
+ return {local:snapshot.local,agents:[...agents.values()]}
+}
+function shutdown(){live.dispose();manager.dispose();process.exit(0)}
+process.once('SIGINT',shutdown)
+process.once('SIGTERM',shutdown)
 http.createServer((req,r)=>{
  const p=req.url
  r.setHeader('Cache-Control','no-store')
@@ -170,7 +69,7 @@ http.createServer((req,r)=>{
  function end(code,msg=''){r.writeHead(code);r.end(msg)}
  if(req.headers.host!==host||req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&req.headers.origin!==url))return end(403)
  if(req.method==='GET'){
-  const item=artifacts.get(p)
+  const item=p.startsWith('/output/')&&manager.workspaces.get(p.split('/')[2])?.files.get(p)
   if(item){
    r.setHeader('Content-Type',item.type);r.setHeader('X-Content-Type-Options','nosniff')
    r.setHeader('Cross-Origin-Resource-Policy','same-origin');return end(200,item.bytes)
@@ -187,20 +86,19 @@ http.createServer((req,r)=>{
    r.setHeader('Content-Type','application/json;charset=utf-8')
    return end(200,JSON.stringify(game()))
   }
-  if(p==='/reports'){
+  if(p==='/reports'||p.startsWith('/reports/')){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
    r.setHeader('Content-Type','application/json;charset=utf-8')
-   return end(200,JSON.stringify(artifacts.history()))
+   return end(200,JSON.stringify(manager.workspaces.get(p.split('/')[2]||projects[0].key)?.files.history()||[]))
   }
   if(p==='/activity'){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
    r.setHeader('Content-Type','application/json;charset=utf-8')
-   return activity().then(data=>end(200,JSON.stringify(data)),()=>end(503))
+   return discover().then(data=>end(200,JSON.stringify(data)),()=>end(503))
   }
   if(p==='/events'){
-   state.providers=available
    r.writeHead(200,{'Content-Type':'text/event-stream'})
-   clients.add(r);r.on('close',()=>clients.delete(r));publish();return
+   clients.add(r);r.on('close',()=>clients.delete(r));write(r,manager.snapshot());return
   }
   if(Object.hasOwn(modules,p)){
    r.setHeader('Content-Type','text/javascript')
@@ -222,26 +120,19 @@ http.createServer((req,r)=>{
    r.setHeader('Content-Type','application/json;charset=utf-8')
    return media(body,end)
   }
-  if(p==='/continue'){
-   const target=job||standby
-   if(!target?.key||body!==target.key)return end(409,'原会话已切换或关闭')
-   if(target.sending||Date.now()-(target.lastRecall||0)<1800)return end(429,'刚刚已催办')
-   target.sending=true
-   const action=job?target.steer('继续干活'):target.resume('继续干活')
-   action.then(()=>{target.lastRecall=Date.now();end(200)},e=>end(409,e.message)).finally(()=>{target.sending=false})
-   return
-  }
-  if(p==='/stop'&&job)job.stop()
-  else if(p==='/steer'&&job?.steer&&body.trim()&&body.length<=16000){
-   job.steer(body.trim()).then(()=>end(200),e=>end(409,e.message));return
-  }else if(p==='/run'&&!job&&body.trim()&&body.length<=16000)run(body.trim())
-  else if(!job&&['/run/Claude','/run/Antigravity','/run/DeepSeek'].includes(p)&&body.trim()&&body.length<=16000){
-   const provider=p.slice(5)
-   if(!available[provider])return end(409,'该 Agent 尚未配置')
-   runExternal(provider,body.trim())
-  }
-  else return end(409,'请检查任务内容或等待当前任务结束')
-  end(200)
+  if(body.length>16000)return end(413,'指令过长')
+  const fields=p.split('/'),action=fields[1],id=fields[2],arg=fields[3]
+  Promise.resolve().then(async()=>{
+   if(fields.length!==4)throw Error('请指定会话和轮次')
+   if(action==='run'){
+    if(!body.trim())throw Error('请填写任务')
+    return manager.create(id,arg,body.trim())
+   }
+   if(!['stop','steer','continue','close'].includes(action))throw Error('不支持该操作')
+   if(manager.has(id))await manager.control(id,action,body.trim(),Number(arg))
+   else await live.control(id,action,body.trim(),arg)
+   return id
+  }).then(key=>end(200,key),e=>end(e.message==='刚刚已催办'?429:409,e.message))
  })
 }).listen(port,'127.0.0.1',()=>{
  console.log(url,cwd)
@@ -250,6 +141,3 @@ http.createServer((req,r)=>{
   spawn(bin,[url],{detached:true,stdio:'ignore',windowsHide:true}).on('error',()=>console.log('Open '+url)).unref()
  }
 })
-
-
-

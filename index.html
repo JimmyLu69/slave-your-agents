@@ -160,6 +160,7 @@ body.caseView :is(header,footer,#note,#guide,#prompt){display:none}
 #ammo small{letter-spacing:1px}
 #ammo.low b{color:#ffb084}
 #ammo:after{content:'';display:block;height:2px;background:linear-gradient(90deg,#fff var(--level),#ffffff32 var(--level))}
+
 </style>
 <div id="ammo" hidden><b></b><small></small></div>
 <header><div><b>Slave Your Agents</b></div><span id="clock"></span><span id="state">连接中</span></header>
@@ -195,6 +196,31 @@ body:has(#deskStyles[open])>:not(canvas,style,script,#deskStyles){visibility:hid
 #deskStyles #saveDesk{background:#24483c;border-color:#24483c;color:white;padding-inline:21px}
 #deskStyles #saveDesk:hover{background:#335f51}
 @media(max-width:600px),(max-height:620px){#deskStyles{padding:10px;bottom:6px}#deskSamples{gap:4px;margin:7px 0}#deskSamples small,#deskCaption{display:none}#deskSamples i{width:28px}#deskStyles #resetDesk{margin-right:auto}#deskStyles button,#deskStyles select{font-size:12px;padding:6px}}
+
+aside:not([hidden]){gap:12px;width:min(510px,calc(100% - 28px));padding:20px;background:#232521fa}
+aside [hidden],#error:empty,#taskRows:empty{display:none!important}
+aside h2{font-size:20px}
+aside button{padding:8px 12px;font-size:13px}
+.sessionBar{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#newTask{margin-left:auto}
+#close{border:0;padding:3px 7px;font-size:23px;background:none}
+#taskRows{max-height:min(30vh,300px);min-height:86px;flex:none;overflow:auto;scrollbar-width:thin;border-block:1px solid #ffffff1f;padding:0 3px 8px 0}
+#taskRows small{display:block;color:#c1bba8;padding:10px 8px 6px;font-size:12px}
+#taskRows button{display:grid;width:100%;align-items:center;grid-template-columns:105px 1fr auto;text-align:left;gap:9px;background:transparent;border:1px solid transparent;padding:8px}
+#taskRows button:hover{background:#ffffff0b}
+#taskRows button[aria-pressed=true]{background:#39423a;border-color:#8bab8c75}
+#taskRows span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#taskRows span:last-child{font-size:12px;color:#bbb9ae}
+#taskRows .running span:last-child{color:#a0dfb7}
+#dispatch{display:flex;gap:12px}
+#dispatch label{flex:1;min-width:0;color:#c8c5bd;font-size:12px}
+#dispatch select{display:block;width:100%;background:#30332f;color:white;padding:10px 7px;border-radius:7px;border:1px solid #ffffff32;margin-top:5px;font-size:14px}
+#taskTitle{display:block;overflow-wrap:anywhere;max-height:4.1em;overflow:auto}
+#path{margin:4px 0}
+aside textarea{min-height:78px;flex:none}
+#closeTask{margin-left:auto}
+#taskTabs{border-top:1px solid #ffffff1f;padding-top:10px}
+aside pre{min-height:112px}
 </style>
 <dialog id="deskStyles" aria-label="办公桌款式">
  <div class="row"><strong>办公桌</strong><select id="deskStaff" aria-label="选择员工"></select></div>
@@ -219,13 +245,22 @@ body:has(#deskStyles[open])>:not(canvas,style,script,#deskStyles){visibility:hid
 <div id="guide"><button id="vinylOpen">黑胶</button><button id="graphics" title="点击切换画质">画质 · 中</button><button id="map">楼层导航　M</button><button id="projects">项目席位</button><button id="styleDesk">办公桌　B</button><button id="inspect">查验成果　I</button><button data-trip="咖啡">Alex 喝咖啡</button><button data-trip="饮水">饮水</button><button data-trip="休息">休息</button></div>
 <div id="note">正在加载曼哈顿总部…</div><div id="tour" hidden><strong>曼哈顿总部　/　理科研究团队 · 60 席<i id="hideMap">关闭　×</i></strong><span>←　主通道　•　点击区域前往　→</span><em>接待区　/　东侧电梯厅</em></div>
 <section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
-<div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden><div><button id="close">关闭　Esc</button><small>陈致远 · Alex　华裔 · 计算机科学专业 · 程序分析</small><h2>任务派发</h2></div>
-<label for="deskAgent">本机 Agent</label><select id="deskAgent"><option>Codex</option><option>Claude</option><option>Antigravity</option><option value="DeepSeek">DS · DeepSeek</option></select><small id="agentInfo"></small>
-<div id="path"></div>
-<textarea maxlength="16000" placeholder="描述一个新任务。每次独立运行，可修改项目文件。"></textarea>
-<div><button id="run" class="primary">派发任务</button> <button id="urge">督促干活</button> <button id="steer">追加指令</button> <button id="stop">休息并中断</button> <span id="error"></span></div>
-<div><button class="active" id="log">实时输出</button> <button id="diff">Git 改动</button> <button id="inspectAlex">查验成果</button></div>
-<button hidden id="output"></button><pre></pre><div>关闭面板后任务继续运行。停止不会撤销文件改动。</div></aside>
+<div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
+<div class="sessionBar"><h2>工作会话</h2><small id="taskCount"></small><button id="newTask" class="primary">＋ 新任务</button><button id="close" aria-label="关闭面板">×</button></div>
+<div id="taskRows" aria-label="按项目分组的会话"></div>
+<div id="dispatch">
+<label>工作目录<select id="workspace"></select></label>
+<label>本机 Agent<select id="deskAgent"><option>Codex</option><option>Claude</option><option>Antigravity</option><option value="DeepSeek">DS · DeepSeek</option></select></label>
+</div>
+<div><strong id="taskTitle"></strong><div id="path"></div><small id="agentInfo"></small></div>
+<textarea maxlength="16000" aria-label="任务指令"></textarea>
+<div class="sessionBar">
+<button id="run" class="primary">派发任务</button><button id="steer" class="primary">追加指令</button>
+<button id="resume">继续</button><button id="stop">中断</button><button id="urge">督促干活</button><button id="closeTask">关闭会话</button>
+</div>
+<div id="error" role="status"></div>
+<div class="sessionBar" id="taskTabs"><button class="active" id="log">会话输出</button><button id="diff">项目改动</button><button id="inspectAlex">项目成果</button></div>
+<button hidden id="output"></button><pre></pre><small>收起面板后任务继续。中断不会回滚改动，同项目的会话共享文件。</small></aside>
 <dialog id="projectsPanel">
 <button id="leaveProjects">关闭　×</button><h2>项目席位</h2>
 <p id="syncNote"></p><div id="projectRows"></div>

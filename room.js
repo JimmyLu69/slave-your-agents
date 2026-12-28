@@ -1,3 +1,4 @@
+import {taskPanel} from './task-panel.js'
 import {vinylDeck,fractures} from './studio-tools.js'
 import {mergeGeometries} from './utils/BufferGeometryUtils.js'
 import {pitMark,finishModel,createBallistics,positionMagazine,dressGear} from './firearms.js'
@@ -1788,7 +1789,7 @@ function desk(x,profile,i,reverse){
  g.font='600 29px Manrope, Microsoft YaHei';g.fillText(d.project,19,94,346)
  g.fillStyle=accent;g.font='17px Microsoft YaHei';g.fillText('工作室 0'+(d.zone+1)+'    /    '+d.provider,19,136,346)
  g.fillStyle='#26393b';g.fillRect(18,161,348,1)
- g.fillStyle='#afbdc0';g.fillText(d.occupant?.live?'本机同步 · 只读':'模拟项目',19,193)
+ g.fillStyle='#afbdc0';g.fillText(d.occupant?.linked?'工作会话 · E 管理':d.occupant?.live?'本机同步 · 只读':'模拟项目',19,193)
  }else if(j===2){
  g.font='600 37px Manrope';g.fillText(d.provider,18,111)
  g.font='18px Microsoft YaHei';g.fillText(d.profile.name+'   ·   '+(d.occupant?.live?'运行中':'模拟工作中'),20,166)
@@ -1812,7 +1813,12 @@ function desk(x,profile,i,reverse){
  if(task){
  g.fillStyle='#cdb48e';g.font='600 24px Manrope';g.fillText(name+'   /   '+d.provider+'   ·   '+d.project,22,46,464)
  g.fillStyle='#e6eded';g.font='21px Microsoft YaHei';g.fillText(task.slice(0,21),22,92,468)
- g.fillStyle='#91c6bb';g.font='18px Microsoft YaHei';g.fillText(d.occupant?.live?'本机会话  /  只读':major+'  /  '+field,22,133,455)
+ g.fillStyle='#91c6bb';g.font='18px Microsoft YaHei';g.fillText(d.occupant?.linked?'工作会话  /  E 管理':d.occupant?.live?'本机会话  /  只读':major+'  /  '+field,22,133,455)
+ if(d.occupant?.linked&&d.occupant.sessionLines){
+ g.fillStyle='#bfccc8';g.font='16px Consolas, Microsoft YaHei'
+ d.occupant.sessionLines.split('\n').forEach((line,i)=>g.fillText(line,22,173+29*i,468))
+ monitor.map.needsUpdate=true;return
+ }
  if(d.cover){
  const {image,name}=d.cover
  g.fillStyle='#0c1012';g.fillRect(0,0,512,288)
@@ -3018,7 +3024,7 @@ const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots
  note.textContent='模型载入失败，请检查本地文件并刷新'
  throw err
 })
-let yaw,pitch,drag,busy=false,view='log',state={},online=false
+let yaw,pitch,drag,busy=false,state={},online=false,taskBoard
 const keys=new Set(),drawer=$('aside'),canvas=renderer.domElement
 const recordPlayer=vinylDeck({scene,mesh,box,station,keys})
 $('#graphics').onclick=()=>{
@@ -3287,7 +3293,7 @@ for(const m of staff.team){
  m.project=demo[m.d.zone]
 }
 function projectList(){
- return [...new Map([localProject,...groups.map(g=>g.project),...demo].map(p=>[p.key,p])).values()]
+ return [...new Map([localProject,...(taskBoard?.projects()||[]),...groups.map(g=>g.project),...demo].map(p=>[p.key,p])).values()]
 }
 function replacePanel(mat,fresh){
  const dst=mat.map.image
@@ -3377,11 +3383,11 @@ function replan(){
  if($('#projectsPanel').open)showProjects()
 }
 function refreshSeats(){
- $('#syncNote').textContent=syncStatus+'　·　外部任务只读，模拟员工可调座'
+ $('#syncNote').textContent=syncStatus+'　·　Tab 管理会话，E 查看员工'
  for(const b of $('#projectRows').children)b.refresh()
 }
 function showProjects(){
- $('#syncNote').textContent=syncStatus+'　·　外部任务只读，模拟员工可调座'
+ $('#syncNote').textContent=syncStatus+'　·　Tab 管理会话，E 查看员工'
  const rows=groups.map(({zone,project,members,lead})=>{
  const button=document.createElement('button')
  const live=members.filter(m=>m.live),sim=members.filter(m=>!m.live)
@@ -3424,40 +3430,31 @@ $('#projects').onclick=()=>{
 setInterval(()=>{if($('#projectsPanel').open)refreshSeats()},2000)
 $('#leaveProjects').onclick=()=>$('#projectsPanel').close()
 function applyActivity(data){
- const token=JSON.stringify(data)
+ const token=JSON.stringify([data,!!busy])
  if(token===previousActivity)return
  localProject=data.local
  const active=new Set(data.agents.map(a=>a.id))
  for(const m of staff.team)if(m.live&&!active.has(m.live)){
- m.live=null;m.liveModel=null;m.request=null;m.provider=m.savedProvider
+ m.live=null;m.sessionLines='';m.linked=false;m.liveTitle=null;m.liveModel=null;m.request=null;m.provider=m.savedProvider
  staff.rest(m,false)
  }
  for(const agent of data.agents){
  let m=staff.team.find(m=>m.live===agent.id)
  if(!m){
  m=staff.team.find(m=>!m.request&&!m.talking&&m.phase==='work'&&m.provider===agent.provider)||
- staff.team.find(m=>!m.request&&!m.talking)
+ staff.team.find(m=>!m.request&&!m.talking)||staff.team.find(m=>!m.live&&!m.talking)
  if(!m)continue
  m.savedProvider=m.provider;m.live=agent.id
  }
- m.request=agent.project;m.provider=agent.provider;m.liveModel=agent.model
+ m.request=agent.project;m.provider=agent.provider;m.liveModel=agent.model;m.linked=!!(agent.number||agent.control);m.liveTitle=agent.title
  }
  replan()
- for(const m of staff.team)if(m.live)staff.work(m,m.project.name+' · 本机任务')
+ for(const m of staff.team)if(m.live)staff.work(m,m.liveTitle||m.project.name+' · 本机任务')
  const total=staff.team.filter(m=>m.live).length
- syncStatus='本机同步 · '+total+' 个外部任务'+(total<data.agents.length?'，另有 '+(data.agents.length-total)+' 个等待空位':'')
+ syncStatus='本机同步 · '+(total+Number(busy))+' 个运行中会话'+(total<data.agents.length?'，另有 '+(data.agents.length-total)+' 个等待空位':'')
  if(total===data.agents.length)previousActivity=token
  if($('#projectsPanel').open)showProjects()
 }
-async function pollProjects(){
- try{
- const r=await fetch('/activity',{cache:'no-store'})
- if(!r.ok)throw Error()
- applyActivity(await r.json())
- }catch{syncStatus='外部状态未连接';previousActivity=''}
- finally{setTimeout(pollProjects,5000)}
-}
-
 let speaking=null
 const states={work:'在岗 · 正在敲键盘',out:'起身离席',break:'休息中',return:'返回工位',in:'准备就座'}
 // The badge belongs to the person, not to a desk. Project the animated skull
@@ -3525,8 +3522,8 @@ function employeeLabels(){
  r.draw=true
  const working=m?m.phase==='work':busy
  const status=m?(m.activity||states[m.phase]||'休息中'):drawRig.status
- const task=m?(working?(m.live?'本机任务 · 只读':m.task||m.profile.problem):status):
- busy?state.log?.match(/^› (.+)/m)?.[1]||'工作中':drawRig.away?status:state.status||'待命'
+ const task=m?(working?(m.live?(m.liveTitle||(m.linked?'本机任务 · 联动':'本机任务 · 只读')):m.task||m.profile.problem):status):
+ busy?state.current||state.title||'工作中':drawRig.away?status:state.status||'待命'
  put(r.model,m?m.liveModel||m.provider:state.model||'Codex')
  put(r.project,m?.project.name||localProject.name)
  put(r.task,String(task).replace(/\s+/g,' ').slice(0,54))
@@ -3553,6 +3550,7 @@ function updateStaffPanel(){
  $('#conversation').textContent=m.live?'此席位只同步本机工作状态，不读取对话内容。':m.log.slice(-6).join('\n')||'此员工为本地模拟，任务仅改变场景状态。'
 }
 function converse(m){
+ if(m.live){taskBoard.select(m.live);openPanel(true);return}
  keys.clear();drag=pressed=false;speaking=m;m.talking=true
  const bio=m.profile
  $('#teamLabel').textContent=m.project.name+'   /   '+m.provider+(m.live?' · 本机只读':' · 模拟员工')
@@ -3613,7 +3611,7 @@ function interact(){
  if(!target)return
  if(target.desk)return reviews.inspect(target.desk)
  if(target.employee)return converse(target.employee)
- if(target.name==='Alex'){openPanel(true);return}
+ if(target.name==='Alex'){taskBoard.select(taskBoard.lead());openPanel(true);return}
  if(target.machine){
  stow()
  const m=target.machine
@@ -3741,17 +3739,15 @@ async function recallWorker(m){
  staff.work(m,task)
  if(!m.live)m.log.push('追加 · 继续干活')
  const action=m.phase==='work'?'已在岗':'正在返岗'
- say(m.name+' · '+action+(m.live?' · 外部会话只读，未发送':' · 继续干活'))
+ say(m.name+' · '+action+(m.live?' · 请在会话面板追加指令':' · 继续干活'))
  return
  }
  drawRig.recall()
  if(!online)return say('Alex 正在返岗 · 连接中断，未发送')
- const key=state.conversation
- if(!key)return say('Alex 已收到返岗指令 · 暂无可继续的 Codex 会话')
- if(busy&&!state.canSteer)return say('Codex 正在切换任务，请稍后重试')
+ const key=taskBoard.lead()
+ if(!key||state.provider!=='Codex')return say('Alex 已收到返岗指令 · 暂无可继续的 Codex 会话')
  try{
- const res=await fetch('/continue',{method:'POST',headers:{'Content-Type':'text/plain'},body:key})
- if(!res.ok)throw Error(await res.text()||'会话不可用')
+ await taskBoard.send('continue',key)
  say('Alex · 已发送「继续干活」')
  }catch(e){say('Alex · 未发送 · '+e.message)}
 }
@@ -4628,7 +4624,6 @@ function frame(ms){
  if(target)$('#prompt').lastChild.textContent='　'+(pendingUse?'正在让出位置…':occupying?'优先使用 · '+(target.machine?.name||target.name)+'　/　'+occupying+' 让位':target.name==='Alex'?'与陈致远 · Alex 对话　/　I 查验':target.name)
  $('#note').textContent=drink.action?message:attack?.primed&&!attack.done&&pressed?gearHint(attack.held):ms<until?msg:drink.crawl?'桌下低姿 · S 后退离开':bay&&!drink.air&&!drink.gear?'对准桌左侧空位 · C + W 钻入 · 空格 + W 跳上':drink.gear?gearHint(drink.gear):drawRig.away?'Alex  /  '+drawRig.status:''
  if(caseDesk)$('#note').textContent='F　近看机箱'+($('#note').textContent?'　·　'+$('#note').textContent:'')
- $('#run').disabled=!online||busy
  drink.inspect=keys.has('KeyH')&&!drink.third
  updateSight(dt)
  drink.camera=drink.stationView?caseCamera(dt):drink.scopeView?null:thirdView()
@@ -4722,68 +4717,36 @@ function paintOutputs(){
  }
  historyPanel.map.needsUpdate=true
  work.map.needsUpdate=true
- $('#output').hidden=!file&&!state.answer
- $('#output').textContent=file?.name||'最新回复'
- $('#result').hidden=!state.image
- if(state.image&&$('#result').getAttribute('src')!==state.image.url)$('#result').src=state.image.url
- if(!state.image)$('#result').removeAttribute('src')
- $('#content').textContent=state.source?.body||state.answer||''
 }
-function render(){
- reviews.sync()
- paintOutputs()
- const lead=state.provider||'Codex'
- const picker=$('#deskAgent')
- if(state.providers&&!picker.dataset.ready){
- picker.dataset.ready='1'
- const found=Array.from(picker.options).find(o=>state.providers[o.value])
- if(found)picker.value=found.value
- for(const o of picker.options)if(!state.providers[o.value])o.textContent+=' · 未检测到'
- }
- if(fixed.provider!==lead)markDesk(fixed,null,localProject)
- $('#state').textContent='●  '+lead+'  /  '+(online?state.status:'连接中断')
- $('#path').textContent=state.cwd||''
- busy=['工作中','停止中'].includes(state.status)
- picker.disabled=busy
- if(busy)picker.value=lead
- const selected=picker.value,available=state.providers?.[selected]
- $('#agentInfo').textContent=available===false?({Codex:'未检测到 codex，请安装并登录后重启服务',Claude:'未检测到 claude，请安装并登录后重启服务',Antigravity:'未检测到 agy，请安装并登录后重启服务',DeepSeek:'未配置 DEEPSEEK_API_KEY，设置后请重启服务'})[selected]:selected==='Codex'?'独立工作会话，可追加、暂停与继续':selected==='DeepSeek'?'仅发送输入文字至 DeepSeek API，按账户计费。不会读取或写入项目文件。':'使用本机 CLI 执行单次任务，沿用本机权限。可中断。'
- $('#run').disabled=!online||busy||available===false;$('#stop').disabled=!online||state.status!=='工作中';$('#steer').disabled=!online||!state.canSteer; $('aside textarea').placeholder=busy?'输入正在执行的任务的补充要求，然后点追加指令':'描述一个新任务。每次独立运行，可修改项目文件。'
- const out=$('pre')
- out.textContent=state[view]||(view==='diff'?'任务结束后显示整个项目的 Git 改动。':'等待任务 · 每次派发开启独立会话')
- if(view==='log')out.scrollTop=out.scrollHeight
-
-}
-$('#deskAgent').onchange=render
+// Keep Alex attached to an active home-project task regardless of which
+// conversation the user is reading. Other jobs use regular movable seats.
 $('#output').onclick=()=>$('#viewer').showModal()
 $('#dismiss').onclick=()=>$('#viewer').close()
 replan()
-pollProjects()
-const events=new EventSource('/events')
-events.onmessage=e=>{online=true;drink.connected=true;state=JSON.parse(e.data);render()}
-events.onerror=()=>{online=false;render()}
-for(const id of ['log','diff'])$('#'+id).onclick=()=>{$('#'+view).classList.remove('active');view=id;$('#'+id).classList.add('active');render()}
-for(const id of ['run','steer','stop'])$('#'+id).onclick=async()=>{
- const input=$('textarea')
- $('#error').textContent=''
- if(id!=='stop'&&!input.value.trim())return input.focus()
- try{
- const provider=$('#deskAgent').value
- const res=await fetch('/'+id+(id==='run'&&provider!=='Codex'?'/'+provider:''),{method:'POST',headers:{'Content-Type':'text/plain'},body:id!=='stop'?input.value:''})
- if(!res.ok)throw Error(await res.text())
- if(id!=='stop'){input.value='';$('#log').click()}
- }catch(e){$('#error').textContent=e.message}
-}
-render()
-
-
-
-
-
+taskBoard=taskPanel(data=>{
+ const last=state,connected=online
+ online=data.online;drink.connected=online
+ state=data.state
+ busy=['工作中','停止中'].includes(state.status)
+ if(data.local)applyActivity({local:data.local,agents:data.agents})
+ if(fixed.provider!==(state.provider||'Codex'))markDesk(fixed,null,localProject)
+ const active=data.count?'运行 '+data.count+'　/　':''
+ $('#state').textContent='●  '+active+(state.provider||'Codex')+'  /  '+(online?state.status:'连接中断')
+ for(const m of staff.team)if(m.live&&m.linked){
+ const t=taskBoard.get(m.live)
+ const lines=(t?.answer||'').slice(-110).match(/.{1,30}/gu)?.slice(-4).join('\n')||''
+ if(m.sessionLines!==lines){
+  m.sessionLines=lines
+  if(m.lit&&m.d.occupant===m)m.d.paint(m.task)
+ }
+ }
+ reviews.sync(data.workspaces)
+ if(connected!==online||last.id!==state.id||last.status!==state.status||last.log!==state.log||last.revision!==state.revision||last.answer!==state.answer)paintOutputs()
+},id=>staff.team.find(m=>m.live===id)?.name)
 // A dossier is scoped to a project identity, never a seat number.
 function createReview(){
  const dialog=$('#review'),playback=$('#playback'),wallSelection=new Map()
- let current,member,zone,position=0,items=[],archives=[],reports=[],revision=-1,waiting=null
+ let current,member,zone,position=0,items=[],archives=[],reports=new Map(),revision=new Map(),waiting=null
  let playbackURL,db
  const message=text=>$('#reviewMessage').textContent=text
  let build={}
@@ -4805,7 +4768,7 @@ function createReview(){
  }catch{}
  }
  function catalog(key){
- return [...archives.filter(x=>x.key===key),...(key===localProject.key?reports:[])].sort((a,b)=>b.stamp-a.stamp)
+ return [...archives.filter(x=>x.key===key),...(reports.get(key)||[])].sort((a,b)=>b.stamp-a.stamp)
  }
  function wallProject(i){
  const list=groups.filter(g=>g.zone===i)
@@ -4901,7 +4864,7 @@ function createReview(){
  resetZoom()
  }
  $('#reportBody').hidden=!!r?.url
- $('#reportBody').textContent=r?.body??(current.name+'\n\n暂无归档成果。\n\n'+(current.key===localProject.key?'Alex 在本次服务运行期间产出的图片、文本和回复会自动列在这里。\n\n':'')+'可以截取办公室现场，或导入这个项目的截图和文字报告。')
+ $('#reportBody').textContent=r?.body??(current.name+'\n\n暂无归档成果。\n\n'+(current.key===localProject.key?'本项目的图片、文本和各会话回复会自动列在这里。\n\n':'')+'可以截取办公室现场，或导入这个项目的截图和文字报告。')
  }
  function refresh(reset=false){
  const old=items[position]
@@ -4912,10 +4875,10 @@ function createReview(){
  $('#reviewName').textContent=member?.name||(local?'陈致远 · Alex':current.name)
  const seats=desks.filter(d=>d.projectKey===current.key)
  $('#reviewLabel').textContent=member?member.provider+'   /   '+member.profile.field:local?(state.provider||'Codex').toUpperCase()+'   /   LOCAL':'STUDIO  0'+(zone+1)+'   /   PROJECT'
- $('#reviewStatus').textContent=member?(member.live?'本机任务 · 只读':'模拟员工')+'\n'+(member.activity||states[member.phase])+'\n'+(member.live?'':(member.task||'').slice(0,200)):local?(state.provider||'Codex')+' · '+(state.status||'连接中'):seats.length+' 个席位　'+seats.filter(d=>d.occupant?.lit).length+' 人在岗'
+ $('#reviewStatus').textContent=member?(member.live?(member.linked?'工作会话 · 可控制':'本机任务 · 只读'):'模拟员工')+'\n'+(member.activity||states[member.phase])+'\n'+(member.live?'':(member.task||'').slice(0,200)):local?(state.provider||'Codex')+' · '+(state.status||'连接中'):seats.length+' 个席位　'+seats.filter(d=>d.occupant?.lit).length+' 人在岗'
  $('#privacy').textContent=local?'自动记录最近 24 项，服务重启后清空。文本显示前 6000 字。':'项目共享档案。外部会话仅同步工作状态，不读取其文件。'
  $('#talkReport').hidden=!member&&!local
- $('#talkReport').textContent=member?.live?'查看员工状态':'对话与派单'
+ $('#talkReport').textContent=member?.live?'打开会话':'对话与派单'
  $('#playReport').textContent=binding(current.key)?'▶　进入本机试玩':'▶　飞行试玩 · 示例'
  show()
  }
@@ -4944,7 +4907,10 @@ function createReview(){
  open(p,null,i<0?2:i)
  }
  $('#inspect').onclick=()=>{tour.hidden=true;inspect(target?.desk)}
- $('#inspectAlex').onclick=()=>inspect(fixed)
+ $('#inspectAlex').onclick=()=>{
+ const p=taskBoard.project()||localProject
+ open(p,null,groups.find(g=>g.project.key===p.key)?.zone??2)
+ }
  $('#inspectStaff').onclick=()=>open(speaking.project,speaking,speaking.reserved.zone)
  $('#leaveReview').onclick=()=>dialog.close()
  $('#talkReport').onclick=()=>{
@@ -5139,24 +5105,21 @@ function createReview(){
  else message('截图失败')
  },'image/jpeg',.93)
  }
- async function sync(){
- if(state.revision==null){
- const token=JSON.stringify([state.image?.url,state.source?.body])
- if(revision===token)return
- revision=token
- reports=[state.image,state.source].filter(Boolean).map(x=>({...x,kind:'本次任务',stamp:Date.now()}))
- }else{
- const v=state.revision
- if(revision===v)return
- revision=v
+ function sync(workspaces){
+ for(const {project,revision:v} of workspaces){
+ const key=project.key
+ if(revision.get(key)===v)continue
+ revision.set(key,v)
+ ;(async()=>{
  try{
- const list=v?await (await fetch('/reports')).json():[]
- if(v!==revision)return
- reports=list
- }catch{if(v===revision)revision=-1;return}
- }
+ const list=v?await (await fetch('/reports/'+key)).json():[]
+ if(revision.get(key)!==v)return
+ reports.set(key,list)
  walls()
- if(dialog.open&&current.key===localProject.key)refresh()
+ if(dialog.open&&current.key===key)refresh()
+ }catch{if(revision.get(key)===v)revision.delete(key)}
+ })()
+ }
  }
  return {walls,inspect,play,sync,afterFrame,keydown}
 }
