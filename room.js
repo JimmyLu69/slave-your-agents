@@ -3016,10 +3016,6 @@ scene.traverse(o=>{
 const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel).catch(err=>{
  const note=$('#note')
  note.textContent='模型载入失败，请检查本地文件并刷新'
- if(location.hostname==='127.0.0.1'&&['4317','4318'].includes(location.port)){
- const link=document.createElement('a');link.href='http://127.0.0.1:4319/';link.style.color='inherit';link.textContent='打开新版办公室'
- note.replaceChildren('当前服务未加载新素材 · ',link)
- }
  throw err
 })
 let yaw,pitch,drag,busy=false,view='log',state={},online=false
