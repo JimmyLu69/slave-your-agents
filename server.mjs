@@ -1,5 +1,5 @@
 import {conversationImage} from './conversation.mjs'
-import {detect} from './providers.mjs'
+import {detect,diagnostics} from './providers.mjs'
 import {mkdirSync,existsSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
 import {media} from './media.mjs'
@@ -20,6 +20,8 @@ const files={'/':'index.html','/office.css':'office.css','/room.js':'room.js','/
 const modules={'/Reflector.js':'objects/Reflector.js','/GLTFLoader.js':'loaders/GLTFLoader.js','/utils/BufferGeometryUtils.js':'utils/BufferGeometryUtils.js','/SkeletonUtils.js':'utils/SkeletonUtils.js'}
 const types={css:'text/css;charset=utf-8',wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
 for(const f of ["herringbone_parquetDiffuse.jpg","herringbone_parquetnor_gl.jpg","terrazzo_tilesDiffuse.jpg","terrazzo_tilesnor_gl.jpg","white_oak_veneerDiffuse.jpg","white_oak_veneernor_gl.jpg","manhattan.jpg","view9.jpg","view117.jpg","view28.jpg","view81.jpg","view70.jpg","view119.jpg","left.glb","right.glb","motion.json"])files['/assets/'+f]='assets/'+f
+files['/performance.js']='performance.js'
+files['/welcome.js']='welcome.js'
 files['/wardrobe.js']='wardrobe.js'
 for(const f of ['driver.glb', 'driver.jpg', 'driverBrow.jpg', 'driverEye.jpg', 'driverHair.jpg', 'driverIris.jpg', 'driverNormal.jpg', 'office-wardrobe.bin', 'office-people.bin'])files['/assets/'+f]='assets/'+f
 files['/task-panel.js']='task-panel.js'
@@ -29,7 +31,8 @@ files['/rig.js']='rig.js'
 files['/keyboards.js']='keyboards.js'
 files['/firearms.js']='firearms.js'
 for(const font of ['fraunces','manrope'])files['/'+font+'.woff2']='node_modules/@fontsource-variable/'+font+'/files/'+font+'-latin-wght-normal.woff2'
-const available=process.argv[1]?.endsWith('fixture.mjs')?{Codex:true,Claude:false,Antigravity:false,DeepSeek:false}:detect()
+const fixture=process.argv[1]?.endsWith('fixture.mjs')
+const available=fixture?{Codex:true,Claude:false,Antigravity:false,DeepSeek:false}:detect()
 const clients=new Set(),pending=new Map()
 let timer
 function write(r,data){
@@ -62,7 +65,15 @@ http.createServer((req,r)=>{
  r.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'")
  function end(code,msg=''){r.writeHead(code);r.end(msg)}
  if(req.headers.host!==host||req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&req.headers.origin!==url))return end(403)
+ function report(){
+  r.setHeader('Content-Type','application/json;charset=utf-8')
+  end(200,JSON.stringify({app:'slave-your-agents',node:process.versions.node,platform:process.platform,activity:!fixture&&process.env.SYA_ACTIVITY!=='off',projects:projects.length,providers:diagnostics(available)}))
+ }
  if(req.method==='GET'){
+  if(p==='/diagnostics'){
+   if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
+   return report()
+  }
   // Optional user-owned suit, kept out of the public asset bundle.
   if(p==='/assets/operator.glb'){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
@@ -126,6 +137,15 @@ http.createServer((req,r)=>{
  if(req.method!=='POST'||req.headers.origin!==url||req.headers['content-type']!=='text/plain')return end(403)
  let body=''
  req.setEncoding('utf8').on('data',s=>{if(body.length<=16000)body+=s}).on('end',()=>{
+  if(p==='/rescan'){
+   if(!fixture){
+    const next=detect()
+    for(const key of Object.keys(available))if(!Object.hasOwn(next,key))delete available[key]
+    Object.assign(available,next)
+    for(const client of clients)write(client,{providers:available})
+   }
+   return report()
+  }
   if(p==='/media'){
    r.setHeader('Content-Type','application/json;charset=utf-8')
    return media(body,end)
@@ -139,7 +159,8 @@ http.createServer((req,r)=>{
     return manager.create(id,arg,body.trim())
    }
    if(action==='open'&&!manager.has(id))return live.control(id,action,'',arg)
-   if(!['stop','steer','continue','close'].includes(action))throw Error('不支持该操作')
+   if(action==='decision'&&!manager.has(id))throw Error('请在原客户端审批')
+   if(!['stop','steer','continue','close','decision'].includes(action))throw Error('不支持该操作')
    if(manager.has(id))await manager.control(id,action,body.trim(),Number(arg))
    else await live.control(id,action,body.trim(),arg)
    return id

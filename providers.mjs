@@ -1,15 +1,14 @@
 import {accessSync,constants,statSync} from 'node:fs'
-import {join,delimiter,isAbsolute} from 'node:path'
+import {join,isAbsolute} from 'node:path'
 import {spawn} from 'node:child_process'
-import {homedir} from 'node:os'
-import {installed} from './acp.mjs'
+import {installed,searchDirs,acpNames,acpLabel} from './acp.mjs'
 
 const names={Codex:'codex',Claude:'claude',Antigravity:'agy'}
 export function resolveBinary(provider){
  const command=names[provider]
  if(!command)return
  const configured=process.env['SYA_'+command.toUpperCase()+'_BIN']
- const dirs=[...(process.env.PATH||'').split(delimiter),join(homedir(),'.local','bin'),join(homedir(),'.antigravity','bin')]
+ const dirs=searchDirs()
  const suffix=process.platform==='win32'?'.exe':''
  const files=configured?[configured]:dirs.filter(isAbsolute).map(dir=>join(dir,command+suffix))
  for(const file of files){
@@ -20,6 +19,15 @@ export function resolveBinary(provider){
 export function detect(){
  return {...Object.fromEntries(Object.keys(names).map(k=>[k,!!resolveBinary(k)])),DeepSeek:!!process.env.DEEPSEEK_API_KEY?.trim(),...installed()}
 }
+export function diagnostics(available){
+ const labels={...names,DeepSeek:'DEEPSEEK_API_KEY',...Object.fromEntries(acpNames.map(k=>[k,acpLabel(k)]))}
+ return Object.entries(labels).map(([name,command])=>{
+  const variable=name==='DeepSeek'?command:'SYA_'+(names[name]||name).toUpperCase()+'_BIN'
+  const configured=!!process.env[variable]?.trim()
+  const status=available[name]?'found':configured?'invalid':'missing'
+  return {name,command:name==='ACP'?variable:command,variable,status,kind:name==='DeepSeek'?'API':acpNames.includes(name)?'ACP':'CLI'}
+ })
+}
 export const codexBin=()=>resolveBinary('Codex')||'codex'
 export async function dispatch(provider,prompt,cwd,signal,append,options={}){
  if(provider==='DeepSeek'){
@@ -29,7 +37,9 @@ export async function dispatch(provider,prompt,cwd,signal,append,options={}){
  headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
  body:JSON.stringify({model:process.env.DEEPSEEK_MODEL||'deepseek-v4-flash',messages:[...(options.history||[]),{role:'user',content:prompt}]})})
  if(!res.ok)throw Error('DeepSeek HTTP '+res.status)
- const reply=(await res.json()).choices?.[0]?.message?.content
+ const result=await res.json()
+ options.usage?.(result.usage,result.total_cost_usd)
+ const reply=result.choices?.[0]?.message?.content
  if(!reply)throw Error('DeepSeek 未返回内容')
  append(reply);return
  }
@@ -42,7 +52,7 @@ export async function dispatch(provider,prompt,cwd,signal,append,options={}){
  // Direct execution. User input never passes through a command interpreter.
  const args=['-p',prompt]
  if(provider==='Claude'&&options.session)args.unshift(options.resume?'--resume':'--session-id',options.session)
- const structured=provider==='Antigravity'&&options.session
+ const structured=options.session&&(provider==='Antigravity'||provider==='Claude'&&options.usage)
  if(structured){
   args.unshift('--output-format','json')
   if(options.conversation)args.unshift('--conversation',options.conversation)
@@ -59,10 +69,17 @@ export async function dispatch(provider,prompt,cwd,signal,append,options={}){
   if(!structured)return resolve()
   try{
    const result=JSON.parse(response)
+   if(provider==='Claude'){
+    if(typeof result.result!=='string'||result.is_error)throw Error('Claude 未返回有效回复')
+    const u=result.usage
+    options.usage?.(u&&{...u,input_tokens:u.input_tokens+(u.cache_creation_input_tokens||0)+(u.cache_read_input_tokens||0)},result.total_cost_usd)
+    append(result.result);return resolve()
+   }
+   options.usage?.(result.usage,result.total_cost_usd)
    if(typeof result.response!=='string')throw Error('Antigravity 没有返回回复')
    append(result.response)
    resolve(typeof result.conversation_id==='string'?result.conversation_id:null)
-  }catch(e){reject(Error('Antigravity JSON 输出异常，请检查 CLI 版本'))}
+  }catch(e){reject(Error(provider+' JSON 输出异常，请检查 CLI 版本'))}
  })
  })
 }

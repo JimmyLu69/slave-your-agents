@@ -17,7 +17,7 @@ try{
   const {messages}=JSON.parse(body)
   requests.push(messages)
   await wait(40,null,{signal})
-  return Response.json({choices:[{message:{content:'reply '+messages.at(-1).content}}]})
+  return Response.json({choices:[{message:{content:'reply '+messages.at(-1).content}}],usage:{prompt_tokens:15,completion_tokens:5,total_tokens:20},total_cost_usd:0.01})
  }
  const a=service.create(project.key,'DeepSeek','A')
  const b=service.create(project.key,'DeepSeek','B')
@@ -31,6 +31,9 @@ try{
  }
  await until(()=>state(a).round===2&&state(a).canResume&&state(b).canResume)
  assert.equal(state(b).status,'已停止')
+ assert.deepEqual(state(a).usage,{input:30,output:10,total:40,cost:.02})
+ assert.equal(state(b).usage,undefined)
+ assert.equal(state(a).delivery.round,2)
  assert.equal(state(b).queued,0)
  assert.equal(requests.length,3)
  assert.deepEqual(requests[2].map(m=>m.content),['A','reply A','A2'])

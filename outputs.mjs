@@ -40,7 +40,7 @@ export function outputs(cwd,notify,prefix='/output/'){
     if(formats[ext]){
      const sig=bytes.subarray(0,4).toString('hex')
      if(!/^(89504e47|ffd8ff|52494646|47494638)/.test(sig))continue
-     delta.image={name:local,url:prefix+(version+1)}
+     delta.image={name:local,url:prefix+(version+1),revision:version+1}
      remember({...delta.image,kind:'图片',stamp,bytes,type:'image/'+formats[ext]})
     }else{
      if(bytes.includes(0))continue

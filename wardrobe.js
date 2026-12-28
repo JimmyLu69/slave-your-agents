@@ -158,3 +158,42 @@ export function figure(id,player=false){
  }
  return root
 }
+
+export function officeOutfit(id,cut,color){
+ const tint=new T.Color(color)
+ return surface([wardrobe.outfits[cut],...wardrobe.shoes],[skinTone(id),tint,0x334052,tint.clone().multiplyScalar(.6),0x353e48,0x92989e,0x192430,0x2c2d31,0xc6bfb6,0x404351])
+}
+
+// Vertex clustering in bind space keeps the original skeleton, joint weights
+// and garment palette. Separate dominant bones prevent fusing adjacent legs.
+const distant=new WeakMap()
+export function distantUniform(source){
+ if(distant.has(source))return distant.get(source)
+ const {position,skinIndex,color}=source.attributes
+ const cells=new Map(),remap=new Uint32Array(position.count),vertices=[],faces=[]
+ for(let i=0;i<position.count;i++){
+  const x=Math.round(position.getX(i)*36),y=Math.round(position.getY(i)*36),z=Math.round(position.getZ(i)*36)
+  const key=(((skinIndex.getX(i)*160+x+80)*160+y+80)*160+z+80)*4+Math.floor(color.getX(i)*3)
+  let index=cells.get(key)
+  if(index==null){index=vertices.length;vertices.push(i);cells.set(key,index)}
+  remap[i]=index
+ }
+ const src=source.index.array
+ for(let i=0;i<src.length;i+=3){
+  const a=remap[src[i]],b=remap[src[i+1]],c=remap[src[i+2]]
+  if(a!==b&&b!==c&&a!==c)faces.push(a,b,c)
+ }
+ const result=new T.BufferGeometry()
+ for(const [key,attr] of Object.entries(source.attributes)){
+  if(key==='normal')continue
+  const data=new attr.array.constructor(vertices.length*attr.itemSize)
+  vertices.forEach((v,i)=>{
+   for(let k=0;k<attr.itemSize;k++)data[i*attr.itemSize+k]=attr.array[v*attr.itemSize+k]
+  })
+  result.setAttribute(key,new T.BufferAttribute(data,attr.itemSize,attr.normalized))
+ }
+ result.setIndex(faces);result.computeVertexNormals()
+ source.addEventListener('dispose',()=>{result.dispose();distant.delete(source)})
+ distant.set(source,result)
+ return result
+}

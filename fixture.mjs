@@ -8,7 +8,11 @@ cp.spawn=(bin,args,opts)=>{
 let current=0
 const complete=status=>send({method:'turn/completed',params:{turn:{id:String(current),status}}})
 require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
- const {method,id,params}=JSON.parse(l)
+ const {method,id,params,result}=JSON.parse(l)
+ if(id==='permission'&&result){
+  send({method:'item/completed',params:{item:{type:'agentMessage',text:'decision '+result.decision}}})
+  return complete('completed')
+ }
  if(method==='initialized')return
  const s=params.input?.[0].text
  if(method==='turn/start')current++
@@ -16,6 +20,21 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
  send({id,result:{thread:{id:'test'},turn:{id:String(current)}}})
  if(method==='turn/interrupt')return complete('interrupted')
  if(!s)return
+ if(s==='approval-check'){
+  const turn={threadId:'test',turnId:String(current)}
+  send({method:'turn/started',params:turn})
+  for(const num of [60,93,93])send({method:'thread/tokenUsage/updated',params:{...turn,tokenUsage:{total:{inputTokens:70,outputTokens:23,totalTokens:num}}}})
+  return send({id:'permission',method:'item/commandExecution/requestApproval',params:{...turn,command:'node --test',reason:'test only'}})
+ }
+ if(s==='monitor-check'){
+  const emit=(method,params)=>send({method,params})
+  const cmd={type:'commandExecution',id:'mock-1',command:'node --test'}
+  emit('item/started',{item:cmd})
+  emit('item/commandExecution/outputDelta',{itemId:cmd.id,delta:'1 test passed'})
+  emit('item/completed',{item:{...cmd,aggregatedOutput:'1 test passed',exitCode:0}})
+  emit('item/completed',{item:{type:'fileChange',changes:[{path:'view.js',diff:'+ const floor = 68'}]}})
+  emit('item/completed',{item:{type:'imageGeneration',result:require('node:fs').readFileSync(process.argv[1]).toString('base64')}})
+ }
  if(String(s)==='preview'&&process.argv[1]){
  const fs=require('node:fs')
  fs.writeFileSync('sample.md','Midtown HQ')

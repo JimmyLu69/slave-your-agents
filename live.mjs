@@ -24,7 +24,8 @@ export function liveCodex(cwd,enabled,open=connect){
   const display=status==='systemError'?'出错':waiting?'等待确认':busy?'工作中':last.status==='completed'?'已完成':last.status==='failed'?'出错':last.status==='interrupted'?'已停止':'待命'
   const model=typeof thread.model==='string'&&/^[a-z0-9._:-]{2,64}$/i.test(thread.model)?{model:thread.model}:{}
   const version=hash([threadId,last.id,status,waiting,project.key].join('/'))
-  return {threadId,turn:last.id,public:{id,project,...model,provider:'Codex',ref:threadId.slice(-8),control:true,busy,version,turnKey:hash(threadId+'/'+last.id),status:display,...waiting&&{canSteer:false}}}
+  return {threadId,turn:last.id,public:{id,project,...model,provider:'Codex',ref:threadId.slice(-8),control:true,busy,version,turnKey:hash(threadId+'/'+last.id),status:display,
+   ...last.startedAt&&{startedAt:last.startedAt*1000},...last.completedAt&&{endedAt:last.completedAt*1000},...waiting&&{canSteer:false}}}
  }
  async function refresh(){
   if(!enabled||Date.now()<retry)return []

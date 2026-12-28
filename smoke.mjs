@@ -98,6 +98,25 @@ try{
  const reports=await (await get('/reports')).json()
  assert(reports.some(x=>x.name==='sample.md'))
  assert(!JSON.stringify(await (await get('/reports/'+ready.workspaces[1].project.key)).json()).includes('sample.md'))
+ const review=await run('approval-check')
+ const pending=(await until(s=>s.task?.id===review&&s.task.status==='等待确认')).task
+ assert.equal(pending.usage.total,93)
+ assert.equal(pending.busy,true)
+ const key=pending.approvals[0].key,body=JSON.stringify({key,action:'allow'})
+ assert.equal((await post('/decision/'+second+'/1',body)).status,409)
+ assert.equal((await post('/decision/'+review+'/2',body)).status,409)
+ assert.equal((await post('/steer/'+review+'/1','unrelated')).status,409)
+ await send('decision',review,body)
+ assert.equal((await post('/decision/'+review+'/1',body)).status,409)
+ const done=(await until(s=>s.task?.id===review&&s.task.status==='已完成')).task
+ assert.equal(done.delivery.answer,'decision accept')
+ assert(done.elapsed>=0)
+ await send('steer',review,'approval-check')
+ const next=(await until(s=>s.task?.id===review&&s.task.status==='等待确认')).task
+ assert.equal((await post('/decision/'+review+'/2',body)).status,409)
+ await send('decision',review,JSON.stringify({key:next.approvals[0].key,action:'deny'}),2)
+ await until(s=>s.task?.id===review&&s.task?.answer==='decision decline')
+ console.log('PASS: approval ownership, stale and duplicate decisions, thread usage totals and delivery')
  await reader.cancel()
  console.log('Concurrent sessions, per-turn controls, isolated projects and outputs OK')
  // Use Node itself as a deterministic fake -p executable. Never run a live agent.

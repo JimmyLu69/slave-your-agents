@@ -1,5 +1,6 @@
-import {taskPanel,phaseName} from './task-panel.js'
-import {vinylDeck,fractures} from './studio-tools.js'
+import {frameGovernor,hiddenByWall} from './performance.js'
+import {taskPanel,phaseName,management} from './task-panel.js'
+import {officeWorld,vinylDeck,fractures,projectTools,monitorText} from './studio-tools.js'
 import {mergeGeometries} from './utils/BufferGeometryUtils.js'
 import {pitMark,finishModel,createBallistics,positionMagazine,dressGear} from './firearms.js'
 import {makeKeyboard} from './keyboards.js'
@@ -14,11 +15,15 @@ const profiles=[
  {label:'中',ratio:1,pixels:1944000,mirror:1024,pc:15},
  {label:'高',ratio:1.35,pixels:3700000,mirror:1920,pc:23}
 ]
+let world,weatherLevel=0,dayLevel=1
+const ceilingLights=[]
 let quality=['0','1','2'].includes(localStorage.officeQuality)?Number(localStorage.officeQuality):1
+let autoQuality=!['0','1','2'].includes(localStorage.officeQuality)
+const governor=frameGovernor()
 function scaleScene(){
  const p=profiles[quality]
  renderer.setPixelRatio(Math.min(devicePixelRatio,p.ratio,Math.sqrt(p.pixels/(innerWidth*innerHeight))))
- $('#graphics').textContent='画质 · '+p.label
+ $('#graphics').textContent=(autoQuality?'自动画质 · ':'手动画质 · ')+p.label
 }
 function resize(){scaleScene();cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
 onresize=resize;resize()
@@ -138,9 +143,9 @@ async function updateView(){
  finally{loadingView=false}
 }
 const sky=new T.ShaderMaterial({side:T.DoubleSide,depthWrite:false,
- uniforms:{photo:{value:horizon},frame:{value:projection(viewNow,horizon)}},
+ uniforms:{rain:{value:0},photo:{value:horizon},frame:{value:projection(viewNow,horizon)}},
  vertexShader:`varying vec3 ray;void main(){ray=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:`varying vec3 ray; uniform sampler2D photo;uniform vec3 frame;
+ fragmentShader:`varying vec3 ray; uniform float rain;uniform sampler2D photo;uniform vec3 frame;
  void main(){
  
  // Keep the skyline vertical. Intersect the view ray with a fixed cylindrical city.
@@ -162,6 +167,8 @@ const sky=new T.ShaderMaterial({side:T.DoubleSide,depthWrite:false,
  if(y>.86)y=.996-.136*exp((.86-y)/.136);
  vec2 uv=vec2(wrapped,y);
  vec3 base=texture2D(photo,uv,-.38).rgb;
+ float luma=dot(base,vec3(.2126,.7152,.0722));
+ base=mix(base,vec3(.83,.93,1.)*(luma*.69+.014),rain*.59);
  gl_FragColor=vec4(base,1.);
  #include <colorspace_fragment>
  }`})
@@ -179,9 +186,12 @@ function daylight(){
  const day=smooth(alt,-.14,.17),gold=1-smooth(Math.abs(alt),.01,.21)
  
  updateView()
- sun.position.set(-12*Math.sin(hour),8+9*Math.max(0,Math.sin(alt)),-15)
+ dayLevel=day
+ sky.uniforms.rain.value=weatherLevel
+ sun.position.set(-18*Math.sin(hour),4+16*Math.max(0,Math.sin(alt)),-7-9*Math.cos(hour))
+ for(const lamp of ceilingLights)lamp.intensity=2.3+(1-day)*2.4+weatherLevel*.84
  sun.color.set(0xfff9ed).lerp(new T.Color(0xffc295),gold*.72)
- sun.intensity=.32+day*1.16
+ sun.intensity=(.23+day*1.32)*(1-.77*weatherLevel)
  // Maintain a neutral task light after dark. Keep window and screen textures independent.
  bounce.intensity=.61-day*.16
  hemi.intensity=2.03+day*.37
@@ -193,7 +203,17 @@ daylight();setInterval(daylight,1000)
 const ledges=[],limits=[],spots=[],desks=[],chair=new T.Group()
 scene.add(chair)
 function solid(x,z,w,d,top=1.45){limits.push([x,z,w/2+.24,d/2+.24,top])}
-function block(x,y,z,w,h,d,c,r=0){solid(x,z,w,d,y+h/2);return box(x,y,z,w,h,d,c,r)}
+const opaqueWalls=[]
+const blocked=(eye,point,r,top)=>hiddenByWall(opaqueWalls,eye,point,r,top)
+function block(x,y,z,w,h,d,c,r=0){
+ solid(x,z,w,d,y+h/2)
+ const o=box(x,y,z,w,h,d,c,r)
+ if(h>=3.5&&y-h/2<.04&&!o.material.transparent){
+  const east=w<d
+  opaqueWalls.push({axis:east?'x':'z',across:east?'z':'x',plane:east?x:z,mid:east?z:x,half:Math.max(w,d)/2-.012})
+ }
+ return o
+}
 // Printed enamel and desk inserts use scene lighting, including shadows.
 function printSign(text,w,h,paper=false){
  const width=1024,height=Math.round(width*h/w)
@@ -313,7 +333,7 @@ const roofDusk=new T.Color(0x283953)
 function roofTime(){
  const hour=new Date().getHours()
  const tint=hour<6||hour>=20?roofDusk:hour===6||hour===19?new T.Color(0xf1d9c4):new T.Color(0xf8fcff)
- roofLight.color.copy(tint)
+ roofLight.color.copy(tint).multiplyScalar(1-.32*weatherLevel)
 }
 roofTime();setInterval(roofTime,30000)
 // Exposed bridge stringers and a continuous glazed roof lantern.
@@ -442,7 +462,7 @@ for(const z of [-20.25,-17.1,1,4.35,12.63]){
 }
 for(const z of [1,4.49,-17.4])box(0,.003,z,z<0?50:42,.006,.017,0xb49c72)
 for(const x of [-16,-8,0,8,16]){
- const l=new T.PointLight(0xffedd7,3.1,6,2);l.position.set(x,3.07,8);scene.add(l)
+ const l=new T.PointLight(0xffedd7,3.1,6,2);l.position.set(x,3.07,8);scene.add(l);ceilingLights.push(l)
  for(const z of [2.56,8.6,11.6])for(const k of [-2.75,0,2.75]){
  mesh(new T.CylinderGeometry(.109,.109,.061,20),0x30302e,x+k,3.547,z)
  mesh(new T.CylinderGeometry(.077,.077,.012,20),warm,x+k,3.511,z)
@@ -469,11 +489,17 @@ for(const x of [-20,-10,0,10,20]){
 function podZ(zone,bay){
  return (bay?[-13.65,-12.55,-13.45,-12.68,-11.98]:[-2.52,-2.89,-2.9,-2.92,-2.51])[zone]
 }
+const officeStrips=new T.MeshBasicMaterial()
+function officeLight(){
+ const night=1-dayLevel
+ officeStrips.color.set(0xdadfe0).lerp(new T.Color(0xffe0b7),night)
+}
+officeLight();setInterval(officeLight,1000)
 // Low-profile suspended lights along the project tables. Recessed air returns over the aisle.
 for(let x=-20;x<=20;x+=10){
  for(const z of [podZ(x/10+2,0),podZ(x/10+2,1)]){
  box(x,3.178,z,6.71,.072,.154,0x292b2a)
- box(x,3.139,z,6.623,.01,.118,'#fff1d6')
+ box(x,3.139,z,6.623,.01,.118,officeStrips)
  for(const off of [-2.9,0,2.9])rod([x+off,3.208,z],[x+off,3.59,z],.005,black)
  }
  for(const z of [-15.99]){
@@ -1283,7 +1309,8 @@ function closest(p){
  const facing=-(dx*Math.sin(yaw)+dz*Math.cos(yaw))/Math.max(.01,r)
  if(facing<-.15&&(r>.69||s.type==='gate'))continue
  // Reject interactions through partitions; the last part of the ray may enter the fixture itself.
- if(s.type!=='bin'&&limits.some(([x,z,w,d])=>{
+ if(s.type!=='bin'&&limits.some(([x,z,w,d,height])=>{
+ if(s.type==='dashboard'&&height<1.55)return false
  if(Math.abs(s.x-x)<w&&Math.abs(s.z-z)<d)return false
  const steps=Math.ceil(r/.06)
  for(let i=1;i<steps;i++){
@@ -1332,7 +1359,7 @@ function priorityUse(s,start){
  if(m)drink.vacate(m)
  if(lead)drawRig.yieldDevice(lead,d)
  pendingUse={d,start,m,x:cam.position.x,z:cam.position.z}
- say((m?.name||'Alex')+' 正在让出位置')
+ say((m?.name||drink.leadName||'Alex')+' 正在让出位置')
  resolveUse()
 }
 function resolveUse(){
@@ -1348,6 +1375,7 @@ function resolveUse(){
 }
 function activate(s){
  unlock()
+ if(s.type==='dashboard')return world?.dashboard()
  if(s.type==='conference')return toggleMeeting()
  if(s.type==='blinds'){
  executive.closed=!executive.closed
@@ -1829,8 +1857,9 @@ function paintConversation(g,m,side=0){
  g.fillText(view.name+'   /   '+view.provider,36,30,284)
  g.textAlign='right';g.fillStyle='#89d6b6'
  g.fillText(view.status+'  ·  '+view.time,492,30,156);g.textAlign='left'
- const photo=side===0&&view.image
- const body=side===1?view.request:side===2?view.project:view.body
+ const photo=side===0&&!view.feed&&view.image
+ const feed=side===-1?view.terminal:side===2?view.patch:side===0?view.feed:null
+ const body=feed||(side===1?view.request:side===2?view.project:view.body)
  if(photo){
   const scale=Math.min(248/photo.width,184/photo.height)
   const width=photo.width*scale,height=photo.height*scale
@@ -1838,8 +1867,8 @@ function paintConversation(g,m,side=0){
  }
  const x=photo?280:20,area=492-x
  g.font='600 15px Manrope,Microsoft YaHei';g.fillStyle='#83cdb4'
- g.fillText(side===1?'当前任务':side===2?'所属项目':view.label,x,78,area)
- g.font=(photo?'16':'18')+'px Manrope,Microsoft YaHei';g.fillStyle='#e7edef'
+ g.fillText(feed?(side===-1?'TERMINAL':side===2?'PATCH':view.label):side===1?'当前任务':side===2?'所属项目':view.label,x,78,area)
+ g.font=feed?'16px Consolas,monospace':(photo?'16':'18')+'px Manrope,Microsoft YaHei';g.fillStyle='#e7edef'
  const lines=[]
  let line=''
  for(const char of (side===1?body.slice(0,650):body.slice(-650))){
@@ -1851,7 +1880,10 @@ function paintConversation(g,m,side=0){
  }
  if(line)lines.push(line)
  const visible=side===1?lines.slice(0,6):lines.slice(-6)
- visible.forEach((text,i)=>g.fillText(text,x,107+i*26,area))
+ visible.forEach((text,i)=>{
+  g.fillStyle=feed&&text.startsWith('+')?'#9de6b2':feed&&text.startsWith('-')?'#f49f82':'#e7edef'
+  g.fillText(text,x,107+i*26,area)
+ })
  g.fillStyle='#223432';g.fillRect(0,250,512,38)
  g.font='15px Manrope,Microsoft YaHei';g.fillStyle='#c6d9d1'
  g.fillText(view.project+'   ·   '+view.ref,20,275,photo?292:472)
@@ -1872,12 +1904,15 @@ function syncConversationDesk(m,t){
  const stamp=t.updatedAt||t.startedAt
  const time=stamp?new Date(stamp).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'实时'
  const photoTime=t.image?.stamp?new Date(t.image.stamp).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):''
- const key=JSON.stringify([t.id,phaseName(t),body,src,request,time,t.project.key,photoTime])
+ const feed=monitorText(t).slice(-1000),terminal=t.terminal?.slice(-1000),patch=t.patch?.slice(-1000)
+ const key=JSON.stringify([t.id,phaseName(t),body,src,request,time,t.project.key,photoTime,feed,terminal,patch])
  if(m.sessionView?.key===key)return
  const old=m.sessionView
  const view={key,id:t.id,provider:t.provider,project:t.project.name,ref:t.ref||'#'+t.number,
   name:m.name,body,request,status:phaseName(t),time,photoTime,src,label:log?'任务日志':t.stream||msg?.role==='assistant'?'最新回复':'当前任务'}
  m.sessionView=view
+ Object.assign(view,{feed,terminal,patch})
+ if(feed)view.label=t.stream?'实时回复':t.display==='terminal'?'TERMINAL':'PATCH'
  const redraw=()=>{
   const desk=m.reserved
   if(desk?.occupant===m&&m.live===t.id)desk.paint(m.task||t.title||'工作中')
@@ -1924,15 +1959,15 @@ function desk(x,profile,i,reverse){
  g.fillStyle='#afbdc0';g.fillText(d.occupant?.linked?'工作会话 · E 管理':d.occupant?.live?'本机同步 · 只读':'空席',19,193)
  }else if(j===2){
  g.font='600 37px Manrope';g.fillText(d.provider,18,111)
- g.font='18px Microsoft YaHei';g.fillText(d.profile.name+'   ·   '+(d.occupant?.live?'运行中':'空席'),20,166)
+ g.font='18px Microsoft YaHei';g.fillText(d.name+'   ·   '+(d.occupant?.live?'运行中':'空席'),20,166)
  }else{
  const peers=desks.filter(a=>a.projectKey===d.projectKey)
  peers.sort((a,b)=>Number(!!b.occupant?.live||b.real)-Number(!!a.occupant?.live||a.real))
  for(const [k,a] of peers.slice(0,4).entries()){
  const y=74+k*36
- g.font='17px Microsoft YaHei';g.fillStyle='#edf1f0';g.fillText(a.name,18,y)
+ g.font='17px Microsoft YaHei';g.fillStyle='#edf1f0';g.fillText(a.name,18,y,109)
  g.fillStyle=accent;g.fillText(a.provider,134,y)
- g.fillStyle='#9cadba';g.fillText(a.real?'Alex':a.occupant?.live?'本机':'空席',306,y)
+ g.fillStyle='#9cadba';g.fillText(a.real&&drink.hasLead?'本机':a.occupant?.live?'本机':'空席',306,y)
  }
  }
  }
@@ -2134,7 +2169,7 @@ function desk(x,profile,i,reverse){
  for(const part of parts)part.dispose()
  }
  }
- const seatObject=chairTemplate.clone();seatObject.position.x=x;scene.add(seatObject)
+ const seatObject=d.seatObject=chairTemplate.clone();seatObject.position.x=x;scene.add(seatObject)
  if(main)chair.add(...scene.children.slice(start))
  if(reverse)for(const o of scene.children.slice(first)){
  o.position.x=2*x-o.position.x;o.position.z=-5.8-o.position.z;o.rotateOnWorldAxis(new T.Vector3(0,1,0),Math.PI)
@@ -2152,7 +2187,7 @@ fitOut(()=>{
 // Include the projecting drip trays and both corners of the counter in the walking grid.
 const counter={x:-5.797,z:4.218,w:2.78,d:.926}
 solid(counter.x,counter.z,counter.w+.18,counter.d+.16,2.28)
-const machines=[],drink={quality,kind:'',held:0,elapsed:0}
+const machines=[],drink={quality,blocked,kind:'',held:0,elapsed:0}
 function brewDisplay(x,coffee){
  const screen=panel(512,168,()=>{})
  screen.transparent=false
@@ -2400,7 +2435,7 @@ for(const bay of [0,1])for(let i=0;i<5;i++){
  const d={x:u,z,reverse,zone:i,bay,pod}
  pod.seats.push(d);desks.push(d);solid(u,z,2.36,1.12)
  ledges.push(limits.at(-1).ledge={x:u,z,d:reverse?-1:1,h:.788})
- if(desks.length!==15)solid(u,z+(reverse?-.8:.8),.74,.7)
+ if(desks.length!==15){solid(u,z+(reverse?-.8:.8),.74,.7);d.chairLimit=limits.at(-1)}
  const profile=roster[desks.length-1]
  desk(u,profile,i,reverse)
  const side=reverse?-1:1,tagStart=scene.children.length
@@ -2657,39 +2692,15 @@ const executive=(()=>{
  }
  }
  planter(16.82,-20.54,1.56)
- // Recessed oak slats flank an original linen triptych. The drawing runs
- // continuously across the three framed panels, with a narrow shadow gap.
- const art=panel(1536,768,g=>{
- g.fillStyle='#eadfc8';g.fillRect(0,0,1536,768)
- const ellipse=(x,y,w,h,color)=>{
- g.fillStyle=color;g.beginPath();g.ellipse(x,y,w,h,0,0,Math.PI*2);g.fill()
- }
- ellipse(974,230,172,172,'#ae5937')
- ellipse(76,774,560,681,'#b79b70')
- ellipse(1574,786,522,634,'#1b3735')
- ellipse(766,934,654,587,'#789083')
- ellipse(249,952,534,519,'#273733')
- for(let k=0;k<23;k++){
- g.strokeStyle='#ddd2af';g.lineWidth=3
- g.beginPath();g.arc(720,436,211+k*13,Math.PI,Math.PI*2)
- g.lineTo(931+k*13,768);g.stroke()
- }
- const pixels=g.getImageData(0,0,1536,768)
- for(let n=0;n<pixels.data.length;n+=4){
- const f=(grain()-.5)*23+Math.sin(n*.8)*4
- for(let c=0;c<3;c++)pixels.data[n+c]+=f
- }
- g.putImageData(pixels,0,0)
- })
  for(const dir of [-1,1])for(let k=0;k<9;k++)box(24.885,1.786,-17.77+dir*(1.831+k*.117),.087,3.572,.068,walnut,.009)
- for(let j=0;j<3;j++){
- const v=-17.77+(j-1)*1.109
- box(24.858,1.817,v,.103,1.635,1.071,cocoa,.017)
- box(24.803,1.817,v,.016,1.596,1.032,brass)
- const geo=new T.PlaneGeometry(1.01,1.574),uv=geo.attributes.uv
- for(let k=0;k<uv.count;k++)uv.setX(k,(j+uv.getX(k))/3)
- mesh(geo,art,24.792,1.817,v).rotation.y=-Math.PI/2
- }
+ // The screen uses one persistent texture, separate from the static walls.
+ box(24.858,1.817,-17.77,.103,1.74,3.43,cocoa,.017)
+ box(24.803,1.817,-17.77,.016,1.697,3.397,brass)
+ const dashboard=panel(1600,800,()=>{})
+ dashboard.transparent=false
+ const mount=new T.Group();scene.add(mount)
+ mesh(new T.PlaneGeometry(3.36,1.68),dashboard,24.787,1.817,-17.77,mount).rotation.y=-Math.PI/2
+ station('dashboard','项目进度墙 · 工作统计与会议',24.23,-17.77,3.24)
  box(24.767,2.863,-17.77,.31,.026,3.35,brass)
  box(24.663,2.845,-17.77,.067,.016,3.29,warm)
  // Adjustable venetian blinds, split into bays between the window mullions.
@@ -2709,7 +2720,7 @@ const executive=(()=>{
  box(21.43,1.368,-15.025,1.577,.194,.051,graphite,.015)
  display(21.43,1.368,-15.054,1.54,.151,panelMat).rotation.y=Math.PI
  for(const x of [20.815,22.045])box(x,1.052,-15.02,.023,.49,.03,brass)
- return {led,shadeGroup,closed:false,seat,kb,monitor,light}
+ return {dashboard,led,shadeGroup,closed:false,seat,kb,monitor,light}
 })()
 function updateExecutive(){
  const g=executive.led.map.image.getContext('2d')
@@ -3387,7 +3398,7 @@ function workstationHardware(){
  const working=d.real?busy&&!drawRig.away:d.occupant?.lit===true
  unit.speed=T.MathUtils.damp(unit.speed,working?8.5:0,4,dt)
  unit.angle=(unit.angle+unit.speed*dt)%(2*PI)
- if(!frustum.intersectsSphere(bounds))continue
+ if(!frustum.intersectsSphere(bounds)||blocked(view.position,bounds.center,.55,1.6))continue
  const detailed=bounds.center.distanceToSquared(view.position)<profiles[quality].pc
  tint.set(0x889fbc).lerp(whiteLight,unit.speed/8.5)
  for(const {type,batch} of batches){
@@ -3514,6 +3525,37 @@ scene.traverse(o=>{
  const b=new T.Box3().setFromObject(o)
  o.castShadow=b.max.y<2.85&&b.min.y>=0&&b.max.y>.05
 })
+// Keep each caster transform for animation and collision. Draw all visible
+// chairs in one instance batch per material, including during desk previews.
+const seatBatches=chairTemplate.children.map(part=>{
+ const batch=new T.InstancedMesh(part.geometry,part.material,desks.length)
+ batch.name='Seating / '+part.material.uuid
+ batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
+ batch.frustumCulled=false;batch.receiveShadow=true;batch.castShadow=true
+ scene.add(batch)
+ return batch
+})
+for(const d of desks)d.seatObject.clear()
+const seatFrustum=new T.Frustum(),seatClip=new T.Matrix4(),seatBounds=new T.Sphere(new T.Vector3(),1.14)
+function updateSeats(view){
+ view.updateMatrixWorld()
+ seatFrustum.setFromProjectionMatrix(seatClip.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse))
+ let count=0
+ for(const d of desks){
+  const root=d.real?chair:d.chair
+  if(inWashroom||!root.visible)continue
+  const center=seatBounds.center.set(d.x,.68,d.z+(d.reverse?-.8:.8)+root.position.z)
+  if(!seatFrustum.intersectsSphere(seatBounds)||blocked(view.position,center,.54,1.56))continue
+  d.seatObject.updateWorldMatrix(true,false)
+  for(const batch of seatBatches)batch.setMatrixAt(count,d.seatObject.matrixWorld)
+  count++
+ }
+ for(const batch of seatBatches){
+  batch.count=count;batch.visible=count>0;batch.boundingSphere=null
+  batch.instanceMatrix.needsUpdate=true
+ }
+}
+drink.seats=updateSeats
 const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel).catch(err=>{
  const note=$('#note')
  note.textContent='模型载入失败，请检查本地文件并刷新'
@@ -3522,12 +3564,20 @@ const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots
 let yaw,pitch,drag,busy=false,state={},online=false,taskBoard
 const keys=new Set(),drawer=$('aside'),canvas=renderer.domElement
 const recordPlayer=vinylDeck({scene,mesh,box,station,keys})
-$('#graphics').onclick=()=>{
- quality=(quality+1)%3;drink.quality=quality;localStorage.officeQuality=String(quality)
+function setQuality(next){
+ quality=drink.quality=next
  const width=profiles[quality].mirror
  mirror.getRenderTarget().setSize(width,width*5/8);mirror.forceUpdate=true
- resize()
+ nextShadow=0;resize()
 }
+$('#graphics').onclick=()=>{
+ const mode=autoQuality?0:quality+1
+ autoQuality=mode===3
+ localStorage.officeQuality=autoQuality?'auto':String(mode)
+ governor.reset()
+ setQuality(autoQuality?1:mode)
+}
+document.addEventListener('visibilitychange',()=>governor.reset())
 const unlock=()=>{if(document.pointerLockElement===canvas)document.exitPointerLock()}
 const popups=[$('#officeMore'),$('#keysHelp')]
 const uiActive=()=>!drawer.hidden||popups.some(p=>p.open)||!tour.hidden||drink.stationView||drink.action||document.querySelector('dialog[open]')
@@ -3640,6 +3690,7 @@ canvas.onwheel=e=>{
  e.preventDefault();v.fov=T.MathUtils.clamp(v.fov+Math.sign(e.deltaY)*3,16,58)
 }
 onkeydown=e=>{
+ if(document.querySelector('.studioDialog[open]'))return
  if(deskDialog.open)return
  if(transit){if(e.code==='Escape')transit=null;return}
  if(e.key==='Escape'&&pendingUse){pendingUse=null;return}
@@ -3658,6 +3709,9 @@ onkeydown=e=>{
    closeMenus()
    if(e.key==='Escape')return
   }
+ }
+ if(e.code==='KeyE'&&!e.repeat&&drawer.hidden&&tour.hidden&&drink.arrival&&drink.reporter){
+  e.preventDefault();managerUI.report(drink.reporter);return
  }
  if(e.code==='KeyJ'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&drawer.hidden&&tour.hidden&&$('#officeReports .reportOpen')&&getComputedStyle($('#officeReports')).visibility==='visible'){
   $('#officeReports .reportOpen')?.click()
@@ -3715,6 +3769,7 @@ onkeydown=e=>{
  }
  if(e.code==='Space'&&drink.gear){e.preventDefault();attackStart();pressed=true;return}
  if(e.code==='KeyQ'&&drink.gear)return stow()
+ if(e.code==='KeyQ'&&!drink.action&&!drink.kind&&!e.repeat)return world?.push(cam)
  if(target===rackSpot&&/^Digit[1-5]$/.test(e.code))return equip(Number(e.code.at(-1))-1)
  }
  if(e.code==='KeyV'&&drawer.hidden&&!$('#viewer').open&&tour.hidden){
@@ -3771,6 +3826,15 @@ function capturePointer(e){
 }
 canvas.onpointerdown=e=>{
  if(transit)return
+ if(e.button===0&&!uiActive()&&!drink.gear&&target?.desk&&target.screenId){
+  const d=target.desk,r=canvas.getBoundingClientRect(),ray=new T.Raycaster()
+  ray.setFromCamera(document.pointerLockElement===canvas?{x:0,y:0}:{x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},cam)
+  const side=d.reverse?-1:1,dir=ray.ray.direction,pos=ray.ray.origin
+  const depth=(d.z-.196*side-pos.z)/dir.z
+  if(depth>0&&depth<4&&Math.abs(pos.x+dir.x*depth-d.x)<1.02&&Math.abs(pos.y+dir.y*depth-1.16)<.22){
+   toolsUI.watchDesk(target.screenId);return
+  }
+ }
  if(e.button===0&&!uiActive()&&!drink.gear&&!drink.look&&document.pointerLockElement!==canvas&&!freeMouse){
  captureAim();return
  }
@@ -3937,11 +4001,13 @@ function buildSuite(){
  return {group,rows,back,screen}
 }
 function layoutMeeting(){
- const list=[...(drink.hasLead?[null]:[]),...staff.team]
+ const list=[...(drink.hasLead?[null]:[]),...staff.team].filter(m=>!meeting.invited||meeting.invited.has(m?m.live:taskBoard.lead()))
  const ids=list.map(m=>m?m.live:taskBoard.lead())
  const key=JSON.stringify(ids)
  if(meeting.key===key)return
  meeting.key=key;meeting.count=ids.length
+ for(const m of staff.team)if(m.meeting&&!list.includes(m)){m.meeting=null;m.drawn=false}
+ if(!list.includes(null))drink.conferenceSeat=null
  const count=Math.max(1,Math.ceil(ids.length/10))
  suite.back.position.z=-3.04-1.75*(count-1)
  suite.rows.forEach(({row,sides},i)=>{
@@ -3981,7 +4047,7 @@ function tickMeeting(ms){
  g.fillStyle='#99dcca';g.font='600 30px Manrope'
  g.fillText('Slave Your Agents    /    68 F      •      MANHATTAN',72,72)
  g.fillStyle='#fff7e7';g.font='500 112px Fraunces'
- g.fillText('All Hands',64,219)
+ g.fillText(meeting.project||'All Hands',64,219,770)
  g.font='500 39px Manrope, Microsoft YaHei';g.fillStyle='#dfeae3'
  g.fillText(roster||'等待接入真实会话',72,355,1380)
  for(const [i,n] of [items.length,working,projects.length].entries()){
@@ -4006,21 +4072,22 @@ function leaveMeeting(){
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=!drink.hasLead
  say('散会 · 返回办公室')
 }
-function toggleMeeting(){
+function toggleMeeting(invited,project){
+ if(!(invited instanceof Set))invited=null
  if(atDesk())endAction()
  pendingUse=null;focusMirror(false);openPanel(false);tour.hidden=true
- if(meeting)return leaveMeeting()
+ if(meeting){leaveMeeting();if(!invited)return}
  if(!taskBoard)return
  suite??=buildSuite()
  suite.group.visible=true
- meeting={origin:cam.position.clone(),heading:yaw,tilt:pitch}
+ meeting={origin:cam.position.clone(),heading:yaw,tilt:pitch,invited,project}
  tickMeeting(performance.now())
  resetHeight();cam.position.set(suiteX,1.58,meeting.count>5?5.54:3.56);yaw=0;pitch=.03
  document.body.classList.add('gathered')
  for(const b of document.querySelectorAll('[data-meeting] span'))b.textContent='散会返回'
  $('#guide [data-meeting]').title='散会返回 G'
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=true
- say('全员会议 · '+meeting.count+' 人　原会话继续运行')
+ say((invited?'项目会议 · '+project:'全员会议')+' · '+meeting.count+' 人　原会话继续运行')
 }
 function conferenceFloor(x,z){
  if(Math.abs(x-suiteX)>7.48||z>5.85||z<suite.back.position.z+.98)return false
@@ -4050,12 +4117,12 @@ function markDesk(d,m,project){
  const provider=m?.provider||state.provider||'Codex',profile=m?.profile||d.profile
  const vacant=!m&&(!d.real||!drink.hasLead)
  const label=vacant?'AVAILABLE':profile.field+'   /   '+provider+' · LIVE'
- const signature=[profile.id,project.key,project.name,label].join('|')
+ const signature=[profile.id,project.key,project.name,label,m?.name||drink.leadName].join('|')
  if(d.signature===signature)return
  if(d.projectKey!==project.key)d.cover=null
- d.signature=signature;d.projectKey=project.key;d.project=project.name;d.provider=provider;d.profile=profile;d.name=profile.name;d.occupant=m
+ d.signature=signature;d.projectKey=project.key;d.project=project.name;d.provider=provider;d.profile=profile;d.name=m?.name||(d.real&&drink.leadName)||profile.name;d.occupant=m
  replacePanel(d.tag,signPanel(label,'',512,96))
- replacePanel(d.nameplate,printSign(vacant?'空席':m?.name||'陈致远 · Alex',.279,.084,true))
+ replacePanel(d.nameplate,printSign(vacant?'空席':m?.name||drink.leadName||'陈致远 · Alex',.279,.084,true))
  if(!d.real)d.paint('')
  if(m)m.lit=null
 }
@@ -4170,7 +4237,7 @@ function showProjects(){
  const title=document.createElement('strong'),sub=document.createElement('span'),details=document.createElement('div')
  button.refresh=()=>{
  const parts=seats.map(m=>m.provider+' '+m.name+' · '+m.liveStatus)
- if(lead)parts.unshift((state.provider||'Codex')+' Alex · ' +phaseName(state))
+ if(lead)parts.unshift((state.provider||'Codex')+' '+(drink.leadName||'Alex')+' · ' +phaseName(state))
 
 
  title.textContent='0'+(zone+1)+'　'+project.name
@@ -4229,6 +4296,8 @@ function applyActivity(data){
  }
  replan()
  for(const m of staff.team)if(m.live){
+  if(m.visiting&&!m.onDuty)continue
+  if(m.visiting){m.visiting=false;m.goal=null}
   if(m.atWork)staff.work(m,m.liveTitle||m.project.name+' · 本机任务')
   else staff.rest(m,true)
  }
@@ -4361,7 +4430,7 @@ function interact(){
  return
  }
  if(!target)return
- if(target.desk)return reviews.inspect(target.desk)
+ if(target.desk)return target.screenId?toolsUI.watchDesk(target.screenId):reviews.inspect(target.desk)
  if(target.employee)return converse(target.employee)
  if(target.name==='Alex'){taskBoard.select(taskBoard.lead());openPanel(true);return}
  if(target.machine){
@@ -4396,7 +4465,7 @@ function updateLocation(ms){
  positionUpdate=ms+80
  const heading=Math.round(yaw*180/Math.PI)
  if(heading!==lastBearing){compass.setAttribute('transform','rotate('+heading+' 22 22)');lastBearing=heading}
- const label=meeting?'全员会议室':locationLabel(locationIndex())
+ const label=meeting?meeting.project||'全员会议室':locationLabel(locationIndex())
  if(label!==locationName.textContent)locationName.textContent=label
  const total=meeting?meeting.count+' 人参会':''
  if(meetingSize.textContent!==total)meetingSize.textContent=total
@@ -4529,7 +4598,7 @@ $('#urge').onclick=urge
 // Bind once at impact. Never route to the selected chat or a replacement occupant.
 const recalls=new Map()
 async function recallWorker(m){
- const id=m?m.live:taskBoard.lead(),name=m?.name||'Alex'
+ const id=m?m.live:taskBoard.lead(),name=m?.name||drink.leadName||'Alex'
  const key=id||m||drawRig.actor,now=performance.now()
  if(now-(recalls.get(key)??-Infinity)<1800)return
  for(const [k,at] of recalls)if(now-at>=1800)recalls.delete(k)
@@ -4619,7 +4688,7 @@ function brassSound(rifle,energy,pos){
 const reticle=$('#reticle'),fx=new T.Group();scene.add(fx)
 const cast=new T.Raycaster(),forward=new T.Vector3(),worldUp=new T.Vector3(0,1,0)
 const splashes=[],marks=[],bombs=[]
-const fracturesFX=fractures(scene)
+const fracturesFX=fractures(scene,desks,limits)
 const ballistics=createBallistics(fx,brassSound,limits,()=>quality)
 const confirmation=$('#confirmed')
 let confirmTime=0,shake=0,shakeT=0
@@ -5184,6 +5253,7 @@ function effects(dt){
  shake=.028*gain;shakeT=0
  const floor=nearTrace(q,new T.Vector3(0,-1,0),1.5)
  ballistics.explosion(q,floor)
+ world?.shock(q)
  // Check line of sight independently, so a partition can shield nearby avatars.
  for(const actor of [drawRig.actor,...staff.team.map(m=>m.actor)]){
  const member=actor===drawRig.actor?null:staff.team.find(m=>m.actor===actor)
@@ -5279,7 +5349,7 @@ function openDeskStyles(){
  const d=target?.employee?.reserved||(target?.name==='Alex'?fixed:null)||target?.desk||caseDesk||desks.reduce((a,b)=>distance(a)<distance(b)?a:b)
  const deskId=d=>d.occupant?.profile.id??(d.real?14:d.index+60)
  staffChoice.replaceChildren(...desks.slice().sort((a,b)=>deskId(a)-deskId(b)).map(d=>
- new Option((d.occupant?staffNumber(deskId(d))+' '+d.occupant.name:d.real&&drink.hasLead?'#15 Alex':'空席 '+(d.index+1))+'　·　'+d.project,deskId(d))))
+ new Option((d.occupant?staffNumber(deskId(d))+' '+d.occupant.name:d.real&&drink.hasLead?'#15 '+(drink.leadName||'Alex'):'空席 '+(d.index+1))+'　·　'+d.project,deskId(d))))
  staffChoice.value=deskId(d)
  chooseDesk()
  deskDialog.showModal()
@@ -5322,10 +5392,60 @@ function previewDesk(){
  }
  try{
  renderer.shadowMap.needsUpdate=true
+ updateSeats(deskLens)
  renderer.render(scene,deskLens)
  }finally{for(const [o,visible] of hidden)o.visible=visible}
 }
+// Deliver one result at a time. Walking is optional: reports remain available
+// after seat changes, blocked routes, renewed work or leaving the room.
+drink.reportQueue=[]
+let visit=null,nextVisit=0
+function visitors(ms){
+ const queue=drink.reportQueue,eye=cam.position
+ if(visit){
+  const {id,m,anchor}=visit
+  const ended=taskBoard.get(id)?.status!=='已完成'
+  const moved=Math.hypot(eye.x-anchor.x,eye.z-anchor.z)>2.1
+  const changed=m?m.live!==id||!m.visiting:taskBoard.lead()!==id
+  if(meeting||ended||changed||moved||drink.reporter!==id||ms>visit.until){
+   if(m&&m.live===id&&m.visiting)staff.dismiss(m)
+   else if(!m&&drink.trip==='汇报')drawRig.recall()
+   if(!ended&&!changed&&drink.reporter===id&&(meeting||moved)&&!queue.includes(id))queue.push(id)
+   visit=null;drink.reporter=null;drink.arrival=false;nextVisit=ms+850
+  }else{
+   const at=m?.at||drawRig.at
+   const near=Math.hypot(at.x-eye.x,at.z-eye.z)<1.92
+   drink.arrival=near&&(m?m.phase==='break'&&!m.path.length:drawRig.reporting)
+   if(drink.arrival&&!visit.met){
+    visit.met=true;visit.until=ms+20000
+    say((m?.name||'Alex')+' 已到达 · 按 E 查收交付')
+   }
+  }
+ }
+ if(visit||!queue.length||meeting||ms<nextVisit||drink.air||drink.crawl||drink.action&&!atDesk()||drink.gear)return
+ nextVisit=ms+1200
+ const id=queue.shift(),task=taskBoard.get(id)
+ if(task?.status!=='已完成')return
+ const m=staff.team.find(m=>m.live===id)
+ if(!m&&taskBoard.lead()!==id)return
+ const ok=m?staff.report(m,eye,yaw):drawRig.report(eye,yaw)
+ if(!ok){
+  if(m?.use)drink.vacate(m)
+  if(!m&&drawRig.away)drawRig.recall()
+  if((m?.use||m?.destination||m?.waitForSeat||['return','in'].includes(m?.phase)||!m&&drawRig.away)&&!queue.includes(id))queue.push(id)
+  return
+ }
+ drink.reporter=id
+ visit={id,m,anchor:eye.clone(),until:ms+60000}
+}
 function frame(ms){
+ if(autoQuality){
+  const step=governor.sample(ms,quality,document.hidden||!!transit||deskDialog.open||!!document.querySelector('dialog[open]'))
+  if(step){
+   $('#graphics').title=step.fps+' FPS · 点击切换自动或手动画质'
+   if(step.level!==quality)setQuality(step.level)
+  }
+ }
  tickMeeting(ms)
  if((document.pointerLockElement===canvas||freeMouse)&&uiActive()){unlock();freeMouse=false;pressed=aimHeld=false}
  if(deskDialog.open){last=ms;previewDesk();requestAnimationFrame(frame);return}
@@ -5415,6 +5535,7 @@ function frame(ms){
  }
 
  const range=m=>Math.hypot(p.x-m.x,p.z-m.dock.z)
+ visitors(ms)
  const machine=machines.filter(m=>range(m)<1.84&&p.z<3.93)
  .sort((a,b)=>Math.abs(p.x-a.x-.72*Math.sin(yaw))-Math.abs(p.x-b.x-.72*Math.sin(yaw)))[0]
  const deskX=desks.find(d=>d.pod.active&&Math.abs(d.x-p.x)<1.02&&Math.abs(p.z-d.z)<2.75&&(d.reverse?p.z<d.z-.29:p.z>d.z+.29))
@@ -5436,7 +5557,8 @@ function frame(ms){
  const across=p.x-deskX.x-Math.sin(yaw)*depth
  const height=p.y+Math.tan(pitch)*depth
  if((forward>.28&&Math.abs(across)<1.03&&height>.93&&height<1.38)||(!target?.employee&&target?.name!=='Alex'&&forward>.25)){
- target={desk:deskX,name:'查验成果 · '+deskX.project+' / '+deskX.provider}
+ const screenId=deskX.real?taskBoard?.lead():deskX.occupant?.live
+ target={desk:deskX,screenId,name:(screenId?'放大屏幕 · ':'查验成果 · ')+deskX.project+' / '+deskX.provider}
  }else if(!target?.employee&&target?.name!=='Alex')target=null
  }
  caseDesk=null
@@ -5456,10 +5578,14 @@ function frame(ms){
  $('#prompt').hidden=!drawer.hidden||!target||!tour.hidden||drink.action?.type==='run'
  if(target===rackSpot)target.name=drink.gear?'归还 '+drink.gear.name+'  ·  1–5 换取':'拿取 '+gearNames[chosen]+'  ·  1–5 选择'
  const facility=deviceOf(target)
- const occupying=facility?.occupant?.name||(leadOn(facility)?'Alex':'')
- if(target)$('#prompt').lastChild.textContent='　'+(pendingUse?'正在让出位置…':occupying?'优先使用 · '+(target.machine?.name||target.name)+'　/　'+occupying+' 让位':target.name==='Alex'?(drink.hasLead?'与陈致远 · Alex 对话　/　I 查验':'打开工作台　/　I 查验'):target.name)
- $('#note').textContent=drink.action?message:attack?.primed&&!attack.done&&pressed?gearHint(attack.held):ms<until?msg:drink.crawl?'桌下低姿 · S 后退离开':bay&&!drink.air&&!drink.gear?'对准桌左侧空位 · C + W 钻入 · 空格 + W 跳上':drink.gear?gearHint(drink.gear):!meeting&&drawRig.away?'Alex  /  '+drawRig.status:''
+ const occupying=facility?.occupant?.name||(leadOn(facility)?drink.leadName||'Alex':'')
+ if(target)$('#prompt').lastChild.textContent='　'+(pendingUse?'正在让出位置…':occupying?'优先使用 · '+(target.machine?.name||target.name)+'　/　'+occupying+' 让位':target.name==='Alex'?(drink.hasLead?'与'+(drink.leadName||'陈致远 · Alex')+' 对话　/　I 查验':'打开工作台　/　I 查验'):target.name)
+ $('#note').textContent=drink.action?message:attack?.primed&&!attack.done&&pressed?gearHint(attack.held):ms<until?msg:drink.crawl?'桌下低姿 · S 后退离开':bay&&!drink.air&&!drink.gear?'对准桌左侧空位 · C + W 钻入 · 空格 + W 跳上':drink.gear?gearHint(drink.gear):!meeting&&drawRig.away?(drink.leadName||'Alex')+'  /  '+drawRig.status:''
  if(caseDesk)$('#note').textContent='F　近看机箱'+($('#note').textContent?'　·　'+$('#note').textContent:'')
+ if(drink.arrival&&drawer.hidden&&tour.hidden){
+  $('#prompt').hidden=false
+  $('#prompt').lastChild.textContent='　查收 '+(visit?.m?.name||drink.leadName||'Alex')+' 的工作汇报'
+ }
  drink.inspect=keys.has('KeyH')&&!drink.third
  updateSight(dt)
  drink.camera=drink.stationView?caseCamera(dt):drink.scopeView?null:thirdView()
@@ -5468,6 +5594,7 @@ function frame(ms){
  if(ms>=nextShadow){
  renderer.shadowMap.needsUpdate=true;nextShadow=ms+[800,180,33][quality]
  }
+ world?.tick(t,dt,drink.camera||cam,quality,drink.air||drink.action?0:Math.hypot(p.x-oldX,p.z-oldZ))
  recordPlayer.update(dt)
  updateFootShadows(drink.camera||cam)
  effects(dt)
@@ -5515,7 +5642,8 @@ function paintOutputs(){
  const g=work.map.image.getContext('2d')
  g.fillStyle='#191918';g.fillRect(0,0,1024,576)
  g.fillStyle='#dfc999';g.font='600 28px Manrope, Microsoft YaHei'
- const file=state.image||state.source
+ const feed=monitorText(state)
+ const file=feed?{name:state.stream?'实时回复':state.display==='terminal'?'TERMINAL':'PATCH'}:state.image||state.source
  g.fillText(file?.name||(state.provider||'Codex')+'   ·   '+(state.answer?'最新回复':'任务输出'),34,49,954)
  if(state.image&&shown!==state.image.url){
  shown=state.image.url;preview=null
@@ -5524,13 +5652,13 @@ function paintOutputs(){
  img.src=shown
  }
  if(!state.image){shown='';preview=null}
- if(!file&&!state.answer&&!state.log&&!state.stream&&!state.messages?.length){wallpaper(g)}else if(preview){
+ if(!file&&!state.answer&&!state.log&&!state.stream&&!state.messages?.length){wallpaper(g)}else if(preview&&!feed){
  const scale=Math.min(972/preview.width,482/preview.height)
  const w=preview.width*scale,h=preview.height*scale
  g.drawImage(preview,(1024-w)/2,320-h/2,w,h)
  }else{
  g.fillStyle='#edeae3';g.font='25px Consolas'
- const result=state.stream||state.source?.body||state.messages?.at(-1)?.text||state.answer||state.log||'等待任务'
+ const result=feed||state.source?.body||state.messages?.at(-1)?.text||state.answer||state.log||'等待任务'
  const rows=result.split('\n').flatMap(l=>l.match(/.{1,42}/gu)||[''])
  const lines=state.source?rows.slice(0,14):rows.slice(-14)
  lines.forEach((l,i)=>g.fillText(l,34,100+i*34,960))
@@ -5542,7 +5670,7 @@ function paintOutputs(){
  log.fillStyle=online?'#9be1c2':'#fabe90';log.font='600 24px Manrope,Microsoft YaHei'
  log.fillText(online?phaseName(state):'OFFLINE',717,51,140)
  log.fillStyle='#c4dccb';log.font='23px Consolas'
- const lines=((currentLog(state)||state.messages?.map(m=>(m.role==='user'?'你   ':state.provider+'   ')+(m.text||'〔图片〕')).join('\n')||state.log||'')+(state.stream?'\n'+state.stream:'')).split('\n').flatMap(row=>row.match(/.{1,56}/gu)||[''])
+ const lines=((state.terminal||currentLog(state)||state.messages?.map(m=>(m.role==='user'?'你   ':state.provider+'   ')+(m.text||'〔图片〕')).join('\n')||state.log||'')+(state.stream?'\n'+state.stream:'')).split('\n').flatMap(row=>row.match(/.{1,56}/gu)||[''])
  if(state.log||state.stream||state.messages?.length)lines.slice(-12).forEach((line,i)=>log.fillText(line,36,119+32*i,827))
  else{
  log.fillStyle='#a3bfb9';log.font='26px Manrope';log.fillText('LOCAL WORKSPACE',36,151)
@@ -5582,8 +5710,47 @@ taskBoard=taskPanel(data=>{
  }
  if(meeting)tickMeeting(performance.now())
  reviews.sync(data.workspaces)
+ toolsUI.refresh()
+ managerUI.sync(data.snapshot)
+ world?.sync()
+ if($('#welcome').open)window.dispatchEvent(new Event('office-sessions'))
+ if(last.terminal!==state.terminal||last.patch!==state.patch||last.display!==state.display)return paintOutputs()
  if(connected!==online||last.id!==state.id||last.behavior!==state.behavior||last.stream!==state.stream||last.messages?.at(-1)?.text!==state.messages?.at(-1)?.text||last.status!==state.status||last.log!==state.log||last.revision!==state.revision||last.answer!==state.answer||last.image?.url!==state.image?.url)paintOutputs()
-},id=>staff.team.find(m=>m.live===id)?.name)
+},id=>id===taskBoard?.lead()?drink.leadName||'Alex':staff.team.find(m=>m.live===id)?.name)
+const toolsUI=projectTools(taskBoard,{
+ binding:reviews.binding,
+ showSession(id){openPanel(true);taskBoard.select(id)},
+ prepare(){keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ gather(ids,project){toggleMeeting(new Set(ids),project)}
+})
+const managerUI=management(taskBoard,toolsUI,{
+ prepare(){keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ showSession(id){openPanel(true);taskBoard.select(id)},
+ dismiss(id){
+  drink.reportQueue=drink.reportQueue.filter(item=>item!==id)
+  if(drink.reporter===id)drink.reporter=null
+ },
+ notify(id){if(!drink.reportQueue.includes(id))drink.reportQueue.push(id)}
+})
+world=officeWorld({
+ scene,desks,chair,limits,board:taskBoard,screen:executive.dashboard,toolsUI,managerUI,say,
+ prepare(){keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ meeting:()=>!!meeting,toggle:()=>toggleMeeting(),
+ weather(level){weatherLevel=level},
+ audio(){audioStart();return {sound,noise}},
+ people(){
+  const people=staff.team.map(m=>({id:m.live,m,actor:m.actor,d:m.reserved,name:m.profile.name}))
+  if(drink.hasLead&&taskBoard.lead())people.unshift({id:taskBoard.lead(),actor:drawRig.actor,d:fixed,name:'陈致远 · Alex'})
+  else drink.leadName=''
+  return people
+ },
+ rename({m,d},name){
+  if(m){m.name=name;m.sessionView=null;syncConversationDesk(m,taskBoard.get(m.live))}
+  else drink.leadName=name
+  if(d&&(!m||m===d.occupant))markDesk(d,m,{key:d.projectKey,name:d.project})
+ }
+})
+window.dispatchEvent(new CustomEvent('office-ready',{detail:{all:taskBoard.all,open(fresh){if(fresh)taskBoard.select();openPanel(true)}}}))
 // A dossier is scoped to a project identity, never a seat number.
 function createReview(){
  const dialog=$('#review'),playback=$('#playback'),wallSelection=new Map()
@@ -5712,7 +5879,7 @@ function createReview(){
  position=reset?0:Math.max(0,items.findIndex(r=>r.id===old?.id&&r.key===old?.key&&r.stamp===old?.stamp))
  const local=current.key===fixed.projectKey
  $('#reviewTitle').textContent=current.name
- $('#reviewName').textContent=member?.name||(local&&drink.hasLead?'陈致远 · Alex':current.name)
+ $('#reviewName').textContent=member?.name||(local&&drink.hasLead?drink.leadName||'陈致远 · Alex':current.name)
  const seats=desks.filter(d=>d.projectKey===current.key&&(d.occupant||d.real&&drink.hasLead))
  $('#reviewLabel').textContent=member?member.provider+'   /   '+member.profile.field:local?(state.provider||'Codex').toUpperCase()+'   /   LOCAL':'STUDIO  0'+(zone+1)+'   /   PROJECT'
  $('#reviewStatus').textContent=member?(member.live?(member.linked?'工作会话 · 可控制':'本机任务 · 只读'):'空席')+'\n'+(member.activity||states[member.phase])+'\n'+(member.live?'':(member.task||'').slice(0,200)):local?(state.provider||'Codex')+' · '+(state.status||'连接中'):seats.length+' 个席位　'+seats.filter(d=>d.occupant?.lit).length+' 人在岗'
@@ -5958,5 +6125,5 @@ function createReview(){
  })()
  }
  }
- return {walls,inspect,play,sync,afterFrame,keydown}
+ return {walls,inspect,play,sync,afterFrame,keydown,binding}
 }

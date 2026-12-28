@@ -3,7 +3,7 @@ import {codexBin} from './providers.mjs'
 
 // One transport per managed conversation. A proxy only observes or controls
 // threads that were already loaded by the user's own running daemon.
-export function connect(cwd,notify,closed,proxy=false){
+export function connect(cwd,notify,closed,proxy=false,request){
  const env={...process.env};delete env.DEEPSEEK_API_KEY
  const bin=process.argv[1]?.endsWith('fixture.mjs')?'codex':codexBin()
  const child=spawn(bin,['app-server',...(proxy?['proxy']:['--listen','stdio://'])],{cwd,env,windowsHide:true})
@@ -45,7 +45,10 @@ export function connect(cwd,notify,closed,proxy=false){
    let m
    try{m=JSON.parse(line)}catch{continue}
    if(m.id!=null){
-    if(m.method)send({id:m.id,error:{code:-32601,message:'Unsupported request'}})
+    if(m.method){
+     if(!proxy&&request?.(m.method,m.params||{},m.id,result=>send({id:m.id,result})))continue
+     send({id:m.id,error:{code:-32601,message:'Unsupported request'}})
+    }
     else{pending.get(m.id)?.(m);pending.delete(m.id)}
    }else notify(m.method,m.params||{})
   }

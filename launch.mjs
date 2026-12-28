@@ -1,3 +1,4 @@
+import {createServer} from 'node:net'
 import {spawnSync} from 'node:child_process'
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -18,5 +19,22 @@ if(!existsSync(installed)||readFileSync(installed,'utf8')!==lock||!existsSync('n
 }
 console.log('Detected providers',detect())
 if(!projects.length)mkdirSync('studio',{recursive:true})
+// Keep the original no-argument launch command usable beside another office.
+// Explicit SYA_PORT always wins. Only probe loopback and leave other processes alone.
+if(!process.env.SYA_PORT){
+ const probe=port=>new Promise((resolve,reject)=>{
+  const server=createServer()
+  server.once('error',reject)
+  server.listen(port,'127.0.0.1',()=>{
+   const chosen=server.address().port
+   server.close(()=>resolve(chosen))
+  })
+ })
+ try{await probe(4322)}catch(e){
+  if(!['EADDRINUSE','EACCES'].includes(e.code))throw e
+  process.env.SYA_PORT=String(await probe(0))
+  console.log('Port 4322 unavailable. Using SYA_PORT='+process.env.SYA_PORT)
+ }
+}
 if(!process.argv.includes('--no-open'))process.argv.push('--open')
 await import('./server.mjs')

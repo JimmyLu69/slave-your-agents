@@ -66,7 +66,7 @@ export function taskPanel(change,seatName){
  let filter='all',firstScan=true,transcriptKey='',lastSelection='',syncProblem=false
  const group=t=>['等待确认','出错','多个来源'].includes(t.status)?'issue':active(t)?'work':'idle'
  const shortTime=at=>at?new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):''
- const who=t=>t.id===lead?'Alex':seatName(t.id)
+ const who=t=>seatName(t.id)||(t.id===lead?'Alex':null)
  const brief=t=>t.current||t.title||t.messages?.findLast(m=>m.text)?.text||t.answer||'此会话未提供正文'
  const mode=t=>t.number?'#'+t.number:t.mode==='editor'?'编辑器':t.desktopStop?'桌面':t.mode==='queue'?'队列':t.mode==='background'?'后台':t.control?'联动':'只读'
  const element=(name,cls,value)=>{
@@ -206,6 +206,7 @@ export function taskPanel(change,seatName){
   $('#urge').hidden=input.hidden||newTask
   input.placeholder=readOnly?'':newTask?'写下要交给 '+name+' 的任务…':working&&queued?'追加指令，将在本轮结束后发送…':'给 '+(who(task)||name)+' 发消息…'
   $('#taskTitle').textContent=task?who(task)||task.provider:newTask?'新任务':'会话已离线'
+  $('#watchDesk').hidden=!task
   const phase=$('#taskPhase')
   phase.hidden=!task
   phase.textContent=task?phaseName(task):''
@@ -234,7 +235,7 @@ export function taskPanel(change,seatName){
    task?.mode==='opencode'?'向本机 OpenCode 服务的原会话发送请求，执行进度和回复见原客户端。':
    task?.control?'消息会直接发到原 Codex 会话。':
    !available?'未检测到 '+name+'，请检查本机 CLI 或 API 配置。':
-   ({Codex:'可在执行中追加指令，中断后可继续。',Claude:'使用本机 Claude 会话，执行中追加的指令将排队。',Antigravity:'使用本机 agy，按会话 ID 继续。没有 ID 时使用近期记录。',DeepSeek:'仅向 DeepSeek 发送此会话文字，按账户计费，无文件操作。'})[name]||'通过本机 ACP 会话执行。运行中追加将排队，需额外授权的工具请求会被取消。'
+   ({Codex:'可在执行中追加指令，中断后可继续。',Claude:'使用本机 Claude 会话，执行中追加的指令将排队。',Antigravity:'使用本机 agy，按会话 ID 继续。没有 ID 时使用近期记录。',DeepSeek:'仅向 DeepSeek 发送此会话文字，按账户计费，无文件操作。'})[name]||'通过本机 ACP 会话执行。运行中追加会排队，授权请求请在管理中心处理。'
   transcript(task)
   const image=task?.image
   $('#output').hidden=!image
@@ -249,7 +250,7 @@ export function taskPanel(change,seatName){
    const headline=(who(task)||task.provider)+' · '+task.project.name
    const last=task.messages?.at(-1)
    const detail=phase==='done'?task.answer||(last?.role==='assistant'&&last.text)||'查看本轮产出':
-    phase==='wait'?'请在原客户端确认':'查看会话与错误信息'
+   phase==='wait'?(task.approvals?.[0]?.title||'请在原客户端确认'):'查看会话与错误信息'
    return [id,phase,headline,detail.replace(/\s+/g,' ').slice(0,98)]
   })
   const token=JSON.stringify([items,ids.length])
@@ -262,7 +263,8 @@ export function taskPanel(change,seatName){
    open.onclick=()=>{
     if(!get(id))return
     $('#agentSearch').value='';filter='all'
-    $('#state').click();select(id)
+    if(phase==='wait'&&get(id)?.approvals?.length)$('#openOps').dispatchEvent(new CustomEvent('approval',{detail:id}))
+    else{$('#state').click();select(id)}
     history.dismiss(id);sync()
    }
    if(!inbox.childElementCount)open.append(element('kbd','','J'))
@@ -272,7 +274,7 @@ export function taskPanel(change,seatName){
   }
   if(ids.length>3)inbox.append(element('small','','另有 '+(ids.length-3)+' 条提醒'))
  }
- function sync(){
+ function sync(snapshot=false){
   const notices=history.update(all(),performance.now())
   const home=projects.values().next().value
   const tasks=[...owned.values()]
@@ -282,7 +284,7 @@ export function taskPanel(change,seatName){
   const fallback=!current?(all().find(t=>t.id===lead)||all().find(active)||all()[0]):null
   lead=current?.id||fallback?.id||''
   const state={status:'待命',...home,...(current||fallback),image:(current||fallback)?.image,source:(current||fallback)?.source,providers,conversation:lead,cwd:home?.project.cwd}
-  change({online,state,workspaces:[...projects.values()],local:home?.project,
+  change({online,state,snapshot,workspaces:[...projects.values()],local:home?.project,
    agents:all().filter(t=>t.id!==lead).sort((a,b)=>Number(active(b))-Number(active(a)))
     .map(t=>({id:t.id,project:t.project,provider:t.provider,model:t.model,title:t.current||t.title,number:t.number,
      control:t.control&&!t.stopOnly,busy:active(t),status:t.status,reporting:t.behavior==='report'})),
@@ -387,9 +389,15 @@ export function taskPanel(change,seatName){
  events.onmessage=e=>{
   const packet=JSON.parse(e.data)
   online=true
-  if(packet.tasks){
-   projects.clear();owned.clear();providers=packet.providers
+  if(packet.providers){
+   providers=packet.providers
    for(const key of Object.keys(providers))if(![...picker.options].some(o=>o.value===key))picker.add(new Option(key,key))
+   if(!providers[picker.value])picker.value=Object.keys(providers).find(k=>providers[k])||'Codex'
+   for(const o of picker.options)o.textContent=(o.value==='DeepSeek'?'DS · DeepSeek':o.value)+(providers[o.value]?'':' · 未检测到')
+   if(!packet.tasks){render();return}
+  }
+  if(packet.tasks){
+   projects.clear();owned.clear()
    for(const t of packet.tasks)owned.set(t.id,t)
    for(const w of packet.workspaces)projects.set(w.project.key,w)
    const old=workspace.value
@@ -398,18 +406,260 @@ export function taskPanel(change,seatName){
     opt.title=p.cwd;return opt
    }))
    if(projects.has(old))workspace.value=old
-   if(!providers[picker.value])picker.value=Object.keys(providers).find(k=>providers[k])||'Codex'
-   for(const o of picker.options)o.textContent=(o.value==='DeepSeek'?'DS · DeepSeek':o.value)+(providers[o.value]?'':' · 未检测到')
    if(!selected&&!input.value&&packet.tasks.length)select((packet.tasks.find(active)||packet.tasks.at(-1)).id)
    scan()
   }
   if(packet.workspace)projects.set(packet.workspace.project.key,packet.workspace)
   if(packet.task)owned.set(packet.task.id,packet.task)
   if(packet.removed){owned.delete(packet.removed);drafts.delete(packet.removed)}
-  sync()
+  sync(!!packet.tasks)
  }
  events.onerror=()=>{online=false;sync()}
  setInterval(()=>{if(!scanning)scan()},3000)
  render()
- return {select,project,get,send,all,lead:()=>lead,projects:()=>[...projects.values()].map(w=>w.project)}
+ return {redraw:render,select,project,get,send,all,lead:()=>lead,projects:()=>[...projects.values()].map(w=>w.project),
+  selected:()=>selected,who,connected:()=>online,workspace:key=>projects.get(key)}
+}
+
+// This panel never requests new permissions. It displays callbacks held by
+// office-owned transports, plus status-only notices from external clients.
+export function management(board,tools,scene){
+ const dialog=$('#ops'),scope=$('#opsProject'),list=$('#opsList'),detail=$('#opsDetail')
+ let view='issues',selected='',signature='',initialized=false
+ const last=new Map(),deliveries=new Map()
+ const node=(tag,value,cls)=>{
+  const el=document.createElement(tag)
+  if(value!=null)el.textContent=value
+  if(cls)el.className=cls
+  return el
+ }
+ const btn=(text,click,cls)=>{
+  const b=node('button',text,cls)
+  b.onclick=click
+  return b
+ }
+ const note=text=>$('#opsNote').textContent=text
+ const identify=t=>[board.who(t),t.provider,t.ref||t.number&&'#'+t.number].filter(Boolean).join(' · ')
+ const round=t=>t.round||t.turnKey||t.endedAt||t.version||t.messages?.findLast(m=>m.role==='user')?.at||t.startedAt||t.updatedAt
+ const request=t=>t.messages?.findLast(m=>m.role==='user')?.text||t.current||t.title
+ function collect(t,fresh){
+  const d=t.delivery
+  if(!d&&t.status!=='已完成')return
+  const ref=d?.round??round(t)
+  if(!ref)return
+  const key=t.id+'/'+ref,previous=deliveries.get(key)
+  if(previous){
+   if(ref===round(t)&&t.diff)previous.diff=t.diff
+   return
+  }
+  const reply=t.messages?.findLast(m=>m.role==='assistant')
+  const at=d?.at||t.endedAt||t.updatedAt
+  const record={key,id:t.id,ref,project:t.project,name:identify(t),at,
+   request:d?d.request:request(t),answer:d?d.answer:t.answer||reply?.text,
+   image:d?d.image:reply?.image,sharedImage:d?.sharedImage,
+   patch:d?d.patch:t.patch,diff:ref===round(t)?t.diff:'',fresh}
+  deliveries.set(key,record)
+  if(fresh)scene.notify(t.id)
+  if(deliveries.size>80)deliveries.delete(deliveries.keys().next().value)
+ }
+ function issues(tasks){
+  return tasks.flatMap(t=>{
+   if(t.approvals?.length)return t.approvals.map(a=>({id:t.id,key:a.key,t,a,title:a.title}))
+   if(!['出错','等待确认','多个来源','已停止'].includes(t.status))return []
+   return [{id:t.id,key:t.id+'/'+t.status,t,title:t.status}]
+  })
+ }
+ const count=n=>n==null?'—':n.toLocaleString('zh-CN')
+ const price=n=>n==null?'—':n===0?'$0':n<.0001?'<$0.0001':'$'+n.toFixed(4)
+ function time(t){
+  const a=t.startedAt,b=active(t)?Date.now():t.endedAt
+  const delta=a&&b&&b>=a?b-a:null
+  const ms=t.number&&t.elapsed!=null?t.elapsed+(active(t)?delta||0:0):delta
+  if(ms==null)return null
+  return Math.round(ms/1000)
+ }
+ function duration(v){
+  if(v==null)return '—'
+  const pad=n=>String(n).padStart(2,'0')
+  return pad(Math.floor(v/3600))+':'+pad(Math.floor(v/60)%60)+':'+pad(v%60)
+ }
+ function usage(tasks){
+  const table=node('table'),head=node('thead'),body=node('tbody')
+  const row=(values,kind)=>{
+   const tr=node('tr',null,kind)
+   for(const value of values)tr.append(node(kind==='head'?'th':'td',value))
+   return tr
+  }
+  head.append(row(['项目 / 员工','输入','输出','Token 总计','运行时长','费用 USD'],'head'))
+  const groups=new Map()
+  for(const t of tasks){
+   if(!groups.has(t.project.key))groups.set(t.project.key,[])
+   groups.get(t.project.key).push(t)
+  }
+  const metrics=t=>[t.usage?.input,t.usage?.output,t.usage?.total,time(t),t.usage?.cost]
+  const format=[count,count,count,duration,price]
+  function totals(set){
+   return format.map((fmt,i)=>{
+    const known=set.map(t=>metrics(t)[i]).filter(x=>x!=null)
+    return known.length?fmt(known.reduce((a,b)=>a+b,0))+(known.length===set.length?'':' *'):'—'
+   })
+  }
+  for(const [key,group] of groups){
+   const project=group[0].project.name
+   body.append(row([project+([...groups.values()].filter(g=>g[0].project.name===project).length>1?' · '+key.slice(0,5):''),...totals(group)],'subtotal'))
+   for(const t of group){
+    const tr=row(['',...metrics(t).map((x,i)=>format[i](x))])
+    tr.firstChild.append(btn(identify(t),()=>go(t.id)),node('small',phaseName(t)+(t.number?'　累计时长':'　最近一轮')))
+    body.append(tr)
+   }
+  }
+  table.append(head,body)
+  if(tasks.length){
+   const foot=node('tfoot')
+   foot.append(row(['合计',...totals(tasks)],'subtotal'));table.append(foot)
+  }
+  const hint=node('p','只统计当前接入会话。Token 为客户端报告的会话累计值。时长含等待审批的时间，并行任务分别累计。费用仅显示客户端上报的美元值。— 表示未提供，* 表示只汇总有数据的会话。')
+  detail.replaceChildren(table,hint)
+ }
+ function go(id){
+  if(!board.get(id))return note('会话已离线')
+  dialog.close();scene.showSession(id)
+ }
+ function section(title,body){
+  if(!body)return
+  const box=node('div',null,'opsBlock')
+  box.append(node('small',title),node('pre',body))
+  detail.append(box)
+ }
+ function showIssue({t,a}){
+  const actions=node('div',null,'ticketActions')
+  if(a){
+   section(a.title,a.detail||'客户端未提供请求内容')
+   detail.append(node('p',a.allow?'允许只对本次请求生效。执行命令或修改文件前，请核对目标项目和内容。':'请求没有足够信息，或需要持续授权。这里仅可拒绝。'))
+   const respond=async action=>{
+    if(action==='allow'&&!confirm('允许这一次操作？\n'+identify(t)+' / '+t.project.name+'\n'+a.title))return
+    for(const b of actions.children)b.disabled=true
+    try{
+     await board.send('decision',t.id,JSON.stringify({key:a.key,action}))
+     note(action==='allow'?'已允许本次请求':'已拒绝本次请求')
+    }catch(e){note(e.message);signature='';render()}
+   }
+   if(a.allow)actions.append(btn('允许一次',()=>respond('allow'),'ink'))
+   actions.append(btn('拒绝',()=>respond('deny')))
+  }else{
+   section('当前状态',t.problem||({'出错':t.log?.slice(-1200)||'请检查原客户端的错误信息。','已停止':'可在会话中检查中断位置，并选择是否继续。','等待确认':'此连接没有提供可代办的授权。请返回原客户端确认。','多个来源':'有多个客户端报告了同一会话。请先在原客户端检查连接。'})[t.status])
+   if(t.desktop&&t.mode==='queue'&&t.busy)actions.append(btn('打开原会话',()=>{go(t.id);$('#openDesktop').click()}))
+  }
+  actions.append(btn('查看会话',()=>go(t.id)))
+  detail.append(actions)
+  section('任务',request(t))
+ }
+ function showDelivery(r){
+  const t=board.get(r.id),current=t&&round(t)===r.ref&&t.status==='已完成'
+  const actions=node('div',null,'ticketActions')
+  if(current){
+   actions.append(btn(r.accepted?'撤销验收':'验收通过',()=>{
+    const latest=board.get(r.id)
+    if(!latest||round(latest)!==r.ref||latest.status!=='已完成')return note('会话轮次已更新')
+    r.accepted=!r.accepted
+    tools.reviewDelivery(latest,r.accepted)
+    scene.dismiss(r.id);render()
+   },'ink'))
+   if((t.number||t.control)&&!t.stopOnly&&!t.worker&&!r.accepted)actions.append(btn('打回返工',()=>{
+    const latest=board.get(r.id)
+    if(!latest||round(latest)!==r.ref||latest.status!=='已完成')return note('会话轮次已更新')
+    tools.rework(latest,'请根据以下验收意见返工：\n')
+   }))
+  }
+  if(t)actions.append(btn('查看会话',()=>go(t.id)))
+  if(!current)actions.append(node('small','历史交付 · 原会话已离线或已进入新一轮'))
+  detail.append(actions)
+  section('本轮汇报',r.answer||'客户端没有提供本轮回复。')
+  const photo=r.image||r.sharedImage
+  if(photo){
+   const img=node('img')
+   img.alt=r.image?'该会话的图片':'同项目共享图片'
+   img.src=photo.url
+   img.onerror=()=>img.replaceWith(node('p','图片缓存已过期，请查看原会话或项目成果。'))
+   img.onclick=()=>img.classList.toggle('large')
+   detail.append(node('small',img.alt+' · 点击缩放'),img)
+  }
+  section('本轮补丁',r.patch)
+  section('项目共享 Git 改动 · 可能包含其他进程的修改',r.diff)
+  section('原始任务',r.request)
+ }
+ function render(){
+  if(!dialog.open)return
+  const all=board.all(),items=[...deliveries.values()].sort((a,b)=>(b.at||0)-(a.at||0))
+  const projects=new Map([...all,...items].map(t=>[t.project.key,t.project.name]))
+  const options=[new Option('全部项目',''),...[...projects].map(([k,name])=>new Option(name+([...projects.values()].filter(x=>x===name).length>1?' · '+k.slice(0,5):''),k))]
+  if(JSON.stringify([...scope.options].map(o=>[o.value,o.text]))!==JSON.stringify(options.map(o=>[o.value,o.text]))){
+   const old=scope.value;scope.replaceChildren(...options);if(projects.has(old))scope.value=old
+  }
+  const fits=t=>!scope.value||t.project.key===scope.value
+  const tasks=all.filter(fits)
+  const rows=view==='usage'?tasks:view==='issues'?issues(tasks):items.filter(fits)
+  $('#opsSummary').textContent=rows.length+({issues:' 项需处理',deliveries:' 份交付',usage:' 条会话'})[view]
+  for(const b of dialog.querySelectorAll('[data-ops]'))b.setAttribute('aria-pressed',String(view===b.dataset.ops))
+  $('#opsMain').classList.toggle('totals',view==='usage')
+  if(view==='usage')return usage(tasks)
+  const entry=rows.find(o=>o.key===selected)||rows[0]
+  selected=entry?.key||''
+  for(const r of rows)if(view==='deliveries'){
+   const t=board.get(r.id)
+   if(t&&round(t)===r.ref)r.accepted=tools.accepted(t)
+  }
+  const sig=JSON.stringify([view,selected,rows.map(r=>[r.key,r.title,r.fresh,r.accepted,r.name,r.t&&identify(r.t),r.diff?.length,board.get(r.id)?.status,board.get(r.id)&&round(board.get(r.id))])])
+  if(signature===sig)return
+  signature=sig
+  list.replaceChildren();detail.replaceChildren()
+  if(!entry){detail.append(node('p',view==='issues'?'当前没有待处理的请求。':'暂无交付。任务完成后会在这里汇报。'));return}
+  for(const r of rows){
+   const b=btn('',()=>{selected=r.key;note('');render()})
+   b.setAttribute('aria-pressed',String(r===entry))
+   b.append(node('strong',r.name||identify(r.t)),node('small',(r.project||r.t.project).name+'　·　'+(r.title||(r.accepted?'已验收':r.fresh?'新交付':'待查阅'))))
+   if(r.request)b.append(node('span',r.request.slice(0,75)))
+   list.append(b)
+  }
+  detail.append(node('h2',entry.name||identify(entry.t)),node('small',(entry.project||entry.t.project).name+(entry.at?'　·　'+new Date(entry.at).toLocaleString('zh-CN'):'')))
+  if(view==='issues')showIssue(entry)
+  else{
+   entry.fresh=false;scene.dismiss(entry.id)
+   showDelivery(entry)
+  }
+  detail.scrollTop=0
+ }
+ function open(next,id){
+  scene.prepare();view=next;signature='';scope.value='';note('')
+  selected=id?[...deliveries.values()].reverse().find(t=>t.id===id)?.key||'':''
+  if(!dialog.open)dialog.showModal()
+  dialog.querySelector('[data-ops="'+next+'"]').focus({preventScroll:true})
+  render()
+ }
+ for(const b of dialog.querySelectorAll('[data-ops]'))b.onclick=()=>open(b.dataset.ops)
+ $('#openOps').onclick=()=>open('issues')
+ $('#openOps').addEventListener('approval',e=>{
+  open('issues')
+  selected=board.get(e.detail)?.approvals?.[0]?.key
+  render()
+ })
+ scope.onchange=()=>{selected='';signature='';render()}
+ setInterval(()=>{if(dialog.open&&view==='usage')render()},1000)
+ function sync(snapshot=false){
+  const tasks=board.all()
+  for(const t of tasks){
+   const id=t.id,prior=last.get(id)
+   const newDelivery=t.delivery&&t.delivery.round!==prior?.delivery
+   const completed=!t.delivery&&t.status==='已完成'&&prior?.running
+   const fresh=initialized&&(completed||newDelivery&&(!snapshot||prior?.running))
+   collect(t,!!fresh)
+   last.set(id,{running:active(t)&&t.status!=='停止中',delivery:t.delivery?.round})
+  }
+  for(const id of last.keys())if(!board.get(id))last.delete(id)
+  initialized=true
+  const count=issues(tasks).length
+  $('#openOps').textContent='管理中心'+(count?' · '+count:'')
+  render()
+ }
+ return {open,sync,report:id=>open('deliveries',id)}
 }

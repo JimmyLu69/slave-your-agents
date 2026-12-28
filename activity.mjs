@@ -36,6 +36,7 @@ async function codex(file,info,cache){
  const thread=head.split('\n',1)[0].match(/"id"\s*:\s*"([\w-]{1,100})"/)?.[1]
  const desktop=/"originator"\s*:\s*"Codex Desktop"/i.test(head.split('\n',1)[0])
  let active=prior?.value?.busy===true,turn=prior?.turn
+ let startedAt=prior?.value?.startedAt,endedAt=prior?.value?.endedAt
  let model=prior?.value?.model
  const floor=Math.max(0,info.size-32*1024*1024,prior&&prior.size<info.size?prior.size-1024:0)
  for(let end=info.size;end>floor;){
@@ -58,6 +59,14 @@ async function codex(file,info,cache){
   }
   if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(sequence))sequence=undefined
   turn=sequence&&kind+sequence
+  const timestamp=marker=>Date.parse(block.slice(marker.index,marker.index+96).match(/"timestamp":"([^"]+)"/)?.[1])||undefined
+  if(active){startedAt=timestamp(marker);endedAt=undefined}
+  else{
+   endedAt=timestamp(marker)
+   const start=markers.findLast(m=>m[1]==='task_started')
+   if(start)startedAt=timestamp(start)
+   else if(!sequence||prior?.turn!=='task_started'+sequence)startedAt=undefined
+  }
   break
  }
  if(start===floor)break
@@ -65,6 +74,7 @@ async function codex(file,info,cache){
  }
  const retain=turn&&(prior?.thread===thread&&prior?.value||desktop&&thread&&await stat(cwd).then(d=>d.isDirectory(),()=>false))
  const value=active||retain?{busy:active,...desktop&&{desktop:true},id:thread?hash('codex:'+thread):hash(file),provider:'Codex',...modelTag(model),project:await directory(cwd)}:null
+ if(value){if(startedAt)value.startedAt=startedAt;if(endedAt)value.endedAt=endedAt}
  cache.set(file,{value,thread,turn,time:info.mtimeMs,size:info.size})
  return value
  }finally{await fd.close()}

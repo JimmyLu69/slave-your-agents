@@ -1,4 +1,5 @@
 import {itemStage} from './work-signals.mjs'
+import {counters} from './work-records.mjs'
 import {open} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 
@@ -85,6 +86,7 @@ async function tail(file,id,info,prev,active){
  let end=info.size,offset=end,rest=Buffer.alloc(0),skip=false
  const latest=[]
  let stage
+ let usage
  try{
   while(end>floor){
    const start=Math.max(floor,end-1024*1024)
@@ -104,6 +106,12 @@ async function tail(file,id,info,prev,active){
     const line=block.subarray(left+1,right)
     right=left
     if(skip){skip=false;continue}
+    if(!usage&&line.length<65536&&line.includes('"type":"token_count"')){
+     try{
+      const event=JSON.parse(line.toString())
+      if(event.type==='event_msg'&&event.payload?.type==='token_count')usage=counters(event.payload.info?.total_token_usage)
+     }catch{}
+    }
     if(active&&!stage){
      const head=line.toString('utf8',0,Math.min(180,line.length))
      if(/"type":"(?:response_item|event_msg)"/.test(head)){
@@ -134,7 +142,7 @@ async function tail(file,id,info,prev,active){
    if(m.image)last.image=m.image
   }else messages.push(m)
  }
- return {size:info.size,time:info.mtimeMs,ino:info.ino,offset,messages:messages.slice(-16),image,stage:stage||(incremental?prev.stage:undefined)}
+ return {size:info.size,time:info.mtimeMs,ino:info.ino,offset,messages:messages.slice(-16),image,usage:usage||incremental&&prev.usage||undefined,stage:stage||(incremental?prev.stage:undefined)}
 }
 export function conversations(){
  const cache=new Map()
@@ -146,7 +154,7 @@ export function conversations(){
     row=await tail(file,id,info,row,active)
     cache.set(id,row)
    }
-   return {...preview(row.messages,info.mtimeMs,row.image),...active&&row.stage&&{stage:row.stage}}
+   return {...preview(row.messages,info.mtimeMs,row.image),...row.usage&&{usage:row.usage},...active&&row.stage&&{stage:row.stage}}
   },
   prune(ids){for(const id of cache.keys())if(!ids.has(id))cache.delete(id)}
  }

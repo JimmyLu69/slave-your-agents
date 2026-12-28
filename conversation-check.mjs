@@ -85,7 +85,13 @@ try{
  assert.deepEqual(tracker.update([],26000),[])
  assert.deepEqual(tracker.update([t],27000),[])
  console.log('PASS: tool phases, privacy, task alerts and one-shot completion reports')
+ const meter=n=>JSON.stringify({timestamp:new Date().toISOString(),type:'event_msg',payload:{type:'token_count',info:{total_token_usage:{total_tokens:n,input_tokens:n-1,output_tokens:1}}}})+'\n'
+ await appendFile(source,meter(40)+meter(55))
+ assert.equal((await read('first')).usage.total,55)
+ await appendFile(source,msg('assistant','new message'))
+ assert.equal((await read('first')).usage.total,55)
  process.env.SYA_PREVIEWS='off'
+ assert.equal((await read('first')).usage,undefined)
  assert.equal((await read('first')).stage,undefined)
  assert.equal((await read('first')).messages,undefined)
  console.log('PASS: private roles, isolated images, appended messages, partial records, preview limits and opt-out')

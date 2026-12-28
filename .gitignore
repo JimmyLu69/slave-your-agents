@@ -5,3 +5,5 @@ studio/
 .DS_Store
 
 /assets/operator.glb
+
+/dist/

@@ -14,10 +14,26 @@ const registry={
  OpenCode:['opencode',['acp'],'opencode-ai'],
  Qwen:['qwen',['--acp'],'@qwen-code/qwen-code'],
  Kimi:['kimi',['acp']],
+ Kiro:['kiro-cli',['acp']],
+ Goose:['goose',['acp']],
+ Vibe:['vibe-acp',[]],
  ACP:['acp',[]]
 }
+export const acpNames=Object.keys(registry)
+export const acpLabel=name=>registry[name].slice(0,2).flat().join(' ')
 export const isACP=name=>Object.hasOwn(registry,name)
 const win=process.platform==='win32'
+// Finder and Explorer may not inherit the shell PATH. Never search a
+// project directory or evaluate login scripts to discover executables.
+export function searchDirs(){
+ const home=homedir()
+ const dirs=[...(process.env.PATH||'').split(delimiter),join(home,'.local','bin'),join(home,'.opencode','bin'),join(home,'.kimi','bin'),join(home,'.antigravity','bin'),join(home,'.cargo','bin'),join(home,'.bun','bin')]
+ if(win){
+  if(process.env.APPDATA)dirs.push(join(process.env.APPDATA,'npm'))
+  if(process.env.LOCALAPPDATA)dirs.push(join(process.env.LOCALAPPDATA,'Microsoft','WinGet','Links'),join(process.env.LOCALAPPDATA,'Programs','goose'))
+ }else dirs.push('/opt/homebrew/bin','/usr/local/bin',join(home,'.npm-global','bin'))
+ return [...new Set(dirs.filter(isAbsolute))]
+}
 function executable(path){
  if(!isAbsolute(path)||/\.(cmd|bat|ps1)$/i.test(path))return false
  try{accessSync(path,constants.X_OK);return statSync(path).isFile()}catch{return false}
@@ -37,10 +53,7 @@ export function command(name){
   return [override,...args]
  }
  if(name==='ACP')return null
- const home=homedir()
- const dirs=[...(process.env.PATH||'').split(delimiter),join(home,'.local','bin'),join(home,'.opencode','bin'),join(home,'.kimi','bin')]
- if(win&&process.env.APPDATA)dirs.push(join(process.env.APPDATA,'npm'))
- for(const dir of dirs.filter(isAbsolute)){
+ for(const dir of searchDirs()){
   const file=join(dir,bin+(win?'.exe':''))
   if(executable(file))return [file,...args]
   if(name==='Cursor'&&/[\\/]cursor(?:[\\/]|$)/i.test(dir)){
@@ -73,7 +86,7 @@ export function acpSession(name,cwd,argv=command(name)){
  delete env.OPENCODE_SERVER_PASSWORD
  const child=spawn(bin,args,{cwd,env,windowsHide:true,stdio:['pipe','pipe','pipe']})
  const pending=new Map()
- let serial=0,sessionId,dead=false,output,ready,stage
+ let serial=0,sessionId,dead=false,output,ready,stage,permission
  function close(){
   if(dead)return
   dead=true
@@ -107,6 +120,17 @@ export function acpSession(name,cwd,argv=command(name)){
   if(!m||dead)return
   if(m.method&&m.id!=null){
    if(m.method==='session/request_permission'){
+    const {toolCall,options,sessionId:owner}=m.params||{}
+    if(permission&&sessionId&&owner===sessionId&&Array.isArray(options)){
+     const once=options.find(o=>o?.kind==='allow_once'&&typeof o.optionId==='string')
+     const detail=[toolCall?.title,JSON.stringify(toolCall?.rawInput)].filter(Boolean).join('\n')
+     const allow=!!once&&!!detail&&detail.length<=12000
+     permission(m.id,{title:name+' · 工具请求',detail:detail.slice(0,12000),allow},yes=>{
+      const outcome=yes&&allow?{outcome:'selected',optionId:once.optionId}:{outcome:'cancelled'}
+      send({id:m.id,result:{outcome}})
+     })
+     return
+    }
     output?.('\n未授予新的工具权限。\n')
     send({id:m.id,result:{outcome:{outcome:'cancelled'}}})
    }else send({id:m.id,error:{code:-32601,message:'Not supported'}})
@@ -137,7 +161,7 @@ export function acpSession(name,cwd,argv=command(name)){
  }
  return {
   close,get dead(){return dead},
-  async prompt(text,signal,append,onStage){
+  async prompt(text,signal,append,onStage,onPermission){
    let timer
    function abort(){
     if(!sessionId)return close()
@@ -146,7 +170,7 @@ export function acpSession(name,cwd,argv=command(name)){
    }
    signal.throwIfAborted()
    signal.addEventListener('abort',abort,{once:true})
-   output=append;stage=onStage
+   output=append;stage=onStage;permission=onPermission
    try{
     ready??=init().catch(e=>{close();throw e})
     await ready
@@ -154,7 +178,7 @@ export function acpSession(name,cwd,argv=command(name)){
     const result=await request('session/prompt',{sessionId,prompt:[{type:'text',text}]},0)
     if(result?.stopReason==='cancelled'&&!signal.aborted)throw Error('ACP 任务已取消')
    }finally{
-    clearTimeout(timer);output=null;stage=null;signal.removeEventListener('abort',abort)
+    clearTimeout(timer);output=null;stage=null;permission=null;signal.removeEventListener('abort',abort)
    }
   }
  }

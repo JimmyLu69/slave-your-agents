@@ -1,4 +1,5 @@
 import {itemStage} from './work-signals.mjs'
+import {approvals,codexRequest,counters,combine} from './work-records.mjs'
 import {picture} from './conversation.mjs'
 import {randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
@@ -38,6 +39,8 @@ export function office(projects,available,emit){
   let acp,rpc,thread,turn,previousTurn,ctrl,running=false,disposed=false,lastRecall=0,stopTimer
   const queue=[],history=[]
   let writing=false,prompt,started=false,conversation
+  let priorUsage
+  const review=approvals(state,publish)
   function message(role,text,image){
    state.messages.push({role,text:text?.slice(-6000)||'',image,at:Date.now()})
    if(state.messages.length>16)state.messages.shift()
@@ -47,6 +50,7 @@ export function office(projects,available,emit){
    state.updatedAt=Date.now()
    state.log=(state.log+line).slice(-50000)
    state.queued=queue.length
+   state.busy=running
    state.canSteer=state.status==='工作中'&&(provider!=='Codex'||!!turn)
    state.canResume=!running
    emit({task:state})
@@ -55,7 +59,10 @@ export function office(projects,available,emit){
    if(!running)return
    clearTimeout(stopTimer)
    running=false;ctrl=null;previousTurn=turn;turn=null
-   state.status=status;state.stage='';pendingTools.clear()
+   state.status=status;state.stage='';pendingTools.clear();review.clear()
+   state.endedAt=Date.now()
+   state.elapsed=(state.elapsed||0)+Math.max(0,state.endedAt-state.startedAt)
+   if(status==='出错')state.problem=line||'任务执行失败'
    if(provider!=='Codex'&&state.answer)message('assistant',state.answer)
    state.stream=''
    if(status!=='已完成'&&queue.length){
@@ -68,6 +75,11 @@ export function office(projects,available,emit){
     if(history[0]?.role==='assistant')history.shift()
    }
    if(--ws.running===0)ws.files.finish()
+   if(status==='已完成'){
+    const image=state.messages.findLast(m=>m.role==='assistant'&&m.at>=state.startedAt&&m.image)?.image
+    state.delivery={round:state.round,at:state.endedAt,startedAt:state.startedAt,request:prompt.slice(0,2000),
+     answer:state.answer?.slice(-6000),patch:state.patch,image,sharedImage:!image&&ws.revision>state.startRevision&&ws.image?.revision>state.startRevision?ws.image:undefined}
+   }
    ws.files.summary(status,state.answer,provider+' #'+state.number)
    ws.changed({})
    publish(line)
@@ -77,18 +89,54 @@ export function office(projects,available,emit){
     if(!disposed&&state.round===round){state.diff=diff;publish()}
    })
   }
-  const pendingTools=new Map()
+  const pendingTools=new Map(),commands=new Map(),fileReviews=new Map()
   function setStage(stage){
    if(!running||!stage||state.stage===stage)return
    state.stage=stage;publish()
   }
   function event(method,q){
    if(!running||!thread||q.threadId&&q.threadId!==thread)return
+   if(method==='serverRequest/resolved'){review.resolved(q.requestId);return}
    const turnId=q.turnId||q.turn?.id
    if(turn&&turnId&&turnId!==turn)return
    if(!turn&&turnId&&previousTurn===turnId)return
    if(method==='turn/started'&&turnId){turn=turnId;publish()}
+   if(method==='thread/tokenUsage/updated'&&q.threadId===thread){
+    const usage=counters(q.tokenUsage?.total)
+    if(usage){state.usage=combine(priorUsage,usage);publish()}
+   }
+   // Only this managed thread may populate its monitor. Never read arbitrary
+   // paths from events, or attribute another worker's Git diff to this one.
+   if(process.env.SYA_PREVIEWS!=='off'){
+    const item=q.item,done=method==='item/completed',start=method==='item/started'
+    const terminal=method==='item/commandExecution/outputDelta'
+    const patch=method==='item/fileChange/outputDelta'
+    if(terminal||patch){
+     const key=terminal?'terminal':'patch'
+     if(terminal)commands.set(q.itemId,true)
+     state[key]=((state[key]||'')+String(q.delta||'')).slice(-12000)
+     state.display=key;publish()
+    }
+    if((start||done)&&item?.type==='commandExecution'){
+     if(start||!commands.has(item.id)){
+      state.terminal=((state.terminal||'')+'\n$ '+(item.command||'')+'\n').slice(-12000)
+      commands.set(item.id,false)
+     }
+     if(done){
+      // Some clients only send a final buffer, others also stream it.
+      const extra=commands.get(item.id)?'':item.aggregatedOutput||''
+      commands.delete(item.id)
+      state.terminal=(state.terminal+extra+'\n'+(item.exitCode!=null?'exit '+item.exitCode:item.status||'')+'\n').slice(-12000)
+     }
+     state.display='terminal';publish()
+    }
+    if((start||done)&&item?.type==='fileChange'&&item.changes?.length){
+     state.patch=item.changes.slice(-12).map(c=>[c.path,c.diff?.slice(-12000)].filter(Boolean).join('\n')).join('\n').slice(-12000)
+     state.display='patch';publish()
+    }
+   }
    if(method==='item/started'&&q.item){
+    if(q.item.type==='fileChange'&&q.item.id&&Array.isArray(q.item.changes))fileReviews.set(q.item.id,q.item.changes)
     const stage=itemStage(q.item)||'work'
     if(q.item.id)pendingTools.set(q.item.id,stage)
     setStage(stage)
@@ -100,15 +148,16 @@ export function office(projects,available,emit){
    }
    if(method==='item/completed'&&q.item){
     const i=q.item
+    fileReviews.delete(i.id)
     pendingTools.delete(i.id)
     setStage([...pendingTools.values()].at(-1)||(i.type==='imageGeneration'?'review':'work'))
     if(i.type==='agentMessage'){
-     state.answer=i.text.slice(-8000);state.stream=''
+     state.display='';state.answer=i.text.slice(-8000);state.stream=''
      message('assistant',i.text)
     }
     if(i.type==='imageGeneration'){
      const image=picture(id,i.result)
-     if(image){state.image=image;message('assistant','',image);publish()}
+     if(image){state.display='';state.image=image;message('assistant','',image);publish()}
     }
     for(const c of i.changes||[])ws.files.add(c.path)
     const msg=i.command||i.changes?.map(c=>c.path).join(', ')||i.text
@@ -121,15 +170,23 @@ export function office(projects,available,emit){
   }
   async function codex(round,text){
    if(!rpc){
+    priorUsage=state.usage
     const link=connect(cwd,event,reason=>{
      if(rpc!==link)return
      rpc=null;thread=null
      if(running)finish(state.status==='停止中'?'已停止':'出错',reason)
      else publish('\n连接已关闭，下次将根据本会话记录继续。\n')
+    },false,(method,q,source,reply)=>{
+     const info=codexRequest(method,q,fileReviews.get(q.itemId))
+     if(!info)return false
+     const resolve=yes=>reply({decision:yes?'accept':'decline'})
+     if(!running||rpc!==link||state.status==='停止中'||!turn||q.turnId!==turn||!thread||q.threadId!==thread)resolve(false)
+     else review.put(source,info,resolve)
+     return true
     })
     rpc=link
     await link.initialize()
-    const result=await link.call('thread/start',{cwd,ephemeral:true,sandbox:'workspace-write',approvalPolicy:'never'})
+    const result=await link.call('thread/start',{cwd,ephemeral:true,sandbox:'workspace-write',approvalPolicy:'on-request'})
     if(!running||state.round!==round||rpc!==link)return
     thread=result.thread.id
     if(typeof result.model==='string')state.model=result.model.slice(0,64)
@@ -142,8 +199,10 @@ export function office(projects,available,emit){
    if(running||disposed)throw Error('此会话正在运行或已关闭')
    running=true;turn=null;prompt=text
    const round=++state.round
+   commands.clear();fileReviews.clear()
    message('user',text)
-   Object.assign(state,{stage:'work',stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now()})
+   Object.assign(state,{stage:'work',stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now(),
+    patch:'',terminal:'',display:'',problem:'',endedAt:null,startRevision:ws.revision})
    if(ws.running++===0)ws.files.start()
    publish((round===1?'› ':'\n↳ ')+text+'\n')
    if(provider==='Codex'){
@@ -166,9 +225,15 @@ export function office(projects,available,emit){
     publish(part)
    }
    const run=async()=>{
-    if(!isACP(provider))return dispatch(provider,context+text,cwd,signal,append,{session:id,resume:started,history,conversation})
+    const valid=()=>running&&round===state.round&&!signal.aborted
+    const usage=(u,price)=>{
+     const value=counters(u,price)
+     if(valid()&&value){state.usage=combine(state.usage,value);publish()}
+    }
+    if(!isACP(provider))return dispatch(provider,context+text,cwd,signal,append,{session:id,resume:started,history,conversation,usage})
     if(!acp||acp.dead)acp=acpSession(provider,cwd)
-    return acp.prompt(context+text,signal,append,stage=>{if(round===state.round&&!signal.aborted)setStage(stage)})
+    return acp.prompt(context+text,signal,append,stage=>{if(valid())setStage(stage)},
+     (source,info,resolve)=>valid()?review.put(source,info,resolve):resolve(false))
    }
    run().then(result=>{
     if(provider==='Antigravity'&&result)conversation=result
@@ -178,13 +243,15 @@ export function office(projects,available,emit){
   }
   async function control(action,text,round){
    if(disposed||state.round!==round)throw Error('会话已切换，请刷新后重试')
+   if(action==='decision')return review.decide(text)
+   if(state.status==='等待确认'&&action!=='stop')throw Error('请先处理审批请求')
    if(action==='close'){
     if(running)throw Error('请先中断正在运行的任务')
     disposed=true;acp?.close();rpc?.close();tasks.delete(id);emit({removed:id});return
    }
    if(action==='stop'){
-    if(state.status!=='工作中')throw Error('没有运行中的任务')
-    state.status='停止中';publish()
+    if(!running||state.status==='停止中')throw Error('没有运行中的任务')
+    state.status='停止中';review.clear();publish()
     if(ctrl){ctrl.abort();return}
     const link=rpc,force=()=>{
      if(running&&state.round===round&&state.status==='停止中')link?.close('已断开此会话')
