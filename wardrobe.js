@@ -122,6 +122,136 @@ function tailoredSuit(base,palette){
  }
  return [out,legs]
 }
+// The original sleeves and forearms were separate scans. Keep the sleeve,
+// but extend the hand's open boundary all the way to the inside of the cuff.
+const jackets=new WeakMap()
+function sleeves(src){
+ if(jackets.has(src))return jackets.get(src)
+ const out={p:[],i:[],b:[],w:[],m:[],d:[]},remap=[]
+ for(let k=0;k<src.m.length;k++){
+  if(src.m[k]===0&&Math.abs(src.p[3*k])>13500)continue
+  remap[k]=out.m.length
+  out.p.push(...src.p.slice(k*3,k*3+3));out.b.push(...src.b.slice(k*2,k*2+2))
+  for(const key of ['w','m','d'])out[key].push(src[key][k])
+  // Fold the old hollow skin insert down inside the fabric collar.
+  if(src.m[k]===0){
+   const j=out.p.length-3,t=T.MathUtils.smoothstep(out.p[j+1]/50,1503,1554)
+   out.p[j]*=1-.41*t
+   out.p[j+1]-=50*(4+19*t)
+   out.p[j+2]*=1-.47*t
+   out.m[out.m.length-1]=3
+   out.d[out.d.length-1]*=.79-.31*t
+  }
+ }
+ for(let j=0;j<src.i.length;j+=3){
+  const a=remap[src.i[j]],b=remap[src.i[j+1]],c=remap[src.i[j+2]]
+  if(a!=null&&b!=null&&c!=null)out.i.push(a,b,c)
+ }
+ jackets.set(src,out)
+ return out
+}
+const rolls=[.32,.62,.84,1]
+function armBones(nodes,bones){
+ for(const side of ['Left','Right']){
+  const fore=nodes[side+'ForeArm']
+  for(const [i,u] of [0,...rolls].entries()){
+   const b=new T.Bone()
+   b.name=side+'Roll'+i
+   if(i===0){fore.parent.add(b);b.position.copy(fore.position)}
+   else {fore.add(b);b.position.copy(nodes[side+'Hand'].position).multiplyScalar(u)}
+   bones.push(b)
+  }
+ }
+}
+// One pivot bisects elbow flexion. The others distribute pronation down
+// the radius, leaving just the swing and final bend for the hand.
+export function poseForearms(j){
+ for(const side of ['Left','Right']){
+  const hand=j[side+'Hand'],fore=j[side+'ForeArm']
+  j[side+'Roll0'].quaternion.identity().slerp(fore.quaternion,.5)
+  const {x,w}=hand.quaternion
+  const angle=2*Math.atan2(w<0?-x:x,Math.abs(w))
+  for(let i=0;i<rolls.length;i++){
+   const pivot=j[side+'Roll'+(i+1)],u=rolls[i]
+   const a=angle*u*u*(3-2*u)*.5
+   pivot.position.copy(hand.position).multiplyScalar(u)
+   pivot.quaternion.set(Math.sin(a),0,0,Math.cos(a))
+  }
+ }
+}
+const armCache=new Map()
+export function officeArms(cut){
+ const long=cut===1
+ if(armCache.has(long))return armCache.get(long)
+ const shape=surface(wardrobe.hands.map((part,i)=>armSurface(part,i,long)),[0xffffff])
+ shape.setAttribute('knuckle',new T.BufferAttribute(new Float32Array(shape.attributes.position.count),1))
+ armCache.set(long,shape)
+ return shape
+}
+function armSurface(src,side,long){
+ const {p,i,b,w,m,d}=structuredClone(src)
+ const s=side?-1:1,elbow=side?36:8,hand=elbow+1,aux=wardrobe.joints.length+side*5
+ const smooth=T.MathUtils.smoothstep,lerp=T.MathUtils.lerp
+ const edge=new Set(),len=m.length
+ for(let k=0;k<i.length;k+=3)for(let j=0;j<3;j++){
+  const a=i[k+j],c=i[k+(j+1)%3],key=Math.min(a,c)*len+Math.max(a,c)
+  if(!edge.delete(key))edge.add(key)
+ }
+ const ends=new Set()
+ for(const key of edge){ends.add(Math.floor(key/len));ends.add(key%len)}
+ const theta=k=>Math.atan2(p[3*k+2],p[3*k+1]-72495)
+ const rim=[...ends].sort((a,c)=>theta(a)-theta(c))
+ const angles=rim.map(theta)
+ function bind(k,a,c,t){
+  b[k*2]=a;b[k*2+1]=c;w[k]=Math.round(255*t)
+ }
+ // Match the hand scan to an elliptical wrist instead of burying the
+ // narrow cut edge inside an unrelated forearm.
+ for(let k=0;k<len;k++){
+  const x=ends.has(k)?696:s*p[3*k]/50,y=p[3*k+1]/50-1453,z=p[3*k+2]/50
+  const angle=theta(k),f=1-smooth(x,708,747)
+  if(f>0){
+   p[k*3]=s*x*50
+   p[k*3+1]=50*(1453+lerp(y,-4.4+18.8*Math.cos(angle),f))
+   p[k*3+2]=50*lerp(z,25.0*Math.sin(angle),f)
+   bind(k,aux+4,hand,smooth(x,677,746))
+  }
+  const knuckle=Math.exp(-(((x-806)/11)**2))*Math.max(0,Math.cos((z-3)*.295))
+  const back=smooth(y,0,11)
+  p[k*3+1]+=50*back*knuckle*1.18
+  d[k]=155+5*back+knuckle*6-8*smooth(x,807,867)
+ }
+ // Millimetres, from inside the sleeve to the flattened distal radius.
+ const profile=[[331,44,44,-5,1],[355,45,44,-6,1],[383,44,42,-6,1],
+ [405,42,39,-5,1],[422,39,36,-4,1],[441,36,34,-3,1],[453,35,34,-2,0],
+ [461,36,34,-2,0],[469,36,34,-2,0],[483,36,35,-3,1],[503,37,36,-3,2],
+ [524,36,35,-4,2],[547,34,33,-4,2],[569,31,31,-4,1],[593,27,29,-4,0],
+ [615,23,27,-4,0],[636,20.7,25,-4,0],[652,19.4,24.5,-4,0],[665,18.6,24,-4,0],
+ [676,18.5,24.5,-4,0],[683,18.5,24.8,-4.1,0],[689,18.7,24.9,-4.3,0]]
+ const stops=[[410,elbow-1],[461,aux],[508,aux+1],[618,aux+2],[674,aux+3],[696,aux+4]]
+ let previous=rim
+ for(const [x,ry,rz,cy,cz] of profile.reverse()){
+  if(long&&x<676)break
+  const row=[],index=Math.max(1,stops.findIndex(stop=>stop[0]>=x))
+  const [lo,l]=stops[index-1],[hi,h]=stops[index]
+  for(let j=0;j<angles.length;j++){
+   const a=angles[j],u=Math.cos(a),v=Math.sin(a),k=m.length
+   const muscle=Math.exp(-(((x-524)/65)**2))*Math.cos(2*a-.75)
+   const tendon=Math.exp(-(((x-659)/45)**2))*Math.max(0,u)*Math.cos(5*a)
+   const bulge=1+.042*muscle+.027*tendon
+   p.push(50*x*s,50*(1453+cy+ry*u*bulge),50*(cz+rz*v*bulge))
+   row.push(k);m.push(0);d.push(155+4*u+2*muscle-8*Math.exp(-(((x-461)/14)**2)))
+   bind(k,l,h,smooth(x,lo,hi))
+  }
+  for(let j=0;j<row.length;j++){
+   const n=(j+1)%row.length,a=row[j],c=row[n],e=previous[j],f=previous[n]
+   if(s===1)i.push(a,c,e,c,f,e)
+   else i.push(a,e,c,c,e,f)
+  }
+  previous=row
+ }
+ return {p,i,b,w,m,d}
+}
 export function figure(id,player=false){
  const root=new T.Group(),nodes={},bind={}
  const bones=wardrobe.joints.map(([name,parent,x,y,z])=>{
@@ -142,16 +272,19 @@ export function figure(id,player=false){
   const inv=wrist.quaternion.clone().invert()
   for(const digit of wrist.children)digit.traverse(b=>b.position.applyQuaternion(inv))
  }
+ if(!player)armBones(nodes,bones)
  root.updateMatrixWorld(true)
  const skeleton=new T.Skeleton(bones)
  const palette=[skinTone(id),shirts[id], [0x323842,0x252a33,0x55524c,0x33465c][id%4],
   new T.Color(shirts[id]).multiplyScalar(.58),0x353e48,0x92989e,0x192430,0x2c2d31,0xc6bfb6,0x404351]
  const style=id===1?1:(id+Math.floor(id/3))%3
- const outfit=player?tailoredSuit(wardrobe.outfits[style],palette):[wardrobe.outfits[style]]
+ const outfit=player?tailoredSuit(wardrobe.outfits[style],palette):[sleeves(wardrobe.outfits[style])]
  if(player)root.userData.coatVertices=outfit[0].m.length
  for(const [name,parts] of [['Office_Outfit',[...outfit,...wardrobe.shoes]],['Office_Body',wardrobe.hands]]){
   const mat=new T.MeshStandardMaterial({roughness:.81,vertexColors:true,side:T.DoubleSide})
-  const mesh=new T.SkinnedMesh(surface(parts,palette),mat)
+  const arms=!player&&name==='Office_Body'
+  if(arms){mat.color.copy(palette[0]);mat.roughness=.6}
+  const mesh=new T.SkinnedMesh(arms?officeArms(style):surface(parts,palette),mat)
   mesh.name=name
   mesh.bind(skeleton)
   root.add(mesh)
@@ -161,7 +294,7 @@ export function figure(id,player=false){
 
 export function officeOutfit(id,cut,color){
  const tint=new T.Color(color)
- return surface([wardrobe.outfits[cut],...wardrobe.shoes],[skinTone(id),tint,0x334052,tint.clone().multiplyScalar(.6),0x353e48,0x92989e,0x192430,0x2c2d31,0xc6bfb6,0x404351])
+ return surface([sleeves(wardrobe.outfits[cut]),...wardrobe.shoes],[skinTone(id),tint,0x334052,tint.clone().multiplyScalar(.6),0x353e48,0x92989e,0x192430,0x2c2d31,0xc6bfb6,0x404351])
 }
 
 // Vertex clustering in bind space keeps the original skeleton, joint weights

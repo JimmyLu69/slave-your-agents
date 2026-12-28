@@ -284,10 +284,14 @@ function skinDetail(mesh,full){
  const m=mesh.material
  m.bumpMap=texture;m.bumpScale=.000105;m.roughness=.57;m.metalness=0
  m.onBeforeCompile=shader=>{
+ skinShader(shader)
  shader.vertexShader='attribute float handMask; varying float handWeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nhandWeight=handMask;')
  shader.fragmentShader='varying float handWeight;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
  vec3 flesh=texture2D(bumpMap,vBumpMapUv).rgb;
- diffuseColor.rgb=mix(diffuseColor.rgb,flesh,handWeight);`)
+ vec4 pores=skinTexture(vBumpMapUv*vec2(250.*${n}.,250.));
+ diffuseColor.rgb=mix(diffuseColor.rgb,flesh*skinTint(pores),handWeight);`).replace('#include <normal_fragment_maps>',`
+ #include <normal_fragment_maps>
+ normal=skinNormal(normal,-vViewPosition,vBumpMapUv,pores.xy*.54*handWeight);`)
  }
  m.needsUpdate=true
 }
@@ -619,5 +623,228 @@ export function playerHands(models,drink,glass,takes){
  eye.projectionMatrixInverse.copy(cam.projectionMatrixInverse)
  }else renderer.clearDepth()
  renderer.render(layer,eye);renderer.autoClear=auto
+ }
+}
+
+// Near-field employee skin. Fit each nail directly to the subdivided
+// fingertip in bind space and carry over the underlying bone weights.
+const detailedArms=new WeakMap()
+export function closeArms(mesh,base){
+ if(detailedArms.has(base))return detailedArms.get(base)
+ const proxy={geometry:base,skeleton:mesh.skeleton}
+ subdivide(proxy,true,false)
+ const src=proxy.geometry,{position,skinIndex,skinWeight}=src.attributes
+ const data={}
+ for(const [name,a] of Object.entries(src.attributes))data[name]=Array.from(a.array)
+ // Signed distance along the nearest phalanx in the bind pose. Creases
+ // and knuckle volume follow the actual joints rather than a screen mask.
+ const crease=new Float32Array(position.count)
+ const joints=mesh.skeleton.boneInverses.map(m=>new V().setFromMatrixPosition(m.clone().invert()))
+ const v=new V(),axis=new V()
+ for(let i=0;i<position.count;i++){
+  const k=skinIndex.getX(i)
+  if(!/Hand(Thumb|Index|Middle|Ring|Pinky)[123]$/.test(mesh.skeleton.bones[k].name))continue
+  v.fromBufferAttribute(position,i).sub(joints[k])
+  axis.subVectors(joints[k+1],joints[k]).normalize()
+  const d=v.dot(axis)*1000
+  const dist=mesh.skeleton.bones[k].name.endsWith('3')?d:Math.min(Math.abs(d),Math.abs(d-joints[k].distanceTo(joints[k+1])*1000))
+  const t=Math.exp(-((dist/4.45)**2))
+  crease[i]=t
+  if(i>=base.attributes.position.count){
+   const normal=src.attributes.normal
+   const bump=t*.00057
+   for(let j=0;j<3;j++)data.position[3*i+j]+=normal.getComponent(i,j)*bump
+  }
+ }
+ const index=Array.from(src.index.array),count=index.length
+ const bones=mesh.skeleton.bones,point=k=>new V().fromBufferAttribute(position,k)
+ const ends=new Map()
+ for(let j=0;j<count;j+=3){
+  const k=index[j],id=skinIndex.getX(k)
+  if(!/Hand(Thumb|Index|Middle|Ring|Pinky)3$/.test(bones[id].name))continue
+  if(!ends.has(id))ends.set(id,[])
+  ends.get(id).push(index.slice(j,j+3).map(i=>({i,p:point(i)})))
+ }
+ for(const [id,faces] of ends){
+  const inv=mesh.skeleton.boneInverses
+  const origin=new V().setFromMatrixPosition(inv[id].clone().invert())
+  const axis=new V().setFromMatrixPosition(inv[id+1].clone().invert()).sub(origin)
+  const forward=axis.clone().normalize(),thumb=bones[id].name.includes('Thumb')
+  const up=new V(0,thumb?.18:1,thumb?1:0).projectOnPlane(forward).normalize()
+  const cross=forward.clone().cross(up).normalize()
+  const ray=new T.Ray(),hit=new V()
+  ray.direction.copy(up).negate()
+  function sample(x,y){
+   ray.origin.copy(origin).addScaledVector(cross,x).addScaledVector(forward,y).addScaledVector(up,.016)
+   let best=null,d=.016
+   for(const face of faces){
+    const [a,b,c]=face
+    if(ray.intersectTriangle(a.p,b.p,c.p,false,hit)&&ray.origin.distanceTo(hit)<d){
+     d=ray.origin.distanceTo(hit)
+     best={p:hit.clone(),face,weights:T.Triangle.getBarycoord(hit,a.p,b.p,c.p,new V()).toArray()}
+    }
+   }
+   return best
+  }
+  let end=axis.length()+.007
+  while(end>.006&&!sample(0,end))end-=.00025
+  const span=sign=>{
+   let x=0
+   while(x<.010&&sample(sign*(x+.00025),end*.59))x+=.00025
+   return x
+  }
+  const left=span(-1),right=span(1),mid=(right-left)*.43,width=(left+right)*.37
+  if(width<.002)continue
+  const base=Math.max(.001,end-width*2.9-.001)
+  const rows=[]
+  for(let j=0;j<=12;j++){
+   const row=[],t=j/12
+   for(let k=0;k<=12;k++){
+    const u=k/6-1,corner=1-Math.sqrt(1-u*u)
+    const x=mid+u*width*(.92+.08*Math.sin(t*Math.PI))
+    const y=T.MathUtils.lerp(base+corner*.0024,end-.00135-.0014*corner,t)
+    const a=sample(x,y)
+    if(!a){row.push(-1);continue}
+    const pad=Math.min(t,1-t,1-Math.abs(u))
+    a.p.addScaledVector(up,.00009+.00034*T.MathUtils.smoothstep(pad,0,.18))
+    row.push(data.position.length/3)
+    data.position.push(...a.p.toArray())
+    const weights=new Map()
+    a.face.forEach(({i},n)=>{
+     for(let l=0;l<4;l++){
+      const key=skinIndex.getComponent(i,l),w=skinWeight.getComponent(i,l)*a.weights[n]
+      if(w>0)weights.set(key,(weights.get(key)||0)+w)
+     }
+    })
+    const influences=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4)
+    const total=influences.reduce((sum,item)=>sum+item[1],0)
+    for(let l=0;l<4;l++){
+     const [key,w]=influences[l]||[0,0]
+     data.skinIndex.push(key);data.skinWeight.push(w/total)
+    }
+    const light=.03*(1-u*u)+.18*T.MathUtils.smoothstep(t,.89,1)+.06*Math.exp(-(((t-.12)/.08)**2))
+    data.color.push(.96+light,.67+light,.83+light)
+    if(!j||!k)continue
+    const a0=rows[j-1][k-1],b0=rows[j-1][k],c0=row[k-1],d0=row[k]
+    if(Math.min(a0,b0,c0,d0)>=0)index.push(a0,b0,c0,b0,d0,c0)
+   }
+   rows.push(row)
+  }
+ }
+ const g=new T.BufferGeometry()
+ for(const key of ['position','color','skinIndex','skinWeight']){
+  const Attr=key==='skinIndex'?T.Uint16BufferAttribute:T.Float32BufferAttribute
+  g.setAttribute(key,new Attr(data[key],src.attributes[key].itemSize))
+ }
+ g.setIndex(index);g.computeVertexNormals()
+ const folds=new Float32Array(data.position.length/3)
+ folds.set(crease)
+ g.setAttribute('knuckle',new T.BufferAttribute(folds,1))
+ g.userData.contactCount=base.attributes.position.count
+ detailedArms.set(base,g)
+ return g
+}
+
+// Extract only small-scale skin information from clean patches of the
+// bundled albedo. No eyes, lips, hair or facial outlines enter the tile.
+// RG are surface gradients, B is luminance residual, A is warm/cool variation.
+const dermis={value:null}
+export function prepareSkin(image){
+ if(dermis.value)return
+ const canvas=document.createElement('canvas'),n=128
+ canvas.width=canvas.height=n
+ const ctx=canvas.getContext('2d',{willReadFrequently:true})
+ const heights=new Float32Array(n*n),warmth=new Float32Array(n*n)
+ for(const [x,y,ox,oy] of [[225,438,0,0],[451,201,64,0],[655,430,0,64],[425,192,64,64]]){
+  ctx.drawImage(image,x,y,n,n,0,0,n,n)
+  const a=ctx.getImageData(0,0,n,n).data
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+   const k=(i+j*n)*4,r=a[k],g=a[k+1],b=a[k+2]
+   const l=((j+oy)%n)*n+(i+ox)%n
+   const t=Math.sin(i*Math.PI/n)**2*Math.sin(j*Math.PI/n)**2
+   heights[l]+=((r+2*g+b)*.25-137)*t
+   warmth[l]+=(r-g-52)*t
+  }
+ }
+ const at=(x,y)=>((x+n)%n)+n*((y+n)%n)
+ const out=new Uint8ClampedArray(n*n*4)
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const k=at(i,j)
+  let mean=0,warm=0
+  for(let y=-6;y<=6;y+=2)for(let x=-6;x<=6;x+=2){
+   const h=at(i+x,j+y);mean+=heights[h];warm+=warmth[h]
+  }
+  out[k*4]=128+(heights[at(i-1,j)]-heights[at(i+1,j)])*6
+  out[k*4+1]=128+(heights[at(i,j-1)]-heights[at(i,j+1)])*6
+  out[k*4+2]=128+(heights[k]-mean/49)*9
+  out[k*4+3]=128+(warmth[k]-warm/49)*10
+ }
+ const texture=new T.DataTexture(new Uint8Array(out.buffer),n,n)
+ texture.wrapS=texture.wrapT=T.RepeatWrapping
+ texture.generateMipmaps=true;texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter
+ texture.needsUpdate=true;dermis.value=texture
+}
+export function skinShader(shader){
+ shader.uniforms.dermis=dermis
+ shader.fragmentShader=`
+ uniform sampler2D dermis;
+ vec4 skinTexture(vec2 mm){
+  vec4 a=texture2D(dermis,mm/46.)-.5;
+  mat2 rot=mat2(.8,.6,-.6,.8);
+  vec4 b=texture2D(dermis,rot*mm/19.+.25)-.5;
+  return .82*a+.69*vec4(b.xy*rot,b.zw);
+ }
+ vec3 skinTint(vec4 micro){
+  return vec3(1.)+micro.z*.348+vec3(.078,-.126,-.081)*micro.w;
+ }
+ vec3 skinNormal(vec3 n,vec3 viewPos,vec2 uv,vec2 slope){
+  vec3 x=dFdx(viewPos),y=dFdy(viewPos);
+  vec3 t=cross(y,n),b=cross(n,x);
+  vec3 du=t*dFdx(uv.x)+b*dFdy(uv.x);
+  vec3 dv=t*dFdx(uv.y)+b*dFdy(uv.y);
+  float scale=inversesqrt(max(1.e-18,max(dot(du,du),dot(dv,dv))));
+  return normalize(n+scale*(du*slope.x+dv*slope.y));
+ }
+ `+shader.fragmentShader
+}
+export function armSkin(mat){
+ mat.onBeforeCompile=shader=>{
+  skinShader(shader)
+  shader.vertexShader='attribute float knuckle; varying float jointFold; varying vec3 skinRest;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n jointFold=knuckle;skinRest=vec3(abs(position.x),position.y-1.453,position.z)*1000.;')
+  shader.fragmentShader='varying float jointFold; varying vec3 skinRest;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec3 r=skinRest;
+   float dorsal=smoothstep(-9.,9.,r.y);
+   float veins=exp(-pow(abs(r.z-6.*sin(r.x*.036)-4.)/1.2,2.))*dorsal*smoothstep(520.,610.,r.x)*(1.-smoothstep(740.,792.,r.x));
+   float fold=exp(-pow(abs(r.x-705.-.12*r.z)/1.05,2.))*.052;
+   float blush=exp(-pow(abs(r.x-808.)/14.,2.))+.75*smoothstep(830.,874.,r.x)+.65*exp(-pow(abs(r.x-461.)/27.,2.));
+   float textureWeight=1.-smoothstep(.45,2.4,length(fwidth(r)));
+   vec2 handUV=vec2(r.x+.37*r.y,r.z+.57*r.y);
+   vec4 micro=skinTexture(handUV);
+   float nail=step(.13,vColor.r-vColor.g);
+   float grain=.5+micro.z;
+   float creasePhase=r.x*2.8+.23*r.z+sin(.43*r.z)+1.55*micro.z;
+   float creases=pow(.5+.5*cos(creasePhase),4.)*(.58+.42*sin(r.z*.82+.13*r.x));
+   float knuckles=jointFold*(1.-nail);
+   diffuseColor.rgb*=mix(skinTint(micro),vec3(1.),nail);
+   diffuseColor.rgb*=1.-knuckles*(vec3(.033,.127,.102)+.15*creases*textureWeight);
+   diffuseColor.rgb*=vec3(1.,.975,.978)*(1.-.13*smoothstep(772.,814.,r.x)*(1.-dorsal));
+   diffuseColor.rgb*=vec3(1.+.035*blush,1.-.095*blush,1.-.061*blush)*(1.-fold+.061*(grain-.5)*textureWeight);
+   float knuckleRidge=sin((r.z+.12*r.x)*.296+.33*sin(.057*r.x));
+   float back=smoothstep(695.,753.,r.x)*(1.-smoothstep(781.,808.,r.x))*dorsal;
+   diffuseColor.rgb*=1.+.072*knuckleRidge*back;
+   diffuseColor.rgb*=1.-veins*vec3(.11,.025,.015);
+   diffuseColor.rgb*=1.-.12*smoothstep(333.,382.,r.x)*(1.-smoothstep(378.,417.,r.x));
+  `).replace('#include <roughnessmap_fragment>',`
+   #include <roughnessmap_fragment>
+   roughnessFactor=mix(.525+micro.z*.21,.328,nail);
+  `).replace('#include <normal_fragment_maps>',`
+   #include <normal_fragment_maps>
+   normal=skinNormal(normal,-vViewPosition,handUV,micro.xy*.74*(1.-nail));
+  `).replace('#include <lights_fragment_end>',`
+   #include <lights_fragment_end>
+   vec3 wn=inverseTransformDirection(normal,viewMatrix);
+   reflectedLight.indirectDiffuse*=mix(vec3(.61,.54,.52),vec3(1.17),smoothstep(-.64,.97,wn.y));
+  `)
  }
 }

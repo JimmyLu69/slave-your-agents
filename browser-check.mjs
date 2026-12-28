@@ -23,6 +23,9 @@ try{
  const p=await browser.newPage({viewport:{width:1440,height:940}})
  p.setDefaultTimeout(18000)
  const errors=[]
+ p.on('console',msg=>{
+  if(msg.type()==='error'&&/Shader Error|VALIDATE_STATUS|GL_INVALID_OPERATION/.test(msg.text()))errors.push(msg.text().slice(0,600))
+ })
  p.on('pageerror',e=>{console.log(e.stack?.slice(0,300));errors.push(e)})
  p.on('response',r=>{if(r.status()>=400)console.log(r.status(),r.url())})
  await p.route('**/room.js',async r=>{
@@ -32,6 +35,35 @@ try{
  await p.goto('http://127.0.0.1:'+port+'/')
  const ready=()=>p.waitForFunction(()=>window.qa&&document.querySelector('#workspace').options.length===2,null,{timeout:60000})
  await ready()
+ // Force detail transitions in a hidden employee rig. A detached neck,
+ // missing PBR channel or non-finite skin weights must fail before play.
+ const anatomy=await p.evaluate(()=>{
+  const actor=qa.drawRig.actor,head=actor.userData.lip.mesh
+  const body=actor.getObjectByName('Office_Body'),counts=[]
+  for(const distance of [16,5,2.8,.6,16]){
+   head.userData.animate(2,false,distance)
+   actor.userData.detail(distance,2)
+   const g=head.geometry,{position,finish}=g.attributes
+   if(position.count!==finish.count||!position.array.every(Number.isFinite))return false
+   let bottom=0
+   for(let i=0;i<position.count;i++)bottom=Math.min(bottom,position.getY(i))
+   if(bottom>-200)return false
+   const {skinIndex,skinWeight,knuckle,color}=body.geometry.attributes
+   if(knuckle.count!==skinIndex.count)return false
+   const nails=new Set()
+   for(let i=0;i<skinIndex.count;i++){
+    let sum=0
+    for(let j=0;j<4;j++)sum+=skinWeight.getComponent(i,j)
+    if(!(Math.abs(1-sum)<.0001))return false
+    if(color.getX(i)-color.getY(i)>.13)nails.add(skinIndex.getX(i))
+   }
+   if(distance<1&&nails.size!==10)return false
+   counts.push([position.count,skinIndex.count])
+  }
+  return counts[3][0]>counts[2][0]&&counts[3][1]>counts[0][1]&&counts[4].every((n,i)=>n===counts[0][i])
+ })
+ assert(anatomy)
+ console.log('PASS: continuous neck, material attributes, hand weights, nails and close-up LOD')
  await p.waitForSelector('#welcome[open] #availableTools .toolEntry')
  await p.click('#recheck')
  await p.waitForSelector('#recheck:enabled')
