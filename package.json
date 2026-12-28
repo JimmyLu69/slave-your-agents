@@ -9,7 +9,8 @@
     "test:live": "node live-check.mjs",
     "test:browser": "node browser-check.mjs",
     "test:people": "node personnel-check.mjs",
-    "test": "node performance-check.mjs && node conversation-check.mjs && node activity-check.mjs && node session-check.mjs && node bridge-check.mjs && node desktop-check.mjs && node smoke.mjs"
+    "test:company": "node company-browser.mjs",
+    "test": "node company-check.mjs && node performance-check.mjs && node conversation-check.mjs && node activity-check.mjs && node session-check.mjs && node bridge-check.mjs && node desktop-check.mjs && node smoke.mjs"
   },
   "keywords": [],
   "author": "",

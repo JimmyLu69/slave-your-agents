@@ -175,7 +175,10 @@ export function office(projects,available,emit){
      const image=picture(id,i.result)
      if(image){state.display='';state.image=image;message('assistant','',image);publish()}
     }
-    for(const c of i.changes||[])ws.files.add(c.path)
+    for(const c of i.changes||[]){
+     ws.files.add(c.path)
+     if(typeof c.path==='string'&&!state.changed.includes(c.path)&&state.changed.length<32)state.changed.push(c.path)
+    }
     const msg=i.command||i.changes?.map(c=>c.path).join(', ')||i.text
     if(msg)publish((i.text&&state.log.endsWith(i.text)?'':msg)+'\n')
    }
@@ -217,7 +220,7 @@ export function office(projects,available,emit){
    const round=++state.round
    commands.clear();fileReviews.clear()
    message('user',text)
-   Object.assign(state,{stage:'work',stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now(),
+   Object.assign(state,{stage:'work',adjustments:0,changed:[],stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now(),
     patch:'',terminal:'',display:'',problem:'',endedAt:null,startRevision:ws.revision})
    if(ws.running++===0)ws.files.start()
    publish((round===1?'› ':'\n↳ ')+text+'\n')
@@ -306,7 +309,7 @@ export function office(projects,available,emit){
    writing=true
    try{
     await rpc.call('turn/steer',{threadId:thread,expectedTurnId:turn,input:input(text)})
-    if(state.round===round){state.current=text.slice(0,100);message('user',text);publish('↳ '+text+'\n')}
+    if(state.round===round){state.adjustments++;state.current=text.slice(0,100);message('user',text);publish('↳ '+text+'\n')}
    }finally{writing=false}
   }
   tasks.set(id,{state,control,dispose(){disposed=true;queue.length=0;ctrl?.abort();acp?.close();rpc?.close()}})

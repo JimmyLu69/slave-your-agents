@@ -1,4 +1,6 @@
 import {frameGovernor,hiddenByWall} from './performance.js'
+import {director} from './director.js'
+import {premises} from './premises.js'
 import {personnel} from './personnel.js'
 import {taskPanel,phaseName,management} from './task-panel.js'
 import {officeWorld,vinylDeck,fractures,projectTools,monitorText} from './studio-tools.js'
@@ -288,6 +290,7 @@ const ceiling=new T.MeshStandardMaterial({map:diffuser,roughness:.97,emissive:0x
 // North wing: two banks of studios, a cross aisle, and a continuous window gallery.
 const studioWhite=new T.MeshStandardMaterial({color:0xeae9e3,emissive:0x3c4142,roughness:.86})
 const trim=0x52585c
+const roomPaint=studioWhite.clone()
 const plaster=new T.MeshStandardMaterial({color:0xefece6,emissive:0x534f48,roughness:.91})
 const oakFloor=timberMat.clone()
 oakFloor.color.set(0xf2e6d5)
@@ -347,7 +350,7 @@ for(const side of [-1,1]){
  box(0,6.96,z+side*.08,50,.51,.066,roofLight)
  box(0,6.67,z,50,.086,.12,aluminum)
  box(0,6.52,z+side*1.92,50,.17,3.77,plaster)
- box(0,5.12,z+side*3.77,50,3.15,.12,studioWhite)
+ box(0,5.12,z+side*3.77,50,3.15,.12,roomPaint)
  const line=z+side*.17
  box(0,3.62,line,50,.31,.26,aluminum)
  box(0,3.505,line-side*.142,50,.023,.015,mullion)
@@ -373,7 +376,7 @@ for(const side of [-1,1]){
  }
 }
 for(const s of [-1,1]){
- box(25*s,5.53,-6.95,.17,4.29,12.08,studioWhite)
+ box(25*s,5.53,-6.95,.17,4.29,12.08,roomPaint)
  box(24.89*s,5.84,-6.95,.051,2.51,4.12,roofLight)
  for(let k=-2;k<=2;k++)box(24.85*s,5.84,-6.95+k*1.02,.077,2.54,.037,mullion)
 }
@@ -449,8 +452,8 @@ vanityLight.position.set(11.99,2.18,8.36);scene.add(vanityLight)
 for(const s of [-1,1]){
  box(21*s,1.8,7,.14,3.6,12,0x233038)
  for(let i=0;i<48;i++)box(20.9*s,1.8,1+i*.25,.11,3.6,.12,walnut)
- box(25*s,1.8,-10,.14,3.6,22,studioWhite)
- box(23*s,1.8,1,4.1,3.6,.14,studioWhite)
+ box(25*s,1.8,-10,.14,3.6,22,roomPaint)
+ box(23*s,1.8,1,4.1,3.6,.14,roomPaint)
  // Align the end walls with the clear atrium lane.
  const signZ=-6.68
  box(24.9*s,1.79,signZ,.14,1.33,4.6,trim)
@@ -1118,7 +1121,7 @@ box(6.1,1.178,12.743,9.96,.022,.038,warm)
 box(6.1,.105,12.74,9.96,.21,.047,dark)
 label('Fitness Studio',5.5,2.2,12.739,3.12,.485,true)
 // Stationary lift at the east end of the main concourse.
-const liftDoors=[]
+const liftDoors=[],floorSigns=[]
 for(const d of [-1,1]){
  block(14.52+d*1.29,1.78,3.73,.12,3.56,2.38,walnut)
  block(14.52+d*.935,1.78,2.54,.68,3.56,.16,limestone)
@@ -1134,10 +1137,10 @@ box(14.52,2.44,3.75,2.46,.05,2.18,warm)
 box(14.52,.014,3.75,2.46,.028,2.18,limestone)
 for(const [x,z,y] of [[14.52,2.449,2.73],[15.394,2.447,1.29],[14.52,4.83,1.46]]){
  box(x,y,z,.396,.251,.023,dark,.01)
- label(y>2?'▲  68':y>1.4?'68   HQ':'▼',x,y,z-.013,.36,.213,true)
+ floorSigns.push(label(y>2?'▲  68':y>1.4?'68   HQ':'▼',x,y,z-.013,.36,.213,true))
 }
 station('elevator','呼叫电梯',14.52,2.39,1.88,null)
-station('locked','68F · 下行停用',14.52,4.54,1.65,null)
+station('locked','电梯选层 · 项目楼层',14.52,4.54,1.65,null)
 const porcelain=new T.MeshStandardMaterial({color:0xfcfaf4,roughness:.23})
 for(const x of [13.5,16.28,19.06]){
  block(x,.25,11.84,.43,.45,.55,porcelain,.11)
@@ -1295,6 +1298,7 @@ function closest(p){
  if(Math.abs(p.z-10.43)>.73||Math.abs(p.x-s.x)>.94)continue
  s.name=s.gate.open?'打开隔间门':'关闭隔间门'
  }
+ if(s.type==='locked'&&p.z<2.84)continue
  if(s.type==='elevator'){
  if(p.z>2.66)continue
  s.name=liftDoors[0].open?'关闭电梯门':'呼叫电梯'
@@ -1377,6 +1381,7 @@ function resolveUse(){
 }
 function activate(s){
  unlock()
+ if(s.type==='radio')return company.show('radio',building.floor())
  if(s.type==='dashboard')return world?.dashboard()
  if(s.type==='conference')return toggleMeeting()
  if(s.type==='blinds'){
@@ -1393,11 +1398,11 @@ function activate(s){
  activate(s)
  })
  }
- if(s.type==='locked')return say('总部 68 层 · 下行停用')
+ if(s.type==='locked')return company.show('lift')
  if(s.type==='elevator'){
  if(cam.position.z>2.3)return say('请退后一步')
  for(const door of liftDoors)door.open=!door.open
- return say('68 层 · 电梯仅供参观，下行停用')
+ return say(liftDoors[0].open?'进入轿厢，面对内侧面板按 E 选层':'电梯已关闭')
  }
  if(s.gate){
  if(Math.abs(cam.position.z-10.43)<.32)return say('请先离开门轨')
@@ -2658,6 +2663,12 @@ const executive=(()=>{
  rod([center+1.196,.89,z+.116],[center+1.201,.89,z+.098],.0075,brass)
  rod([center+1.181,.896,z+.169],[center+1.195,.896,z+.119],.002,brass)
  // Full-height executive task chair, kept clear of the approach on either side.
+ const mic=center+.91
+ oval(mic,.912,z+.258,.093,.03,.09,graphite)
+ rod([mic,.926,z+.258],[mic,1.13,z+.285],.011,brass)
+ oval(mic,1.19,z+.295,.048,.089,.048,graphite)
+ oval(mic,1.135,z+.328,.009,.006,.007,'#f6ad65')
+ station('radio','麦克风 · 发起广播',mic,z+.57,1.22)
  const chairZ=-17.44,chairStart=scene.children.length
  solid(center,chairZ,.824,.82,1.38)
  shadow(center,.02,chairZ,1.7,1.45)
@@ -3602,7 +3613,7 @@ const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots
  note.textContent='模型载入失败，请检查本地文件并刷新'
  throw err
 })
-let yaw,pitch,drag,busy=false,state={},online=false,taskBoard,peopleUI
+let yaw,pitch,drag,busy=false,state={},online=false,taskBoard,peopleUI,company,building
 const keys=new Set(),drawer=$('aside'),canvas=renderer.domElement
 const recordPlayer=vinylDeck({scene,mesh,box,station,keys})
 function setQuality(next){
@@ -3746,6 +3757,8 @@ onkeydown=e=>{
  if(drawer.hidden&&tour.hidden&&!drink.stationView&&!document.querySelector('dialog[open]')){
   if(exitShot){if(e.key==='Escape')exitShot=null;return}
   if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+   if(e.code==='KeyO'){company?.show('overview',building.floor());return}
+   if(e.code==='KeyP'&&drink.action?.type!=='toilet'){company?.show('phone',building.floor());return}
    if(e.code==='KeyK'){peopleUI?.open();return}
    if(drink.patrol&&e.code==='KeyY'){openPanel(true);taskBoard.select(drink.patrol);return}
    if(drink.patrol&&e.code==='KeyU'){
@@ -5687,7 +5700,7 @@ function frame(ms){
  showThrow()
  drink.viewingSession=drawer.hidden?'':taskBoard?.selected()||''
  drawRig.render(renderer,cam,t,dt,!!(a||b),!!drink.viewingSession&&drink.viewingSession===taskBoard?.lead(),busy||['wait','error','report'].includes(drink.workPhase))
- badges.draw();reviews.afterFrame();requestAnimationFrame(frame)
+ badges.draw();reviews.afterFrame();building?.update(ms);requestAnimationFrame(frame)
 }
 const reviews=createReview()
 let inspected=null,patrolStamp='',exitShot=null
@@ -5803,6 +5816,7 @@ taskBoard=taskPanel(data=>{
  managerUI.sync(data.snapshot)
  world?.sync()
  peopleUI?.sync()
+ company?.sync()
  if($('#welcome').open)window.dispatchEvent(new Event('office-sessions'))
  if(last.terminal!==state.terminal||last.patch!==state.patch||last.display!==state.display)return paintOutputs()
  if(connected!==online||last.id!==state.id||last.behavior!==state.behavior||last.stream!==state.stream||last.messages?.at(-1)?.text!==state.messages?.at(-1)?.text||last.status!==state.status||last.log!==state.log||last.revision!==state.revision||last.answer!==state.answer||last.image?.url!==state.image?.url)paintOutputs()
@@ -5910,7 +5924,7 @@ function departureCamera(){
 peopleUI=personnel(taskBoard,{
  prepare(){closeMenus();keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
  show(id){openPanel(true);taskBoard.select(id)},
- visit:visitWorker,
+ visit:visitWorker,transfer(id){company.transfer(id)},
  follow(id){
   openPanel(false)
   if(!drink.action&&!meeting){
@@ -5937,10 +5951,43 @@ world=officeWorld({
   if(d&&(!m||m===d.occupant))markDesk(d,m,{key:d.projectKey,name:d.project})
  }
 })
+const currentSeats=()=>[
+ ...(drink.hasLead?[{id:taskBoard.lead(),actor:drawRig.actor,d:fixed}]:[]),
+ ...staff.team.map(m=>({id:m.live,actor:m.actor,d:m.reserved,m}))]
+building=premises({scene,renderer,staff,cam,box,oval,oakFloor,roomPaint,wall,bounce,ceilingLights,limits,free,
+ board:taskBoard,doors:liftDoors,seats:currentSeats,
+ checkTrip:()=>!meeting&&!drink.action&&!drink.air&&!drink.crawl&&!drink.stationView,
+ enter(){
+  openPanel(false);endAction();keys.clear();resetHeight()
+  cam.position.set(14.52,1.58,3.89);yaw=0;pitch=-.055
+ },
+ updateSigns(f){
+  for(const [i,o] of floorSigns.entries())if(i!==1)replacePanel(o.material,printSign(i===0?'▲  '+f.num:f.num+' F',.36,.213))
+  $('#coFloor').textContent=f.num+'F · '+f.name
+  $('#coFloor').hidden=!f.key
+ }
+})
+company=director(taskBoard,{...building,say,seats:currentSeats,
+ prepare(){closeMenus();keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ show(id){openPanel(true);taskBoard.select(id)},recruit:peopleUI.recruit,
+ binding:reviews.binding,play:reviews.play,pin:reviews.pin})
 window.dispatchEvent(new CustomEvent('office-ready',{detail:{all:taskBoard.all,open(fresh){if(fresh)taskBoard.select();openPanel(true)}}}))
 // A dossier is scoped to a project identity, never a seat number.
 function createReview(){
- const dialog=$('#review'),playback=$('#playback'),wallSelection=new Map()
+ const dialog=$('#review'),playback=$('#playback'),wallSelection=new Map(),pins=new Map()
+ function pin(i,id,address){
+  if(id){
+   const t=taskBoard.get(id)
+   if(!t)throw Error('会话已离线')
+   if(address&&address!==binding(t.project.key)){
+    const u=new URL(address)
+    if(u.protocol!=='http:'||!['localhost','127.0.0.1'].includes(u.hostname)||u.username||u.password||u.origin===location.origin)throw Error('只支持其他端口的本机 HTTP 服务。')
+    localStorage.setItem('play:'+t.project.key,u.href)
+   }
+   pins.set(i,id)
+  }else pins.delete(i)
+  walls3D[i].token='';walls()
+ }
  let current,member,zone,position=0,items=[],archives=[],reports=new Map(),revision=new Map(),waiting=null
  let playbackURL,db
  const message=text=>$('#reviewMessage').textContent=text
@@ -5966,6 +6013,8 @@ function createReview(){
  return [...archives.filter(x=>x.key===key),...(reports.get(key)||[])].sort((a,b)=>b.stamp-a.stamp)
  }
  function wallProject(i){
+ const pin=taskBoard?.get(pins.get(i))
+ if(pin)return pin.project
  const list=groups.filter(g=>g.zone===i)
  return (list.find(g=>g.project.key===wallSelection.get(i))||list.find(g=>binding(g.project.key))||list.find(g=>g.lead)||list[0])?.project||demo[i]
  }
@@ -6006,14 +6055,15 @@ function createReview(){
  const buttons=routeButtons
  for(const w of walls3D){
  const i=w.studio,p=wallProject(i),linked=!!binding(p.key)
- const photo=catalog(p.key).find(r=>r.url)
+ const pinned=taskBoard?.get(pins.get(i))
+ const photo=pinned?(pinned.image||pinned.delivery?.image||pinned.messages?.findLast(m=>m.image)?.image):catalog(p.key).find(r=>r.url)
  const exported=linked&&binding(p.key)===build.url
- const token=JSON.stringify([zones[i],p.key,p.name,photo?.url,linked,exported&&build.stamp,exported&&build.cover])
+ const token=JSON.stringify([zones[i],p.key,p.name,pinned?.id,pinned?.answer,pinned?.current,photo?.url,linked,exported&&build.stamp,exported&&build.cover])
  if(w.token===token)continue
  w.token=token
- const label=linked?'本机试玩':'飞行试玩 · 示例'
+ const label=linked?'本机试玩':pinned?'查看交付':'飞行试玩 · 示例'
  w.name=p.name+' · '+label+'   /   I 查验'
- buttons[24+i].textContent=(linked?'游戏墙 · ':'')+p.name+(linked?'':' · 试玩示例')
+ buttons[24+i].textContent=(linked?'游戏墙 · ':pinned?'成果墙 · ':'')+p.name+(linked||pinned?'':' · 试玩示例')
  replacePanel(w.title,signPanel(p.name,'0'+(i+1),1536,144))
  function paint(img){
  if(w.token!==token)return
@@ -6022,6 +6072,12 @@ function createReview(){
  g.fillStyle='#11161b';g.fillRect(0,0,1024,576)
  const scale=Math.min(1024/img.width,510/img.height)
  g.drawImage(img,(1024-img.width*scale)/2,(510-img.height*scale)/2,img.width*scale,img.height*scale)
+ }else if(pinned){
+ g.fillStyle='#14282a';g.fillRect(0,0,1024,576)
+ g.fillStyle='#b3cfb7';g.font='bold 30px Manrope';g.fillText(pinned.provider+'  /  '+p.name,52,85,914)
+ g.fillStyle='#fff';g.font='28px Manrope, Microsoft YaHei'
+ const lines=(pinned.answer||pinned.current||pinned.title||'等待交付').match(/.{1,31}/gu)||[]
+ lines.slice(0,7).forEach((line,j)=>g.fillText(line,52,165+46*j,916))
  }else if(!linked){
  renderBuild(g,i,0,0,0,false)
  }else{
@@ -6037,7 +6093,7 @@ function createReview(){
  w.mat.map.needsUpdate=true
  }
  paint()
- const poster=exported&&build.cover&&build.cover>=build.stamp?'/build-cover':photo?.url
+ const poster=!pinned&&exported&&build.cover&&build.cover>=build.stamp?'/build-cover':photo?.url
  if(poster){const img=new Image();img.onload=()=>paint(img);img.src=poster}
  }
  }
@@ -6193,6 +6249,7 @@ function createReview(){
  keys.clear();unlock();freeMouse=drag=pressed=aimHeld=pending=false
  const launch=()=>{
   transit=null
+  if(!url&&taskBoard.get(pins.get(i))){openPanel(true);taskBoard.select(pins.get(i));return}
   if(!url)return playBuild(i)
   playbackURL=url
   $('#playTitle').textContent=p.name+'   /   '+(url===build.url?'play/index.html':new URL(url).host)
@@ -6297,6 +6354,7 @@ function createReview(){
  },'image/jpeg',.93)
  }
  function sync(workspaces){
+ if(pins.size)walls()
  for(const {project,revision:v} of workspaces){
  const key=project.key
  if(revision.get(key)===v)continue
@@ -6312,5 +6370,5 @@ function createReview(){
  })()
  }
  }
- return {walls,inspect,play,sync,afterFrame,keydown,binding}
+ return {walls,inspect,play,sync,afterFrame,keydown,binding,pin}
 }

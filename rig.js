@@ -1738,10 +1738,19 @@ function staffFloor(scene,desks,library,limits,resources){
  const W=197,N=W*134,grid=new Uint8Array(N),team=[]
  const point=i=>new V((i%W-98)/4,0,(Math.floor(i/W)-82)/4)
  const tile=v=>Math.round(v.x*4)+98+W*(Math.round(v.z*4)+82)
+ function rebuild(){
  for(let i=0;i<N;i++){
  const {x,z}=point(i)
  grid[i]=(z<.72||Math.abs(x)<20.49)&&i%W>0&&i%W<W-1&&!limits.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d)&&Math.hypot(x,z+1.49)>.75
  }
+ for(const m of team){
+  if(!m.path?.length||m.meeting)continue
+  const target=m.path.at(-1)
+  const detour=route(m.at,target)
+  if(detour)m.path=detour
+ }
+ }
+ rebuild()
  function route(a,b,avoid=null){
  const start=tile(a),end=tile(b),parent=new Int32Array(N).fill(-1),q=[start]
  if(avoid){
@@ -2285,7 +2294,7 @@ function staffFloor(scene,desks,library,limits,resources){
  const next=at.clone().addScaledVector(dir,length/Math.max(.0001,distance))
  const observer=cam.position.clone();observer.y=0
  const closing=(point,limit)=>point.distanceToSquared(next)<limit*limit&&point.distanceToSquared(next)<point.distanceToSquared(at)
- const blocked=closing(observer,.56)||(drink.lead&&closing(drink.lead,.57))||
+ const blocked=(!grid[tile(next)]&&grid[tile(at)])||closing(observer,.56)||(drink.lead&&closing(drink.lead,.57))||
  team.some(n=>n!==m&&closing(n.at,n.place?.kind==='drink'?.67:.55))
  if(!blocked){
  at.copy(next);m.stuck=0;dsTravel=length;moving=length>.0001
@@ -2438,7 +2447,7 @@ function staffFloor(scene,desks,library,limits,resources){
   m.waitForSeat=team.find(n=>n!==m&&n.live&&n.d===d&&!n.joining&&['work','in','out'].includes(n.phase))
   bindSeat(m,d);m.at.copy(m.seat);m.angle=m.sign===1?Math.PI:0
  }
- return {team,work,rest,update,depart,exits,places,relocate,detach,join,report,dismiss,approachReport}
+ return {team,work,rest,update,depart,exits,rebuild,places,relocate,detach,join,report,dismiss,approachReport}
 }
 
 // Single scene pass with depth-aware background defocus. Allocate lazily and

@@ -41,7 +41,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
  fs.copyFileSync(process.argv[1],'sample.jpg')
  fs.utimesSync('sample.jpg',new Date(),new Date())
  }
- send({method:'item/completed',params:{item:{type:'agentMessage',text:'fixture '+s}}})
+ send({method:'item/completed',params:{item:{type:'agentMessage',text:s.startsWith('你是主管。')?JSON.stringify(['TEAM_OK 1','TEAM_OK 2']):'fixture '+s}}})
  if(s!=='long'&&method!=='turn/steer')complete('completed')
 })
 `,process.cwd()+'/assets/terrazzo_tilesDiffuse.jpg'],opts)

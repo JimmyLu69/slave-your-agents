@@ -304,19 +304,21 @@ export function taskPanel(change,seatName){
   }
   if(ids.length>3)inbox.append(element('small','','另有 '+(ids.length-3)+' 条提醒'))
  }
+ let floorKey=''
  function sync(snapshot=false){
   for(const t of all())record(t)
   const notices=history.update(all(),performance.now())
-  const home=projects.values().next().value
-  const tasks=[...owned.values()]
+  const home=projects.get(floorKey)||projects.values().next().value
+  const here=all().filter(t=>!floorKey||t.project.key===floorKey)
+  const tasks=here.filter(t=>t.number)
   const local=tasks.filter(t=>t.project.key===home?.project.key)
   const current=local.find(t=>t.id===lead)||local.find(active)||local.at(-1)
   // The centre seat belongs to a real session even when all jobs are external.
-  const fallback=!current?(all().find(t=>t.id===lead)||all().find(active)||all()[0]):null
+  const fallback=!current?(here.find(t=>t.id===lead)||here.find(active)||here[0]):null
   lead=current?.id||fallback?.id||''
   const state={status:'待命',...home,...(current||fallback),image:(current||fallback)?.image,source:(current||fallback)?.source,providers,conversation:lead,cwd:home?.project.cwd}
   change({online,state,snapshot,workspaces:[...projects.values()],local:home?.project,
-   agents:all().filter(t=>t.id!==lead).sort((a,b)=>Number(active(b))-Number(active(a)))
+   agents:here.filter(t=>t.id!==lead).sort((a,b)=>Number(active(b))-Number(active(a)))
     .map(t=>({id:t.id,project:t.project,provider:t.provider,model:t.model,title:t.current||t.title,number:t.number,
      control:t.control&&!t.stopOnly,busy:active(t),status:t.status,reporting:t.behavior==='report'})),
    total:all().length,count:all().filter(t=>group(t)==='work').length,issues:all().filter(t=>group(t)==='issue').length})
@@ -451,6 +453,7 @@ export function taskPanel(change,seatName){
    if(d){
     if(d.dismissed&&owned.has(d.id))window.dispatchEvent(new CustomEvent('office-depart',{detail:d.id}))
     past.set(d.id,d)
+    window.dispatchEvent(new CustomEvent('office-closed',{detail:d}))
     if(past.size>120)past.delete([...past.values()].sort((a,b)=>a.endedAt-b.endedAt)[0].id)
    }
    owned.delete(packet.removed);drafts.delete(packet.removed)
@@ -461,7 +464,7 @@ export function taskPanel(change,seatName){
  events.onerror=()=>{online=false;sync()}
  setInterval(()=>{if(!scanning)scan()},3000)
  render()
- return {redraw:render,select,project,get,send,all,hire,detach,record,
+ return {redraw:render,select,project,get,send,all,hire,detach,record,scope(key){floorKey=key;sync()},
   sources:()=>providers,departures:()=>[...past.values()].sort((a,b)=>b.endedAt-a.endedAt),
   detached:()=>[...external.values()].filter(t=>hidden.has(t.id)),lead:()=>lead,projects:()=>[...projects.values()].map(w=>w.project),
   selected:()=>selected,who,connected:()=>online,workspace:key=>projects.get(key)}

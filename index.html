@@ -78,7 +78,7 @@
 <button id="inspect" title="查验成果 I"><svg aria-hidden="true" class="ico"><use href="#i-files"/></svg>成果<kbd>I</kbd></button>
 <details class="pop" id="officeMore"><summary title="更多操作" aria-label="更多操作"><svg aria-hidden="true" class="ico"><use href="#i-more"/></svg></summary>
 <div class="menu">
-<button id="staffOffice">招聘与考核<kbd>K</kbd></button><button id="styleDesk">办公桌样式<kbd>B</kbd></button>
+<button id="coMenu"><span id="coBadge">运营中心</span><kbd>O</kbd></button><button id="coMobile">工作手机<kbd>P</kbd></button><button id="staffOffice">招聘与考核<kbd>K</kbd></button><button id="styleDesk">办公桌样式<kbd>B</kbd></button>
 <button id="customStaff">员工与摆件</button>
 <button id="atmosphere">天气与声场</button>
 <button id="showWall">项目进度墙</button>
@@ -99,7 +99,7 @@
 <div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
 <div class="boardTop">
 <svg class="brand" aria-hidden="true"><use href="#brand"/></svg><h2>工作台</h2><small id="taskCount" aria-live="polite"></small>
-<button id="openPeople">人事</button><button id="openPlan">任务看板</button><button id="openBrief">项目会议</button><button id="openOps">管理中心</button>
+<button id="coOpen">运营</button><button id="openPeople">人事</button><button id="openPlan">任务看板</button><button id="openBrief">项目会议</button><button id="openOps">管理中心</button>
 <button data-meeting><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg><span>全员会议</span><kbd>G</kbd></button>
 <button id="deskLight" aria-pressed="true">关台灯</button><button id="standUp" hidden>起身</button>
 <button id="newTask" class="primary"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg>新任务</button>
@@ -132,6 +132,13 @@
 <p id="syncNote"></p><div id="projectRows"></div>
 <small>点击项目到达工位，靠近员工按 E 打开会话。</small>
 </dialog>
+<dialog id="company" class="studioDialog" aria-label="运营中心">
+<div class="studioBar"><strong id="coTitle"></strong><select id="coProject" aria-label="项目范围"></select><button id="coRefresh">刷新</button><button id="coExit" aria-label="关闭运营中心">×</button></div>
+<div id="coGrid"><div id="coNav"></div><section id="coBody"></section></div>
+<div id="coStatus" role="status"></div>
+</dialog>
+<dialog id="liftTrip" class="studioDialog" aria-label="乘坐电梯"></dialog>
+<span id="coFloor" hidden></span>
 <dialog id="people" class="studioDialog" aria-label="人事">
 <div class="studioBar"><strong>人事</strong><button data-hr="review">绩效考核</button><button data-hr="hire">招聘</button><button data-hr="history">离职记录</button><button class="exitStudio" aria-label="关闭人事">×</button></div>
 <section id="hrHire" hidden>

@@ -78,6 +78,7 @@ export function personnel(board,scene){
      if(error)note(error)
      else dialog.close()
     }))
+    if(t.number)ops.append(action('交接',()=>{dialog.close();scene.transfer(t.id)}))
     if(t.status==='已完成'&&!t.busy&&(t.number||t.control)&&!t.stopOnly&&!t.worker)
      ops.append(action('返工',()=>confirmAction(t,true)))
     const remove=action(t.number?'裁员':'移出',()=>confirmAction(t,false))
@@ -143,5 +144,5 @@ export function personnel(board,scene){
  $('openPeople').onclick=$('staffOffice').onclick=()=>show('review')
  source.onchange=project.onchange=recruit
  filter.onchange=sort.onchange=draw
- return {open:()=>show('review'),sync:draw}
+ return {open:()=>show('review'),recruit:()=>show('hire'),sync:draw}
 }
