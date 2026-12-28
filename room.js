@@ -5599,7 +5599,8 @@ function frame(ms){
  updateFootShadows(drink.camera||cam)
  effects(dt)
  showThrow()
- drawRig.render(renderer,cam,t,dt,!!(a||b),!drawer.hidden,busy||['wait','error','report'].includes(drink.workPhase))
+ drink.viewingSession=drawer.hidden?'':taskBoard?.selected()||''
+ drawRig.render(renderer,cam,t,dt,!!(a||b),!!drink.viewingSession&&drink.viewingSession===taskBoard?.lead(),busy||['wait','error','report'].includes(drink.workPhase))
  badges.draw();reviews.afterFrame();requestAnimationFrame(frame)
 }
 const reviews=createReview()

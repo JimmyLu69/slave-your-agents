@@ -64,6 +64,30 @@ try{
  })
  assert(anatomy)
  console.log('PASS: continuous neck, material attributes, hand weights, nails and close-up LOD')
+ const focusTest=await p.evaluate(()=>{
+  const head=qa.drawRig.actor.userData.lip.mesh
+  const {animate,gaze}=head.userData
+  let closed=0,blinks=0
+  const x=[],y=[]
+  for(let i=0;i<720;i++){
+   animate(i/60,false,.8,{stage:'code'})
+   if(gaze.blink>.85&&!closed)blinks++
+   closed=gaze.blink>.85
+   if(!Number.isFinite(gaze.vergence)||Math.abs(gaze.yaw)>.38||Math.abs(gaze.pitch)>.31)return false
+   x.push(gaze.yaw);y.push(gaze.pitch)
+  }
+  // Move the listener between two points in the portrait's local space.
+  const track=sign=>{
+   const target=head.localToWorld(head.position.clone().set(sign*200,75,910))
+   for(let i=0;i<30;i++)animate(12+(sign===1?0:.5)+i/60,true,.8,null,{position:target})
+   return gaze.yaw*sign>.14&&gaze.focus==='visitor'
+  }
+  const parts=head.geometry.attributes.part.array
+  return blinks>=2&&Math.max(...x)-Math.min(...x)>.22&&Math.min(...y)<-.23&&
+   parts.includes(5)&&parts.includes(6)&&track(1)&&track(-1)
+ })
+ assert(focusTest)
+ console.log('PASS: close brow and lash geometry, reading, keyboard glances, blinks and binocular tracking')
  await p.waitForSelector('#welcome[open] #availableTools .toolEntry')
  await p.click('#recheck')
  await p.waitForSelector('#recheck:enabled')
@@ -243,6 +267,7 @@ try{
  console.log('PASS: chair, lamp, skeletal hand pose, seated task switching and controls, stand up')
  await p.reload();await ready();await active(2)
  await p.evaluate(id=>qa.converse(qa.staff.team.find(m=>m.live===id)),ids[2])
+ await p.waitForFunction(id=>qa.drink.viewingSession===id,ids[2])
  assert.equal(await p.getAttribute('#taskRows [aria-pressed=true]','data-task'),ids[2])
  await p.click('#stop');await active(1)
  await select(1);await p.click('#stop');await active(0)

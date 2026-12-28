@@ -765,20 +765,34 @@ function serveArm(actor,bone,cup,motion){
 }
 // Shared geometry for eyeglass temples.
 const skullUnit=new T.SphereGeometry(1,28,20)
-// Shared strand texture. Staggered tips break up silhouettes without alpha sorting.
+// Layer individual filaments within a lock. Independent arc, length and
+// transparency keep the edges feathered without sorting transparent meshes.
 const strandMap=(()=>{
- const w=256,h=256,data=new Uint8Array(w*h*4)
- for(let x=0;x<w;x++){
- const k=Math.sin(x*783.41)*.5+.5
- for(let y=0;y<h;y++){
- const j=(y*w+x)*4,u=x/w,v=y/h
- const value=98+117*k+24*Math.sin(x*.18+v*4)
- data[j]=data[j+1]=data[j+2]=value
- data[j+3]=255*T.MathUtils.smoothstep(Math.sin(Math.PI*u),.009,.59)*T.MathUtils.smoothstep(1-v,.006,.09+.32*k)
- }
+ const w=256,h=512,data=new Uint8Array(w*h*4)
+ let seed=9134
+ const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ for(let i=0;i<105;i++){
+  const offset=(rnd()+rnd()-.98)*.48
+  const sway=(rnd()-.5)*.14,drift=(rnd()-.5)*.11,phase=rnd()*6.28
+  const length=.7+rnd()*.29-.16*Math.abs(offset),tone=.34+rnd()*.63
+  const width=1.05+rnd()*1.42
+  for(let y=0;y<h*length;y++){
+   const t=y/h
+   const center=w*(.5+offset+sway*Math.sin(t*3.14)+t*drift+.009*Math.sin(8*t+phase))
+   const r=width*(1-smooth(t/length,.74,1))
+   const brightness=255*tone*(.81+.15*Math.sin(7*t+phase))
+   for(let x=Math.max(0,Math.floor(center-3));x<=Math.min(w-1,center+3);x++){
+    const alpha=clamp(r+.4-Math.abs(x-center),0,1)
+    if(!alpha)continue
+    const k=(x+y*w)*4
+    data[k]=data[k+1]=data[k+2]=mix(data[k],brightness,alpha)
+    data[k+3]=mix(data[k+3],255,alpha)
+   }
+  }
  }
  const map=new T.DataTexture(data,w,h)
- map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipMapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true
+ map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true
+ map.anisotropy=4;map.needsUpdate=true
  return map
 })()
 // Median albedo sampled at the fingers of each source body, in sRGB.
@@ -1083,18 +1097,163 @@ function refineFace(base,landmarks){
  g.setIndex(tris);g.computeBoundingSphere()
  return g
 }
+// Build tapered hair ribbons in scan coordinates. Project the roots onto
+// each face independently. Keep them in the shared close mesh, no extra draw.
+function groomEyes(g,model){
+ const {position:p,part}=g.attributes,source=g.index.array
+ const w=256,h=76,field=new Float32Array(w*h)
+ // Quarter-millimetre depth grid of the brow ridge on one mirrored half.
+ for(let i=0;i<p.count;i++){
+  const x=Math.abs(p.getX(i)),y=p.getY(i),z=p.getZ(i)
+  if(part.getX(i)||x<8||x>61||y<3||y>26||z<60)continue
+  const a=Math.round(x*4),b=Math.round((y-4)*4)
+  for(let j=Math.max(0,b-3);j<=Math.min(h-1,b+3);j++)
+   for(let k=a-3;k<=a+3;k++)field[j*w+k]=Math.max(field[j*w+k],z-.055*((j-b)**2+(k-a)**2))
+ }
+ const height=(x,y)=>field[clamp(Math.round((y-4)*4),0,h-1)*w+Math.round(x*4)]
+ const v=[],indices=[]
+ let seed=749+model*941
+ const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+ const female=model>=3
+ const center=[32.8,30.45,30.8,33.1,31.55,32.15][model]
+ const arc=x=>15.9+(female?1.7:0)-.0095*(x-33)**2-.109*Math.max(0,x-39)
+ const steps=5
+ function ribbon(sign,kind,width,curve){
+  const first=p.count+v.length,shade=.35+.59*random()
+  for(let i=0;i<=steps;i++){
+   const u=i/steps,[x,y,z]=curve(u),r=width*(1-.95*u*u)
+   const k=first+i*2
+   for(const s of [-1,1])v.push([sign*(x+(kind===6?s*r:0)),y+(kind===5?s*r:0),z,kind,shade])
+   if(i)indices.push(k-2,k-1,k,k,k-1,k+1)
+  }
+ }
+ for(const s of [-1,1]){
+  for(let k=0;k<292;k++){
+   const t=(k+random())/292,x=12+37*t
+   const thickness=(female?1.91:2.42)*(.68+.45*Math.sin(Math.PI*t))*(1-.4*t)
+   const root=(random()*2-1.13)*thickness
+   const direction=(1.08-1.3*t)*thickness-.49*root+random()*.75
+   const len=1.4+random()*2.1+2.46*t,offset=.29+random()*.38
+   ribbon(s,5,.067+.069*random(),u=>{
+    const a=x+len*u,b=arc(a)+root+direction*u+.36*Math.sin(Math.PI*u)
+    const z=height(a,b)
+    return [a,b,(z||height(a,arc(a))||90)+offset+.49*Math.sin(Math.PI*u)]
+   })
+  }
+  for(let k=0;k<72;k++){
+   const t=(k+random())/72,d=19.6*t-9.1,x=center+d
+   const y=4.28-.024*d*d+.1*random()
+   const z=91.9-.018*(x-30.7)**2-.041*Math.abs(d)
+   const len=(female?4.1:3.3)*(.42+.58*Math.sin(Math.PI*t))*(.63+.57*random())
+   ribbon(s,6,.072+random()*.046,u=>[x+u*len*(.64*t-.11),y+len*u*(.67*u-.25),z+u*len])
+  }
+ }
+ for(const a of Object.values(g.attributes)){
+  const data=new a.array.constructor((p.count+v.length)*a.itemSize)
+  data.set(a.array);a.array=data
+ }
+ const first=p.count
+ for(const a of Object.values(g.attributes))a.count=first+v.length
+ const {color,normal,finish}=g.attributes
+ v.forEach(([x,y,z,kind,shade],j)=>{
+  const k=first+j
+  p.setXYZ(k,x,y,z);part.setX(k,kind);normal.setXYZ(k,.007*x,.14,.92)
+  color.setXYZ(k,shade,shade,shade);finish.setX(k,.68)
+ })
+ const out=[]
+ for(let i=0;i<source.length;i+=3)if(part.getX(source[i])!==1)out.push(source[i],source[i+1],source[i+2])
+ for(const i of indices)out.push(i)
+ g.setIndex(out)
+ return g
+}
+// Coordinates are in head space, in millimetres. Positive yaw looks
+// towards +X. Keep each actor's fixations independent and time based.
+function createGaze(id){
+ let seed=(id+17)*2741
+ const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+ const target=new V(),local=new V()
+ const state={yaw:0,pitch:0,vergence:.035,blink:0,lift:0,focus:'',pupil:2.03}
+ let last=-Infinity,next=-Infinity,blinkAt=Infinity,start=-Infinity,follow=false,step=0
+ let fromX=0,fromY=0,moveAt=0,duration=.06
+ function update(t,pose,talking,head,camera){
+  const reset=t<last||t-last>1
+  const dt=reset?.1:Math.min(.1,t-last)
+  last=t
+  const focus=talking||pose?.wait>.52||pose?.report>.52?'visitor':pose?.stage||'idle'
+  const changed=focus!==state.focus
+  if(reset){
+   next=t;start=-Infinity;blinkAt=t+.57+random()*2.65
+  }
+  if(changed||t>=next){
+   if(changed)step=0
+   fromX=state.yaw;fromY=state.pitch;moveAt=t
+   let yaw=(random()-.5)*.18,pitch=-.052,hold=.29+random()*.38,depth=.041
+   if(focus==='visitor'){
+    // Alternate between eye contact and a short glance at the mouth.
+    yaw=(random()-.5)*.056;pitch=step%4===2?-.071:.006
+    hold=.46+random()*.57
+   }else if(focus==='think'||focus==='idle'){
+    yaw=(random()-.5)*.46;pitch=focus==='think'?.075+.11*random():-.064+.16*random()
+    hold=.67+random()*.92;depth=.014
+   }else if(focus==='image'||focus==='review'){
+    yaw=(step%2?1:-1)*(.12+random()*.16);pitch=(random()-.5)*.21
+   }else{
+    // Read in short forward steps, return to the next line, then check fingers.
+    const keys=(focus==='code'||focus==='reply'||focus==='work')&&step%7===4
+    yaw+=keys?.02:-.15+.085*(step%5)
+    pitch=keys?-.278:-.058+.035*random()-.033*(Math.floor(step/5)%3)
+    depth=keys?.064:.038
+    hold=keys?.22+random()*.19:.17+random()*.19
+   }
+   target.set(yaw,pitch,depth)
+   duration=clamp(.041+Math.hypot(yaw-fromX,pitch-fromY)*.145,.048,.11)
+   if(!reset&&t-start>1.5&&(changed||Math.abs(yaw-fromX)>.29))blinkAt=Math.min(blinkAt,t+.018)
+   next=t+duration+hold;step++;state.focus=focus
+  }
+  let x=target.x,y=target.y,depth=target.z
+  if(focus==='visitor'&&camera){
+   local.copy(camera.position);head.worldToLocal(local)
+   local.y+=3;local.z-=75
+   const range=Math.max(230,local.length())
+   if(local.z>0){
+    x+=Math.atan2(local.x,Math.max(90,local.z))
+    y+=Math.asin(clamp(local.y/range,-1,1))
+    depth=clamp(30.8/range,.008,.074)
+   }
+  }
+  if(t>=blinkAt){
+   start=t
+   follow=!follow&&random()<.105
+   blinkAt=t+(follow?.29+random()*.09:2.25+random()*4.25)
+  }
+  const age=t-start,phase=id*8.39+t
+  state.blink=smooth(age,0,.06)*(1-smooth(age,.079,.201))
+  const u=smooth(t,moveAt,moveAt+duration)
+  // A small fixation drift, with a limit on tracking fast camera motion.
+  const rate=dt*7
+  const approach=(a,b)=>a+clamp(b-a,-rate,rate)
+  state.yaw=approach(state.yaw,mix(fromX,clamp(x,-.36,.36),u)+.003*sinDrift(phase))
+  state.pitch=approach(state.pitch,mix(fromY,clamp(y,-.29,.22),u)+.002*sinDrift(phase*.68))
+  state.vergence=T.MathUtils.damp(state.vergence,depth,15,dt)
+  state.lift=T.MathUtils.damp(state.lift,1.45*(pose?.think||0)+.81*(pose?.report||0)+(talking?.68+.54*Math.sin(phase*4.1):0),8,dt)
+  state.pupil=T.MathUtils.damp(state.pupil,2.32-depth*5+.072*Math.sin(phase*1.6),5,dt)
+  return state
+ }
+ function sinDrift(t){return Math.sin(t*8.3)+.4*Math.sin(19.1*t)}
+ return {state,update}
+}
 function spectator(group,shapes,face,id,f,hair,number){
  const index=(f?3:0)+number%3,skin=face
  const width=1+.028*Math.sin(id*2.178),height=1+.021*Math.cos(id*3.193)
  const shape=new T.Vector4(.032*Math.sin(id*3.71)+(f?.029:-.048),.026*Math.cos(id*1.42),.035*Math.cos(id*2.82),.02*Math.sin(id*1.54))
- const motion=new T.Vector4(),frown={value:0}
+ const motion=new T.Vector4(),optics=new T.Vector4(),gaze=createGaze(id),frown={value:0}
  const profile=new T.Vector4(...features[index],.5+.5*Math.sin(id*3.713))
  const fit=new T.Vector4(f?1:0,index===1?1:0,[16.6,15.6,17.9,18,15.8,15.8][index],.5+.5*Math.cos(id*2.27))
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.59,side:T.DoubleSide})
  mat.onBeforeCompile=shader=>{
  skinShader(shader)
- Object.assign(shader.uniforms,{frown,fit:{value:fit},skinSample:{value:shapes.pigment},detailMap:{value:shapes.detailMap},eyeMap:{value:shapes.eyeMap},profile:{value:profile},shape:{value:shape},motion:{value:motion},skinColor:{value:skin},hairColor:{value:hair.color}})
- shader.vertexShader='attribute float part,finish; varying float glossBase; uniform float frown; uniform vec4 shape, motion, profile, fit; varying vec3 restPoint; varying float region;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ Object.assign(shader.uniforms,{frown,optics:{value:optics},fit:{value:fit},skinSample:{value:shapes.pigment},detailMap:{value:shapes.detailMap},eyeMap:{value:shapes.eyeMap},profile:{value:profile},shape:{value:shape},motion:{value:motion},skinColor:{value:skin},hairColor:{value:hair.color}})
+ shader.vertexShader='attribute float part,finish; varying float glossBase; uniform float frown; uniform vec4 shape, motion, profile, fit,optics; varying vec3 restPoint; varying float region;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
  #include <begin_vertex>
  restPoint=position;region=part;glossBase=finish;
  float flank=abs(position.x),h=position.y;
@@ -1112,8 +1271,11 @@ function spectator(group,shapes,face,id,f,hair,number){
  transformed.y+=eye*(flank-31.)*(.061+shape.z);
  transformed.y-=eye*h*(.135-.081*fit.x);
  // Keep the office crown in proportion to the jaw and the fitted groom.
- if(part<.5){
- transformed.y-=motion.x*eye*(h+1.8);
+ if(part<.5||part>5.5){
+ // The upper lid leads the blink. Looking down brings it along part way.
+ float upper=smoothstep(-2.,3.3,h);
+ float lidFollow=motion.w*(upper*5.3+1.14)-(.39+.17*sign(position.x)*profile.w)*upper;
+ transformed.y+=eye*(lidFollow*(1.-motion.x)-motion.x*(h+1.8));
  transformed.z+=eye*motion.x*2.45;
  float mouth=front*exp(-pow(abs(h+profile.x)/15.,2.)-pow(abs(flank-19.)/14.,2.));
  transformed.y+=motion.y*mouth*4.5;
@@ -1125,22 +1287,25 @@ function spectator(group,shapes,face,id,f,hair,number){
  transformed.x+=sign(position.x)*smoothstep(3.,25.,flank)*front*exp(-pow(abs(h+101.)/14.,2.))*fit.x*3.1;
  transformed.z+=front*exp(-pow(flank/24.,2.)-pow(abs(h+100.)/17.,2.))*shape.y*58.;
  transformed.y+=eye*(profile.w-.5)*h*.125;
- }else if(part<1.5){
+ }else if(part<1.5||part>4.5){
  // Vary the arch, brow height and taper without displacing the eye socket.
  float tail=smoothstep(22.,52.,flank);
  float mid=fit.z-.0175*pow(abs(flank-31.),2.);
  float arch=15.7+fit.x*1.45+profile.w*1.9-.009*pow(abs(flank-31.),2.)-tail*fit.w*1.2;
- transformed.y+=arch-mid+(h-mid)*(.19-.24*fit.x);
+ if(part<1.5)transformed.y+=arch-mid+(h-mid)*(.19-.24*fit.x);
+ else transformed.y+=(profile.w-.5)*1.56-(fit.w-.5)*tail*1.95;
+
  transformed.y-=frown*(1.-tail)*3.8;
  transformed.x-=frown*sign(position.x)*(1.-tail)*1.5;
- transformed.z+=.57;
+ transformed.z+=part<1.5?.57:.19;
  }else if(part<2.5){
  transformed.z-=motion.x*4.;
- transformed.x+=motion.z;
- transformed.y+=motion.w;
+ // A shallow corneal dome follows the iris without translating the globe.
+ vec2 center=vec2(sign(position.x)*30.77,.08)+15.*vec2(motion.z-sign(position.x)*optics.x,motion.w);
+ transformed.z+=.34*(1.-smoothstep(1.9,6.2,length(position.xy-center)))*smoothstep(82.,87.,position.z);
  }
  `)
- shader.fragmentShader='varying float glossBase;uniform vec3 skinColor,hairColor;uniform vec4 profile,fit;uniform sampler2D skinSample,detailMap,eyeMap;varying float region;varying vec3 restPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying float glossBase;uniform vec3 skinColor,hairColor;uniform vec4 profile,fit,motion,optics;uniform sampler2D skinSample,detailMap,eyeMap;varying float region;varying vec3 restPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
  #include <color_fragment>
  vec3 v=restPoint;float r=abs(v.x);float lipGloss=0.;
  // Continuous coordinates across jaw, chin and neck in millimetres.
@@ -1193,6 +1358,9 @@ function spectator(group,shapes,face,id,f,hair,number){
  float laughLine=exp(-pow(abs(r-17.-.33*(-v.y-profile.z))/2.9,2.)-pow(abs(seam-15.)/16.,2.));
  diffuseColor.rgb*=1.-.13*fw*laughLine;
  diffuseColor.rgb*=1.-(beard+philtrumShadow*(1.-fit.x))*vec3(.15,.102,.067)*(.91+clarity*1.38*(pore-.4));
+ float browArch=15.9+1.7*fit.x-.0095*(r-33.)*(r-33.)-.109*max(0.,r-39.);
+ float browShade=exp(-pow(abs(v.y-browArch)/2.62,2.))*smoothstep(10.,19.,r)*(1.-smoothstep(43.,54.,r));
+ diffuseColor.rgb*=1.-.47*browShade*fw;
  float temple=smoothstep(46.,72.,r);
  diffuseColor.rgb*=1.-.32*smoothstep(23.-temple*29.,69.-temple*31.,v.y);
  diffuseColor.rgb*=1.-.14*temple;
@@ -1208,24 +1376,45 @@ function spectator(group,shapes,face,id,f,hair,number){
  diffuseColor.rgb=hairColor*(.86+1.72*grain)+vec3(.006,.004,.003);
  diffuseColor.rgb=mix(diffuseColor.rgb,skinColor,.034+.044*grain+.22*smoothstep(43.,54.,r)+.28*(1.-smoothstep(13.,20.,r)));
  }else if(region<2.5){
- vec2 q=vec2(r-30.35,v.y-.38);
- float d=length(q)*1.071;
- vec3 pigment=texture2D(eyeMap,vec2(.5)+q*vec2(.079,-.079)).rgb;
- vec3 iris=mix(vec3(.003,.002,.002),pigment*vec3(2.16,1.91,1.74)*(.72+profile.w*.49)+vec3(.008,.006,.006),smoothstep(1.98,2.39,d));
- iris*=1.-.58*smoothstep(4.38,5.7,d);
+ // Rotate the visible sphere about its fitted centre. Eye corners, lid
+ // occlusion and the tear line stay in socket coordinates during a saccade.
+ vec2 socket=vec2(r-30.77,v.y-.08);
+ vec3 globe=normalize(vec3(socket.x*sign(v.x),socket.y,v.z-75.12));
+ float yaw=motion.z-sign(v.x)*optics.x;
+ vec3 right=vec3(cos(yaw),0.,-sin(yaw));
+ vec3 up=vec3(-sin(yaw)*sin(motion.w),cos(motion.w),-cos(yaw)*sin(motion.w));
+ vec2 q=15.*vec2(dot(globe,right),dot(globe,up));
+ float d=length(q);
+ vec3 pigment=texture2D(eyeMap,vec2(.5)+q*vec2(.078,-.078)).rgb;
  float angle=atan(q.y,q.x);
- iris*=1.+.18*sin(37.*angle+d*1.7)*sin(54.*angle-d*.68)*smoothstep(2.,3.,d);
- iris+=vec3(.045,.022,.008)*smoothstep(2.,3.,d)*(1.-smoothstep(4.,5.7,d));
- vec3 white=min(vec3(.77,.714,.674),diffuseColor.rgb*2.14+vec3(.128));
- white*=1.-smoothstep(7.,15.,abs(q.x))*vec3(.24,.34,.36);
- float waterline=exp(-pow(abs(q.y+4.23-.016*q.x*q.x)/.48,2.));
- white+=vec3(.105,.064,.063)*waterline;
- white*=1.-.24*smoothstep(.4,4.3,q.y);
- diffuseColor.rgb=mix(iris,white,smoothstep(5.55,6.03,d))*(1.-.56*smoothstep(-1.,4.,q.y));
- diffuseColor.rgb+=vec3(1.2,1.28,1.36)*(1.-smoothstep(.42,1.16,length(q-vec2(-1.73*sign(v.x),1.45))));
- diffuseColor.rgb+=vec3(.27)*(1.-smoothstep(.05,.42,length(q-vec2(.69*sign(v.x),1.34))));
- }else if(region<3.5)diffuseColor.rgb*=hairColor*2.2;
- else diffuseColor.rgb=skinColor*vec3(.20,.067,.06);
+ float fibrous=sin(47.*angle+1.5*d)*sin(89.*angle-.84*d);
+ vec3 iris=pigment*vec3(1.51,1.35,1.14)*(.76+profile.w*.5)+vec3(.012,.008,.005);
+ iris*=1.+.24*fibrous+.16*cos(123.*angle+1.6*sin(d));
+ iris+=vec3(.071,.033,.012)*exp(-pow(abs(d-3.02)/.85,2.));
+ iris*=1.-.75*smoothstep(4.61,5.8,d);
+ iris=mix(vec3(.004,.003,.003),iris,smoothstep(optics.y-.15,optics.y+.16,d));
+ float corner=smoothstep(6.4,12.6,abs(socket.x));
+ vec3 white=min(vec3(.78,.742,.706),diffuseColor.rgb*1.86+vec3(.141));
+ white*=1.-corner*vec3(.19,.4,.42);
+ float waterline=exp(-pow(abs(socket.y+3.88-.016*socket.x*socket.x)/.44,2.));
+ float shade=smoothstep(-1.8,4.,socket.y+.022*socket.x*socket.x);
+ diffuseColor.rgb=mix(iris,white,smoothstep(5.47,5.98,d))*(1.-.6*shade);
+ diffuseColor.rgb+=waterline*vec3(.094,.076,.069);
+ // A broad cool window reflection and a small warm ceiling catchlight.
+ vec2 light=globe.xy*15.-q*.17;
+ vec2 glint=light-optics.zw;
+ float window=1.-smoothstep(.25,.61,max(abs(glint.x)*.63,abs(glint.y)));
+ window*=.36+.64*smoothstep(.036,.16,abs(glint.x+.23));
+ float key=1.-smoothstep(.09,.53,length(glint-vec2(1.32,-.48)));
+ diffuseColor.rgb+=vec3(.44,.51,.65)*window+vec3(.87,.81,.74)*key;
+ diffuseColor.rgb+=vec3(.094,.132,.174)*exp(-dot(glint,glint)*.31);
+ diffuseColor.rgb*=1.-.37*corner;
+ }else if(region<3.5){
+ float fiber=atan(v.x,v.z+14.)*134.+v.y*.26+3.*micro.b;
+ float strand=.7+.13*sin(fiber)+.09*sin(fiber*2.77+v.y*.19);
+ diffuseColor.rgb=hairColor*strand*(1.35+.47*micro.z);
+ }else if(region<4.5)diffuseColor.rgb=skinColor*vec3(.20,.067,.06);
+ else diffuseColor.rgb=(hairColor*.76+vec3(.006,.004,.003))*(.43+vColor.r*1.44);
  `).replace('#include <roughnessmap_fragment>',`
  #include <roughnessmap_fragment>
  if(region<.5)roughnessFactor=clamp(glossBase-.125*lipGloss+.19*micro.z,.31,.78);
@@ -1254,6 +1443,13 @@ function spectator(group,shapes,face,id,f,hair,number){
  #include <lights_fragment_end>
  // Retain shape in the bright, diffuse office lighting. Shade the underside
  // of the chin and the sides of the nose with the world-space normal.
+ if(region>4.5){
+  // Keep both mirrored sides of the hair ribbons equally matte.
+  reflectedLight.directSpecular=vec3(0.);
+  reflectedLight.indirectSpecular=vec3(0.);
+  reflectedLight.indirectDiffuse=diffuseColor.rgb*.65;
+  reflectedLight.directDiffuse*=.42;
+ }
  if(region<.5){
   vec3 worldN=inverseTransformDirection(normal,viewMatrix);
   float sky=dot(worldN,normalize(vec3(.38,1.,-.26)));
@@ -1274,19 +1470,22 @@ function spectator(group,shapes,face,id,f,hair,number){
  lip.z+=2;lip.y+=shape.z*27
  let lod=2
  const closeKey=36+index
- head.userData.animate=(t,talking,distance,pose)=>{
- frown.value=pose?.error||0
+ head.userData.gaze=gaze.state
+ head.userData.animate=(t,talking,distance,pose,cam)=>{
  const near=distance<3.65+(lod>=2?.48:0)
  const next=distance<1.87+(lod===3?.3:0)?3:near?2:distance<9+(lod===1?.55:0)?1:0
  if(lod!==next){
  lod=next
- if(lod===3)shapes[closeKey]??=refineFace(shapes[index*3+2],features[index])
+ if(lod===3)shapes[closeKey]??=groomEyes(refineFace(shapes[index*3+2],features[index]),index)
  head.geometry=shapes[lod===3?closeKey:index*3+lod]
  roots.geometry=shapes[index*3+18+Math.min(lod,2)]
  }
- const phase=t+id*1.751,cycle=phase%(3.34+.29*(id%7))
- const closed=T.MathUtils.smoothstep(cycle,0,.072)*(1-T.MathUtils.smoothstep(cycle,.081,.204))
- motion.set(near?closed:0,.82+.12*Math.sin(phase*.69)+((talking||pose?.report>.4)?.29:0),.56*Math.sin(phase*1.63),.21*Math.cos(phase*1.39))
+ const phase=t+id*1.751
+ if(near)head.userData.sway?.(t)
+ const eye=gaze.update(t,pose,talking,head,near?cam:null)
+ frown.value=.54*(pose?.error||0)+.21*(pose?.think||0)-eye.lift*.29+.052*eye.blink
+ motion.set(near?eye.blink:0,.78+.087*Math.sin(phase*.69)+.34*eye.lift*(talking?1:.46),eye.yaw,eye.pitch)
+ optics.set(eye.vergence,eye.pupil,-1.64+eye.yaw*.93,1.18+eye.pitch*.73)
  }
  return {mesh:head,point:lip}
 }
@@ -1315,7 +1514,7 @@ function dressPortrait(actor,bank,model,profile,number){
  actor.userData.lip=spectator(group,bank.userData.shapes,complexion,id,f,hair,number)
  // Each strip follows a comb line, with width measured across the scalp.
  const {sin,cos,PI}=Math
- const pts=[],indices=[],uv=[],colors=[]
+ const pts=[],indices=[],uv=[],colors=[],tangents=[]
  let seed=937+id
  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
  function strip(path,width,tone){
@@ -1326,11 +1525,11 @@ function dressPortrait(actor,bank,model,profile,number){
  if(!across)across=new V().crossVectors(d,new V(p.x,p.y-.092,p.z)).normalize()
  across.addScaledVector(d,-across.dot(d)).normalize()
  const normal=new V().crossVectors(across,d)
- const w=width*(.63+.4*sin(PI*t))*(1-.97*T.MathUtils.smoothstep(t,.5,1))
+ const w=width*(.68+.37*sin(PI*t))*(1-.74*smooth(t,.61,1))
  for(let i=0;i<3;i++){
  const v=p.clone().addScaledVector(across,(i-1)*w).addScaledVector(normal,i===1?w*.14:0)
- pts.push(v.x,v.y,v.z);uv.push(i*.5,t)
- const c=tone*(.55+.63*sin(t*PI))
+ pts.push(v.x,v.y,v.z);uv.push(i*.5,t);tangents.push(d.x,d.y,d.z)
+ const c=tone*(.54+.65*sin(t*PI))
  colors.push(c,c,c)
  const k=base+3*n+i
  if(i&&n)indices.push(k-4,k-3,k,k,k-1,k-4)
@@ -1340,7 +1539,7 @@ function dressPortrait(actor,bank,model,profile,number){
  const part=(f?[.18,-.26,.04,.42,-.15,.46,.32,-.36,.1,-.25,.29,-.34,.14,-.12]:[-.36,.28,-.19,.16,.37,-.29,.36,-.33,.15,.37,-.32,.34,.05,-.5,.24,-.24])[number]
  const length=f?[.245,.123,.189,.062,.156,.021,.224,.093,.045,.169,.013,.077,.203,.109][number]:0
  const short=!f&&[1,4,8,10,14].includes(number)
- const lift=short?.002:.006+.002*(number%4)
+ const lift=short?.002:.005+.0018*(number%4)
  const wave=f?.007+.002*(number%4):.001
  // The character’s fitted groom forms the roots under each sweep.
  for(const sign of [-1,1]){
@@ -1377,42 +1576,95 @@ function dressPortrait(actor,bank,model,profile,number){
  for(let k=0;k<102;k++){
  const u=k/101,piece=Math.floor(u*12),t=(piece+.5)/12
  const phase=number*.91+sign*1.4
- const clump=.27*t+.73*u
+ const clump=.13*t+.87*u
  const arc=sin(PI*clump)
- const q=part+sign*wide*(curtain?.43+.57*clump:clump)
+ const q=part+sign*wide*(curtain?.29+.71*clump:clump)
  const x=q*radius+.003*sin(piece*3.71+phase)+.003*(rand()-.5)
  const z=.111-.054*q*q
  const y=.166-.62*low*(.75+.25*arc)-.014*q*q+.005*sin(9*clump+phase)+.003*cos(23*t+phase)+rand()*.005
- const start=root*(1-u*.44)+sign*.018*u
- const flare=.006*sin(phase+4*clump)+.003*rand()
+ const start=root*(1-u*.28)+sign*.012*u+.003*sin(piece*3.13+phase)
+ const flare=.004*sin(phase+4*clump)+.002*rand()
  const h=.196+lift-.008*clump-.014*part*part
  const outer=T.MathUtils.smoothstep(Math.abs(q),.54,1)
- const tip=Math.max(.133,y)-outer*(curtain?.052:.019)
+ const tip=Math.max(.13,y)-outer*(curtain?.043:.014)+.005*sin(18*t+phase)+.002*cos(u*60)
  const back=curtain?.011:.003
+ const comb=(curtain?sign:-Math.sign(part))*(.012+.006*sin(phase+clump*4))*(1-outer)
  const path=[[start-sign*.012,.179,.01-.019*u],
  [start-sign*.002,h,.047-.008*u],
- [start+(x-start)*.34,h-.014+flare,.093-.037*q*q],
- [start+(x-start)*.78,.165+flare+.009*(1-u),z+.006-back*u],
- [x,tip+.009,z-back*u+.003*rand()]]
+ [start+(x-start)*.34-comb*.7,h-.014+flare,.093-.037*q*q],
+ [start+(x-start)*.78-comb,.165+flare+.009*(1-u),z+.006-back*u],
+ [x-comb*.35,tip+.009,z-back*u+.003*rand()]]
  if(f&&length>.035&&Math.abs(q)>.82){
  const lock=(Math.abs(q)-.82)/.18
  path.push([edge*.94,.094,.041+.015*(1-lock)],[edge+flare,.073-length*.31*lock,.041-.02*lock],
  [edge+flare*1.7,.046-length*.82*lock,.027+.01*sin(phase+clump*7)])
  }else{
- const sweep=(curtain?.015:.007)*(1-outer)-.005*outer
- path.push([x+sweep*sign,tip-.008*rand(),z-.006-back*u-.015*outer])
+ const sweep=(curtain?.015:.008)*(1-outer)-.006*outer+.003*sin(phase+piece*2.71)
+ path.push([x+sweep*sign+comb*.48,tip-.009*rand(),z-.006-back*u-.015*outer])
  }
- strip(path,.0024+rand()*.0034,.69+rand()*.77)
+ strip(path,.0027+rand()*.003,.58+rand()*.68)
  if(k%3!==0){
- const off=rand()*.0035
- strip(path.map(([a,b,c],j)=>[a+.003*sin(phase+j+u*13),b+(j<3?.002:-off*(j-2)),c+.0017]),.0009+rand()*.001,.84+rand()*.94)
+ const off=.001+rand()*.0042
+ strip(path.map(([a,b,c],j)=>[a+.003*sin(phase+j+u*13),b+(j<3?.002:-off*(j-2)),c+.003]),.00046+rand()*.00081,.82+rand()*.83)
  }
  }
+ }
+ // Follow the rounded crown past the part. The fine outer guides
+ // take slightly different paths to break up the smooth scalp silhouette.
+ for(const sign of [-1,1])for(let i=0;i<84;i++){
+  const u=i/84,root=part*.063+.002*sin(i*2.6),sweep=sign*(.073+.004*rand())*(1-.14*(2*u-1)**2)
+  const z=.073-.145*u,fall=.038*Math.pow(Math.abs(2*u-1),2)
+  const a=.008*(rand()-.5),h=.203+lift*.65-fall+.003*rand()
+  const w=i%3===0?.00021+rand()*.00029:.0021+rand()*.0029
+  strip([[root-sign*.008,h-.022,z-.017],[root,h-.004,z-.009],
+   [mix(root,sweep,.42),h-.002+.004*rand(),z+.009],
+   [mix(root,sweep,.81),h-.024+a,z+.012],[sweep*.97,h-.058,z*.79+a],
+   [sweep,h-.09-.023*rand(),z*.58+a]],w,.67+rand()*.75)
  }
  const locks=new T.BufferGeometry()
- for(const [name,array,size] of [['position',pts,3],['uv',uv,2],['color',colors,3]])locks.setAttribute(name,new T.Float32BufferAttribute(array,size))
+ for(const [name,array,size] of [['position',pts,3],['uv',uv,2],['color',colors,3],['fiberTangent',tangents,3]])locks.setAttribute(name,new T.Float32BufferAttribute(array,size))
  locks.setIndex(indices)
- const strand=hair.clone();strand.vertexColors=true;strand.map=strandMap;strand.alphaTest=.32;strand.roughness=.7;strand.alphaToCoverage=true
+ const strand=hair.clone();strand.vertexColors=true;strand.map=strandMap;strand.alphaTest=.28;strand.roughness=.63;strand.alphaToCoverage=true
+ // Comb-direction sheen instead of bright plastic edges on each card.
+ const lag=new T.Vector2(),lastFacing=new V(),facing=new V(),velocity=new T.Vector2(),step=new T.Vector2()
+ const orientation=new Q()
+ let previousTime=-Infinity
+ // A critically damped offset at the tips only. Reset after culling so a
+ // returning employee doesn't inherit an impulse from an old orientation.
+ actor.userData.lip.mesh.userData.sway=t=>{
+  const dt=t-previousTime
+  if(dt<=0)return
+  previousTime=t
+  group.getWorldQuaternion(orientation)
+  facing.set(0,0,1).applyQuaternion(orientation)
+  if(dt>.14){lag.set(0,0);velocity.set(0,0)}
+  else{
+   lastFacing.sub(facing).applyQuaternion(orientation.invert())
+   step.set(lastFacing.x,lastFacing.y).multiplyScalar(.009/dt).clampLength(0,.045)
+   velocity.add(step).multiplyScalar(Math.exp(-dt*17))
+   lag.multiplyScalar(Math.exp(-dt*12)).addScaledVector(velocity,dt).clampLength(0,.004)
+  }
+  lastFacing.copy(facing)
+ }
+ strand.onBeforeCompile=shader=>{
+  shader.uniforms.lag={value:lag}
+  shader.vertexShader='uniform vec2 lag; attribute vec3 fiberTangent; varying vec3 fiberDir;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   float freeEnd=smoothstep(.58,1.,uv.y)*(1.-smoothstep(.09,.174,position.y));
+   transformed.xy+=lag*freeEnd*(.53+.47*(1.-smoothstep(-.03,.09,position.y)));
+   fiberDir=normalize(mat3(modelViewMatrix)*fiberTangent);
+  `)
+  shader.fragmentShader='varying vec3 fiberDir;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`
+   #include <lights_fragment_end>
+   vec3 V=normalize(vViewPosition);
+   vec3 key=normalize(mat3(viewMatrix)*vec3(.36,1.,-.28));
+   vec3 tangent=normalize(fiberDir);
+   float band=dot(tangent,normalize(key+V));
+   float reflectance=exp(-16.*(band-.09)*(band-.09))*.019+exp(-52.*(band+.12)*(band+.12))*.011;
+   reflectedLight.directSpecular*=.13;
+   reflectedLight.indirectSpecular=vec3(.93,.94,1.)*reflectance*(.38+.62*vColor.r)*smoothstep(.02,.35,vMapUv.y);
+  `)
+ }
  strand.color.multiplyScalar(1.82)
  const hairCards=new T.Mesh(locks,strand)
  // Raise the crown with the skull while leaving the ends of long hair at the collar.
@@ -1423,7 +1675,7 @@ function dressPortrait(actor,bank,model,profile,number){
  // Taper short back sections in towards the nape.
  const nape=(f&&length>.04?.23:1)*(1-T.MathUtils.smoothstep(y,.024,.13))*(1-T.MathUtils.smoothstep(z,-.087,-.013))
  const x=locksPos.getX(i)
- const cap=(f?.033:.029)-.014*Math.min(1,(x/.079)**2)-.006*T.MathUtils.smoothstep(z,.04,.081)
+ const cap=(f?.034:.032)-.02*Math.min(1,(x/.079)**2)-.008*smooth(z,.04,.081)
  locksPos.setXYZ(i,x*(1-.17*nape),y+cap*T.MathUtils.smoothstep(y,.123,.201),z*(1-.44*nape))
  }
  locks.computeVertexNormals()
@@ -1463,7 +1715,7 @@ function dressPortrait(actor,bank,model,profile,number){
   for(const o of frames)o.visible=glasses&&!far
   hair.color.copy(initialColor)
   if(opts.hair)hair.color.set(opts.hair)
-  strand.color.copy(hair.color)
+  strand.color.copy(hair.color).multiplyScalar(1.82)
   if(full!==original)full.dispose()
   armShape=opts.color?officeArms(Number(opts.cut)||0):bare
   body.geometry=high?closeArms(body,armShape):armShape
@@ -2001,18 +2253,23 @@ function staffFloor(scene,desks,library,limits,resources){
  // A brief glance towards someone beside the chair. Keep the wrists on the keys.
  const bearing=Math.atan2(cam.position.x-at.x,cam.position.z-at.z)-yaw
  const turn=Math.atan2(Math.sin(bearing),Math.cos(bearing))
- const notice=(typing||meeting)&&dist<2.35&&Math.abs(turn)<2.65&&(m.talking||Math.sin(time*1.32)>.48)
+ // Only make eye contact with the selected nearby employee. The
+ // panel must never pause movement, recall or the employee's task clock.
+ const speaking=!!m.live&&m.live===drink.viewingSession&&Math.abs(turn)<2.12&&dist<3
+ const notice=(typing||meeting)&&(speaking||dist<2.35&&Math.abs(turn)<1.6&&Math.sin(time*.83)>.89)
  m.look=T.MathUtils.damp(m.look||0,notice?T.MathUtils.clamp(turn,-.95,.95):0,6,dt)
  const service=activity?.service
  const read=typing?smooth(Math.sin(time*1.13+.26*Math.cos(time*3)),.42,.97):0
  j.Spine1.rotateY(m.look*.22+.023*read)
  if(service)j.Spine1.rotateX(.41*service.lean)
- j.Neck.quaternion.copy(base.Neck);j.Neck.rotateY(m.look*.78+.13*Math.sin(.81*time));j.Neck.rotateX(.07+.055*Math.sin(2*time)-Math.abs(m.look)*.18)
+ j.Neck.quaternion.copy(base.Neck);j.Neck.rotateY(m.look*.78+(typing?.047:.13)*Math.sin(.81*time));j.Neck.rotateX(.07+.055*Math.sin(2*time)-Math.abs(m.look)*.18)
  balance(j,base,walk,local,lean)
  if(!typing&&!service&&!sit)j.Neck.rotateY(T.MathUtils.clamp(turnDelta*.24,-.43,.43))
  if(typing)j.Neck.rotateX(.134*read)
  const pose=deskPose(actor,j,typing&&!m.talking?m.behavior:null,time,poseDt,cam)
- actor.userData.lip.mesh.userData.animate(time,m.talking,dist<2?dist:dist*[1.78,1.24,1][level],pose)
+ const head=actor.userData.lip.mesh
+ const range=Math.hypot(at.x-view.position.x,actor.position.y+1.62-view.position.y,at.z-view.position.z)
+ head.userData.animate(time,speaking||notice,range<2?range:range*[1.78,1.24,1][level],pose,cam)
  if(service){
  j.Neck.quaternion.copy(base.Neck)
  j.Neck.rotateX(.105+.151*service.nod-.238*service.sip-.058*service.swallow)
@@ -2188,7 +2445,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  }
  let offDuty=false
  const drinkDuration=8.7
- let trip='',phase='desk',age=0,index=0,yaw=Math.PI,active=0
+ let trip='',phase='desk',age=0,index=0,yaw=Math.PI,active=0,glance=0
  const at=new V(0,0,-1.58),way=new V()
  drink.lead=at
  const switchTo=name=>{phase=name;age=0}
@@ -2293,7 +2550,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  const typing=alex.visible&&!conference&&phase==='desk'&&(busy||holdDesk>0)
  desks[14].keyboard.release()
  active=T.MathUtils.damp(active,typing?1:0,9,dt)
- b.Neck.quaternion.copy(rest.Neck);b.Neck.rotateY(.21*Math.sin(.77*t)*(1-sip));b.Neck.rotateX(.07+.05*Math.sin(t*2)-sip*.18)
+ b.Neck.quaternion.copy(rest.Neck);b.Neck.rotateY((typing?.052:.21)*Math.sin(.77*t)*(1-sip));b.Neck.rotateX(.07+.05*Math.sin(t*2)-sip*.18)
  b.Spine1.quaternion.copy(rest.Spine1);b.Spine1.rotateX(.02+.012*Math.sin(2*t)+.045*sit+active*.045)
  if(drink.reaction>0){
  const flinch=Math.sin(Math.PI*drink.reaction/.45)
@@ -2301,7 +2558,14 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  }
  balance(b,rest,walk,local,lean)
  const pose=deskPose(alex,b,typing?drink.workPhase:null,t,dt,cam)
- alex.userData.lip.mesh.userData.animate(t,open,cam.position.distanceTo(at),pose)
+ const bearing=Math.atan2(cam.position.x-point.x,cam.position.z-point.z)-yaw
+ const turn=Math.atan2(Math.sin(bearing),Math.cos(bearing))
+ const range=Math.hypot(point.x-cam.position.x,alex.position.y+1.62-cam.position.y,point.z-cam.position.z)
+ const speaking=open&&range<2.8&&Math.abs(turn)<2.12
+ glance=T.MathUtils.damp(glance,speaking?clamp(turn,-.92,.92)*(1-pose.report-pose.wait):0,6,dt)
+ b.Neck.rotateY(glance*.82)
+ b.Neck.rotateX(-Math.abs(glance)*.17)
+ alex.userData.lip.mesh.userData.animate(t,speaking,range,pose,cam)
  const service=!conference&&phase==='pause'&&trip!=='休息'&&trip!=='汇报'?serveMotion(age,drinkDuration-age):null
  cup.visible=!!service?.held
  if(service){
