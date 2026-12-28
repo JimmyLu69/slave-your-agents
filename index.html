@@ -1,0 +1,259 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Slave Your Agents</title>
+<style>
+@font-face{font-family:Fraunces;src:url('/fraunces.woff2') format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:Manrope;src:url('/manrope.woff2') format('woff2');font-weight:200 800;font-display:swap}
+
+#employeeLabels{position:fixed;inset:0;pointer-events:none;overflow:hidden;font:500 12px/17px Manrope,"Microsoft YaHei",sans-serif}
+#employeeLabels>div{position:absolute;top:0;left:0;background:rgba(26,29,31,.87);border:1px solid #fff3;border-radius:7px;padding:5px 9px;box-shadow:0 3px 8px #10151024;white-space:nowrap}
+#employeeLabels>div::after{content:"";position:absolute;bottom:-5px;left:calc(50% - 4px);border:4px solid transparent;border-top-color:#222628;border-bottom:0}
+#employeeLabels>div>div:first-child{display:flex;align-items:center;gap:7px}
+#employeeLabels b{font:750 13px/17px Manrope,sans-serif;color:#dfbd91;letter-spacing:.45px;font-variant-numeric:tabular-nums}
+#employeeLabels .active b{color:#a9dbc0}
+#employeeLabels strong{font-weight:700;max-width:46%;overflow:hidden;text-overflow:ellipsis}
+#employeeLabels span,#employeeLabels>div>div+div{overflow:hidden;text-overflow:ellipsis}
+#employeeLabels span{color:#e2dbce;margin-left:auto;font-size:11px;letter-spacing:.25px}
+#employeeLabels>div>div+div{color:#f3f2ef;margin-top:2px}
+#employeeLabels .focus{border-color:#e3d2b6b3;background:#191b1df2}
+#employeeLabels .far{font-size:11px;opacity:.88;padding:3px 6px}
+#employeeLabels .far>div+div{font-size:11px;color:#e1dfdc}
+*{box-sizing:border-box}body{margin:0;background:#211f1b;color:#fff;font:14px Manrope,"Microsoft YaHei","Microsoft YaHei";overflow:hidden}canvas{display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+header,footer,#prompt,aside{position:fixed}header,footer{left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:24px 3%;pointer-events:none}
+header{top:0;background:linear-gradient(#12110fb0,transparent)}footer{bottom:0;background:linear-gradient(transparent,#12110fc1);font-size:13px}
+b{font:500 26px Fraunces,Georgia,serif;letter-spacing:-.9px}small{font:500 12px Manrope,"Microsoft YaHei";letter-spacing:.7px;color:#e3ded3}button,kbd,#state,textarea{font:inherit;color:inherit;border:1px solid #ffffff35;border-radius:7px;background:#25231fe8;padding:10px 15px}
+button{pointer-events:auto;cursor:pointer}button:hover{filter:brightness(1.35);border-color:white}button:disabled{opacity:.45;cursor:default}
+kbd{padding:4px 7px;border-radius:5px;font:600 12px Manrope,"Microsoft YaHei"}#state{color:#ede4d4}#prompt{bottom:14%;left:50%;transform:translateX(-50%);box-shadow:0 6px 30px #282622ce;white-space:nowrap;padding:14px 21px}#prompt kbd,.primary{background:#eee2c9;color:#211f1b;font-weight:bold}
+aside{right:14px;top:14px;bottom:14px;width:min(480px,calc(100% - 28px));padding:22px;background:#292824fc;border:1px solid #ffffff30;border-radius:12px;box-shadow:0 12px 60px #0006;overflow:auto}
+aside:not([hidden]){display:flex;flex-direction:column;gap:14px}h2{margin:0}#close{float:right}textarea{width:100%;resize:vertical;min-height:94px;outline-color:#e3ded3}#path{color:#e3ded3;overflow-wrap:anywhere;font:13px monospace}pre{flex:1;overflow:auto;background:#191918;color:#e3ded3;border-radius:7px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:145px;font:13px/1.65 Consolas,monospace;margin:0}#error{color:#ffae93}button.active{color:#e3ded3;border-color:#e3ded3}
+@media(max-width:680px){footer span,header small{display:none}}
+#clock{font:600 13px Manrope,"Microsoft YaHei";background:#282622ce;padding:10px;border-radius:8px}
+#guide{position:fixed;left:3%;top:86px;display:flex;gap:6px;flex-wrap:wrap;max-width:95%}
+#guide button{font-size:12px;padding:8px 11px;background:#282622ce}
+#note{position:fixed;top:132px;left:3%;padding:7px 12px;background:#282622ce;border-radius:8px;font-size:12px}
+#tour{position:fixed;left:3%;top:130px;background:#282622ce;border-radius:14px;padding:12px;width:min(355px,92vw);max-height:60vh;overflow:auto;z-index:3}
+#tour button{width:100%;margin:3px 0;text-align:left}
+#prompt{bottom:16%}#prompt[hidden],#note:empty{display:none}
+@media(max-width:720px){#clock{font-size:10px}header{padding-top:14px}#guide{top:68px}#state{padding:7px}}
+#viewer{background:#24221f;color:white;max-width:85vw;max-height:88vh;border:1px solid #e3ded3;border-radius:15px}#viewer::backdrop{background:#100f0ecc}#result{max-width:78vw;max-height:59vh}#content:empty{display:none}#output{overflow-wrap:anywhere;color:#e3ded3}
+#tour{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(780px,94vw);max-height:85vh;background:#262420fa;border:1px solid #7a6e59;box-shadow:0 22px 80px #0007;padding:21px}
+#tour:not([hidden]){display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:7px}
+#tour button{font-size:13px;grid-column:span 4;grid-row:3;white-space:pre-line;line-height:1.9;text-align:center;background:#36342f;padding:9px 0;border-radius:7px;margin:0}
+#tour button:hover{background:#5b5345}
+#tour button:nth-of-type(6){grid-area:2/1/3/-1;color:#e3ded3;background:linear-gradient(120deg,#554e41,#413d36);border-top:2px solid #e3ded3}
+#tour button:nth-of-type(7){grid-area:5/1/6/10;color:#e3ded3;background:#5b4738}
+#tour button:nth-of-type(n+8){grid-row:6;grid-column:span 5;min-height:79px;background:#43433b}
+#tour strong,#tour span{grid-column:1/-1;letter-spacing:1px}
+#tour strong{grid-row:1;padding:5px 0 12px}
+#tour span{grid-row:4;color:#e3ded3;text-align:center;padding:9px;font-size:12px}
+#tour em{grid-area:5/10/6/-1;text-align:center;align-self:center;color:#e3ded3;font-style:normal}
+#tour i{float:right;color:#e3ded3;font:12px Manrope,"Microsoft YaHei";cursor:pointer}
+#tour .here{outline:2px solid #e8bc77}
+#tour .here:after{content:'  •';color:#e8bc77}
+@media(max-width:650px){#tour{padding:10px;gap:3px}#tour button{font-size:10px;overflow-wrap:anywhere}}
+header{padding:18px 2.4% 40px;text-shadow:0 1px 4px #1117}
+#clock,#state{background:none;border:none;padding:0}
+#clock{margin-left:auto;margin-right:24px;font-variant-numeric:tabular-nums;letter-spacing:.3px}
+#guide{left:2.4%;top:62px;gap:0;background:#201f1cda;border-radius:8px;padding:4px;box-shadow:0 3px 14px #0002}
+#guide button{background:none;border:none;color:#f4f0e9;border-radius:5px;padding:7px 12px;font-size:13px}
+#guide button:hover{background:#ffffff28}
+#guide #map{background:#ede6d8;color:#29251f;font-weight:600}
+#note{left:2.4%;top:112px}
+#prompt{background:#22211ee8;border:1px solid #fff2;padding:12px 18px}
+#prompt kbd{background:#f4f0e7}
+#manage{background:#24221edd;white-space:nowrap}
+#staffCount{white-space:nowrap}
+@media(min-width:681px) and (max-width:1130px){footer span:first-child{font-size:11px;line-height:2.1}footer kbd{font-size:11px;padding:2px 4px}footer #manage{padding:8px}}
+#tour,#viewer,aside{box-shadow:0 20px 60px #0005}
+@media(max-width:625px){b{font-size:17px}#clock{margin:0 4px;font-size:10px}#state{font-size:11px}#guide button{font-size:12px;padding:6px 7px}}
+#tour button:nth-of-type(n+12){grid-column:span 4;grid-row:7;min-height:35px;background:#544c40}
+#tour button:nth-of-type(n+17){grid-row:8;grid-column:span 6}
+#tour button:nth-of-type(19){grid-column:span 8}
+#tour button:nth-of-type(n+20){grid-row:9;grid-column:span 6}
+#tour button:nth-of-type(n+20){grid-column:span 4}
+#tour button:is(:nth-of-type(1),:nth-of-type(5)){transform:translateY(-9px)}
+#tour button:is(:nth-of-type(2),:nth-of-type(4)){transform:translateY(-4px)}
+body.examining :is(header,footer,#ammo,#note,#guide,#prompt){visibility:hidden}
+body.examining canvas{cursor:none}
+body.examining:after{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 39%,#0b0e151f 77%,#04070d59)}
+body.sighting :is(header,footer,#note,#guide,#prompt){visibility:hidden}
+body.sighting:after{content:"";position:fixed;inset:0;background:radial-gradient(ellipse at center,transparent 44%,#0d10133d 85%,#070b1066);pointer-events:none}
+#confirmed{position:fixed;pointer-events:none;width:32px;height:32px;transform:translate(-50%,-50%) rotate(45deg);filter:drop-shadow(0 1px 2px #150800)}
+#confirmed:before,#confirmed:after{position:absolute;content:"";width:100%;height:2px;top:15px;background:linear-gradient(90deg,#fff6ec 24%,transparent 24% 76%,#fff6ec 76%)}
+#confirmed:after{transform:rotate(90deg)}
+#reticle{position:fixed;left:50%;top:50%;pointer-events:none;width:9px;height:9px;border:2px solid white;transform:translate(-50%,-50%);border-radius:100%;box-shadow:0 0 3px #0009}
+#colleague{width:min(430px,92vw);background:#282823;color:#f7f2e7;border:1px solid #827a69;border-radius:18px;padding:26px}
+#colleague::backdrop{background:#0c101447}
+#colleague h2{margin:10px 0}
+#colleague p{color:#dac7a5}
+#colleague pre{white-space:pre-wrap;max-height:25vh;overflow:auto}
+#colleague textarea{box-sizing:border-box;margin-bottom:14px}
+#dismissStaff{float:right}
+#staffCount{padding:0 8px;font-size:12px;color:#e7dbc5}
+#tour button:nth-of-type(n+25){grid-row:10;grid-column:span 4;background:#244051}
+#tour button:nth-of-type(-n+5){transform:none}
+#projectsPanel{width:min(630px,90vw);background:#192432;color:#f4f5f8;padding:25px;border:1px solid #405066;border-radius:16px;max-height:78vh}
+#projectsPanel::backdrop{background:#08101ca6}
+#projectsPanel h2{margin:0 0 8px;font-size:22px}
+#projectsPanel small,#syncNote{font-size:13px;color:#b7c7d7}
+#leaveProjects{float:right}
+#projectRows button{width:100%;text-align:left;padding:13px;margin:4px 0;background:#26374a;white-space:pre-line;color:white;line-height:1.7;overflow-wrap:anywhere}
+#projectRows strong{font:600 16px Manrope,"Microsoft YaHei"}
+#projectRows span{float:right;font-size:12px;color:#bdd0e4}
+#projectRows div{font-size:13px;color:#c9d7e6;margin-top:5px}
+#projectRows button:hover{background:#364e66}
+#assignment:not([hidden]){display:flex;gap:10px;margin-bottom:12px}
+#assignment label{font-size:13px;flex:1;min-width:0}
+#assignment input,#assignment select{display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:9px;border-radius:6px;border:1px solid #756f64;color:white;background:#36342f}
+#review,#playback{border:1px solid #444b50;color:#ecefed;background:#191d20;padding:0;width:min(1200px,95vw);border-radius:14px;max-height:94vh;box-shadow:0 26px 100px #0009}
+#review::backdrop,#playback::backdrop{background:#070b10cc;backdrop-filter:blur(7px)}
+#review .bar,#playback .bar{display:flex;align-items:center;gap:10px;padding:13px 18px;flex-wrap:wrap}
+#review .bar strong,#playback .bar strong{flex:1;overflow-wrap:anywhere}
+#review button,#playback button{background:#32383c;padding:8px 13px;font-size:13px}
+#review .accent{background:#c4e6d5;color:#162821;font-weight:600}
+#review main{display:grid;grid-template-columns:minmax(0,1fr) 305px;border-block:1px solid #393e40}
+#portfolio{background:#0b0e10;display:grid;grid-template-rows:minmax(0,1fr) auto;height:min(65vh,660px);min-width:0}
+#review img{width:100%;height:100%;object-fit:contain;min-height:0;cursor:zoom-in}
+#imageArea{position:relative;min-height:0;overflow:hidden;touch-action:none;user-select:none}
+#imageArea img.zoom{cursor:grab}
+#imageArea img.zoom:active{cursor:grabbing}
+#imageTools{position:absolute;bottom:12px;right:12px;background:#14191eea;border:1px solid #ffffff30;display:flex;align-items:center;padding:3px;gap:3px;border-radius:10px}
+#review #imageTools button{padding:5px 9px;background:transparent;border:0}
+#review #imageTools button:hover{background:#455263}
+#zoomReset{min-width:65px;font-variant-numeric:tabular-nums}
+#reportBody{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.75 Consolas,'Microsoft YaHei';overflow:auto;background:#f6f3eb;color:#272723;padding:5%}
+#reviewInfo{padding:20px;display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere;overflow:auto;max-height:min(65vh,660px)}
+#reviewInfo h2{font-size:24px;line-height:1.3}
+#reviewInfo small,#fileMeta,#review small{color:#a7b4b6}
+#fileMeta{background:#13171a;padding:14px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px}
+#fileTitle{font-size:14px;flex:1;color:white;overflow-wrap:anywhere}
+#review p{margin:0;line-height:1.7;white-space:pre-line}
+#review select,#review input{font:inherit;color:#e3e9eb;background:#101416;border:1px solid #424c53;border-radius:6px;width:100%;padding:9px}
+#review details{border-top:1px solid #393e40;padding-top:12px}
+#review summary{cursor:pointer}
+#review details>*{margin-bottom:9px}
+#reviewMessage{color:#f2c695;font-size:13px}
+#playback{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;background:#101416;overflow:hidden}
+#playback[open]{display:flex;flex-direction:column}
+#playback .bar{padding:5px 12px;font-size:13px}
+#playback iframe{width:100%;flex:1;min-height:0;border:0;display:block}
+#playback #exitBuild{background:#d4f4e9;color:#182721}
+@media(max-width:800px){#review main{grid-template-columns:1fr}#portfolio{height:45vh}#reviewInfo{max-height:none}#review .bar{padding:9px}}
+body.caseView :is(header,footer,#note,#guide,#prompt){display:none}
+#caseBar:not([hidden]){position:fixed;bottom:3vh;left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center;padding:8px;border:1px solid #ffffff35;border-radius:13px;background:#11191deb;box-shadow:0 12px 44px #0d171b66}
+#caseBar span{padding:0 10px;font-size:13px;color:#c9d5d7}
+#caseBar button{padding:8px 12px;font-size:13px;background:#2b353a}
+#caseBar button[aria-pressed=true]{background:#e5eee9;color:#152723}
+#caseBar button:last-child{border-color:#acbeba}
+#beltPanel:not([hidden]){position:fixed;bottom:max(76px,11vh);left:50%;transform:translateX(-50%);width:min(388px,94vw);padding:15px 18px;background:#191b19f5;border:1px solid #fff3;border-radius:16px;box-shadow:0 6px 28px #100e0b52;z-index:2;font-variant-numeric:tabular-nums}
+#beltPanel div{display:flex;align-items:center;gap:8px}
+#beltPanel strong{font-size:27px;font-weight:600;color:#f4eedf;line-height:1}
+#beltPanel small{font-size:12px;color:#d1cabb;letter-spacing:0}
+#beltInfo{margin-left:auto}
+#beltPanel button{padding:7px 10px;min-width:36px;background:#373a36;border:1px solid #fff1}
+#beltPanel button[aria-pressed=true]{background:#e8e0cf;color:#27241d}
+#beltPanel input{flex:1;min-width:0;accent-color:#e9d3a2;cursor:pointer}
+#beltPanel div:nth-child(2){margin:12px 0}
+#beltPanel div:nth-child(2) button{font-size:20px;line-height:1}
+#beltPanel div:last-child button{flex:1;font-size:12px;white-space:nowrap;padding:8px 4px}
+#beltPanel #beltStop{color:#ffc9bc;background:#65382d}
+#ammo{position:fixed;pointer-events:none;bottom:74px;right:3vw;color:white;text-shadow:0 2px 5px #121312;background:linear-gradient(110deg,#14141460,#131517c4);border-radius:5px;padding:5px 12px 8px;font-variant-numeric:tabular-nums}
+#ammo b{font-size:26px;margin-right:10px}
+#ammo small{letter-spacing:1px}
+#ammo.low b{color:#ffb084}
+#ammo:after{content:'';display:block;height:2px;background:linear-gradient(90deg,#fff var(--level),#ffffff32 var(--level))}
+</style>
+<div id="ammo" hidden><b></b><small></small></div>
+<header><div><b>Slave Your Agents</b></div><span id="clock"></span><span id="state">连接中</span></header>
+<style>
+#vinyl{width:min(405px,82vw);border:1px solid #ffffff20;border-radius:20px;background:#202021;color:#fffaf0;padding:26px;box-shadow:0 24px 90px #0006}
+#vinyl::backdrop{background:#1119235e}
+#vinyl button,#vinyl select{background:#343437;border:1px solid #ffffff18;color:inherit;border-radius:9px;padding:10px 14px;font:inherit;cursor:pointer}
+#vinyl button:disabled{opacity:.42;cursor:default}
+#vinyl .rack{display:flex;align-items:center;gap:9px;margin:15px 0}
+#vinyl :is(select,input){flex:1;max-width:100%;accent-color:#d9c39c}
+#vinyl .record{flex:none;width:90px;height:90px;border-radius:50%;background:radial-gradient(circle,#e2d8bf 0 2px,#a45238 2px 16px,transparent 17px),conic-gradient(transparent,#ffffff27,transparent 31%,transparent 54%,#ffffff23,transparent 90%),repeating-radial-gradient(#0d0d0d 0 1px,#202020 1px 2px);box-shadow:0 4px 12px #0005}
+#vinyl strong{font-size:19px;overflow-wrap:anywhere}#vinyl output{display:block;color:#e7cfaa;font-size:13px}
+#vinyl .controls button{flex:1}#vinyl #vinylToggle{background:#e4d7bb;color:#211e1b}
+#vinyl small{display:block;font-size:12px;line-height:1.7}#vinyl label{display:flex;gap:14px}
+body:has(#deskStyles[open])>:not(canvas,style,script,#deskStyles){visibility:hidden!important}
+#deskAgent{background:#363733;border:1px solid #fff3;color:#fff;padding:10px;border-radius:7px;font:inherit}
+#agentInfo{line-height:1.6;letter-spacing:0;color:#d9d6c7}
+#deskStyles{position:fixed;inset:auto 0 18px;margin:0 auto;background:#f8f6f1;color:#292925;border:1px solid #fff9;border-radius:17px;width:min(740px,96vw);max-height:50vh;padding:16px 20px;box-shadow:0 14px 44px #140d0940}
+#deskStyles::backdrop{background:linear-gradient(transparent 45%,#19171155)}
+#deskStyles .row{display:flex;gap:9px;align-items:center}
+#deskStyles .row strong{font-size:17px;margin-right:auto;white-space:nowrap}
+#deskStyles select,#deskStyles button{font:inherit;color:inherit;border:1px solid #dcd8d1;background:transparent;padding:7px 12px;border-radius:8px}
+#deskStyles select{min-width:0;width:min(294px,51vw);text-overflow:ellipsis;cursor:pointer}
+#deskStyles button:hover{background:#eae7e1;filter:none}
+#deskSamples{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:13px 0}
+#deskSamples button{position:relative;padding:7px 4px 9px;font-weight:650;line-height:1.45}
+#deskSamples button[aria-pressed=true]{border-color:#2b5045;box-shadow:inset 0 0 0 1px #2b5045;background:#e7eee8}
+#deskSamples button[aria-pressed=true]::after{content:'✓';position:absolute;right:8px;top:7px;font-size:12px;color:#244d3f}
+#deskSamples i{display:block;margin:4px auto 6px;width:48px;height:12px;border-radius:3px;background:var(--tone);box-shadow:0 3px var(--edge)}
+#deskStyles small{font-size:12px;color:#69665f;letter-spacing:0}
+#deskSamples small{display:block;font-size:11px}
+#deskCaption{margin-right:auto}
+#deskStyles #saveDesk{background:#24483c;border-color:#24483c;color:white;padding-inline:21px}
+#deskStyles #saveDesk:hover{background:#335f51}
+@media(max-width:600px),(max-height:620px){#deskStyles{padding:10px;bottom:6px}#deskSamples{gap:4px;margin:7px 0}#deskSamples small,#deskCaption{display:none}#deskSamples i{width:28px}#deskStyles #resetDesk{margin-right:auto}#deskStyles button,#deskStyles select{font-size:12px;padding:6px}}
+</style>
+<dialog id="deskStyles" aria-label="办公桌款式">
+ <div class="row"><strong>办公桌</strong><select id="deskStaff" aria-label="选择员工"></select></div>
+ <div id="deskSamples" role="group" aria-label="桌型预览"></div>
+ <div class="row"><small id="deskCaption">款式跟随员工，换座后保留</small><button id="resetDesk">默认款</button><button id="cancelDesk">取消</button><button id="saveDesk">保存</button></div>
+</dialog>
+<dialog id="vinyl" aria-label="休息室黑胶唱片机">
+<button id="vinylClose" style="float:right">关闭</button><b>Listening Room</b>
+<div class="rack"><div class="record"></div><div><strong id="song">休息室唱片机</strong><small id="artist"></small></div></div>
+<div class="rack"><select id="playerApp" aria-label="本地播放器"><option value="spotify">Spotify</option><option value="apple">Apple Music</option><option value="netease">网易云音乐</option><option value="qq">QQ 音乐</option><option value="soda">汽水音乐</option></select><button id="refreshMedia">连接</button></div>
+<div class="rack controls"><button data-media="previous">上一曲</button><button id="vinylToggle" data-media="play">播放</button><button data-media="next">下一曲</button></div>
+<label>应用音量<input id="appGain" type="range" min="0" max="100" disabled><span id="gainText">—</span></label>
+<br><output id="mediaStatus" aria-live="polite"></output><small>请先在本机播放器中打开歌曲。音量仅控制该应用在默认输出设备上的音频会话。</small>
+</dialog>
+<footer><span><kbd>W A S D</kbd> 移动　<kbd>Shift</kbd> 奔跑　<kbd>C</kbd> 蹲　<kbd>Space</kbd> 跳 / 持械使用　<kbd>V</kbd> 视角　<kbd>N</kbd> 工号　<kbd>H</kbd> <span id="watchKey">看手</span>　 单击捕获鼠标 · Esc 释放　 <kbd>R</kbd> <span id="resetKey">归位</span></span><span id="staffCount"></span><button id="manage">工位管理　 Tab</button></footer>
+<section id="beltPanel" aria-label="跑步机调速" hidden>
+<div><strong id="beltSpeed">6.0</strong><small>km/h</small><small id="beltTarget"></small><small id="beltInfo"></small></div>
+<div><button id="beltSlower" aria-label="减速">−</button><input type="range" id="beltRange" aria-label="目标速度（公里每小时）" min="2" max="18" step="0.5" value="6"><button id="beltFaster" aria-label="加速">+</button></div>
+<div><button data-pace="5">步行 5</button><button data-pace="9">慢跑 9</button><button data-pace="14">快跑 14</button><button id="beltStop">结束 E</button></div>
+</section>
+<button id="prompt"><kbd>E</kbd>　与 Alex 对话</button>
+<div id="guide"><button id="vinylOpen">黑胶</button><button id="graphics" title="点击切换画质">画质 · 中</button><button id="map">楼层导航　M</button><button id="projects">项目席位</button><button id="styleDesk">办公桌　B</button><button id="inspect">查验成果　I</button><button data-trip="咖啡">Alex 喝咖啡</button><button data-trip="饮水">饮水</button><button data-trip="休息">休息</button></div>
+<div id="note">正在加载曼哈顿总部…</div><div id="tour" hidden><strong>曼哈顿总部　/　理科研究团队 · 60 席<i id="hideMap">关闭　×</i></strong><span>←　主通道　•　点击区域前往　→</span><em>接待区　/　东侧电梯厅</em></div>
+<section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
+<div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden><div><button id="close">关闭　Esc</button><small>陈致远 · Alex　华裔 · 计算机科学专业 · 程序分析</small><h2>任务派发</h2></div>
+<label for="deskAgent">本机 Agent</label><select id="deskAgent"><option>Codex</option><option>Claude</option><option>Antigravity</option><option value="DeepSeek">DS · DeepSeek</option></select><small id="agentInfo"></small>
+<div id="path"></div>
+<textarea maxlength="16000" placeholder="描述一个新任务。每次独立运行，可修改项目文件。"></textarea>
+<div><button id="run" class="primary">派发任务</button> <button id="urge">督促干活</button> <button id="steer">追加指令</button> <button id="stop">休息并中断</button> <span id="error"></span></div>
+<div><button class="active" id="log">实时输出</button> <button id="diff">Git 改动</button> <button id="inspectAlex">查验成果</button></div>
+<button hidden id="output"></button><pre></pre><div>关闭面板后任务继续运行。停止不会撤销文件改动。</div></aside>
+<dialog id="projectsPanel">
+<button id="leaveProjects">关闭　×</button><h2>项目席位</h2>
+<p id="syncNote"></p><div id="projectRows"></div>
+<small>点击项目可前往工作室。靠近模拟员工按 E，选择项目并委派任务即可调座。</small>
+</dialog>
+<dialog id="colleague">
+<button id="dismissStaff">关闭</button><button id="inspectStaff">查验成果</button> <small id="teamLabel"></small>
+<h2 id="staffName"></h2><small id="specialty"></small><p id="workState"></p><pre id="conversation"></pre>
+<div id="assignment"><label>项目<input id="projectName" list="projectNames" maxlength="65" placeholder="选择或输入项目"></label><datalist id="projectNames"></datalist>
+<label>模拟 Agent<select id="provider"><option>Claude</option><option>Codex</option><option>Antigravity</option><option value="DeepSeek">DS · DeepSeek</option></select></label></div>
+<textarea id="direction" maxlength="2000" placeholder="输入任务或追加指令，仅模拟，不调用模型"></textarea>
+<button id="assign" class="primary">委派任务</button> <button id="break">休息并中断</button>
+</dialog>
+<dialog id="viewer"><button id="dismiss">关闭</button><img id="result" hidden><pre id="content"></pre></dialog>
+<dialog id="review" aria-label="项目成果">
+<div class="bar"><strong>项目成果　 /　<span id="reviewTitle"></span></strong><button id="prevReport">←　A</button><span id="reportCount"></span><button id="nextReport">D　→</button><button id="leaveReview">返回　E</button></div>
+<main><section id="portfolio"><div id="imageArea" hidden><img id="reportImage" draggable="false" hidden alt="项目截图"><div id="imageTools"><button id="zoomOut" aria-label="缩小">−</button><button id="zoomReset" title="适应窗口">100%</button><button id="zoomIn" aria-label="放大">＋</button></div></div><div id="reportBody"></div>
+<div id="fileMeta"><strong id="fileTitle"></strong><span id="reportTime"></span><button id="verifyReport" hidden>标记验收</button><button id="forgetReport" hidden>移除</button></div></section>
+<section id="reviewInfo"><small id="reviewLabel"></small><h2 id="reviewName"></h2><select id="reviewProjects" aria-label="选择项目"></select><p id="reviewStatus"></p>
+<button id="talkReport">对话与派单</button>
+<button id="playReport" class="accent"></button>
+<details id="binding"><summary>绑定本机试玩</summary>
+<small>Alex 的游戏墙自动读取当前项目的 play/index.html。可用本机网页地址覆盖，清空后恢复自动读取。</small>
+<input id="buildURL" type="url" placeholder="http://localhost:5173/" aria-label="本机试玩地址"><button id="saveBuild">保存</button></details>
+<small id="privacy"></small><p id="reviewMessage" role="status"></p></section>
+</main>
+<div class="bar"><button id="captureReport">截取现场</button><button id="importReport">导入截图 / 报告</button>
+<input hidden id="reviewFiles" type="file" multiple accept="image/jpeg,image/png,image/webp,.md,.txt,.log,.json"><small>手动归档仅保存在当前浏览器</small></div>
+</dialog>
+<dialog id="playback" aria-label="本机试玩"><div class="bar"><strong id="playTitle"></strong><small>若项目禁止嵌入，请在新标签页打开</small><button id="separateBuild">新标签页打开</button><button id="exitBuild">返回办公室</button></div><iframe title="项目试玩" sandbox="allow-scripts allow-pointer-lock" referrerpolicy="no-referrer"></iframe></dialog>
+<script type="module"   src="/room.js"></script></html>

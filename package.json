@@ -1,0 +1,23 @@
+{
+  "name": "slave-your-agents",
+  "version": "1.0.0",
+  "description": "A local-first Three.js office for coding agents and playable project previews",
+  "scripts": {
+    "start": "node server.mjs",
+    "setup": "node launch.mjs",
+    "test": "node activity-check.mjs && node smoke.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^6.0.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "playwright-core": "^1.56.1",
+    "three": "^0.180.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

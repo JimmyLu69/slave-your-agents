@@ -1,0 +1,2454 @@
+import {figure,portrait,dressPortrait} from './community.js'
+import {clone} from './SkeletonUtils.js'
+import {playerHands,weight,manicure,refineFingers} from './hands.js'
+import * as T from './three.module.js'
+import {GLTFLoader} from './GLTFLoader.js'
+
+const V=T.Vector3,Q=T.Quaternion
+const pos=o=>o.getWorldPosition(new V())
+function aim(b,child,dir){
+ const q=b.getWorldQuaternion(new Q())
+ const change=new Q().setFromUnitVectors(pos(child).sub(pos(b)).normalize(),dir.normalize())
+ b.quaternion.copy(b.parent.getWorldQuaternion(new Q()).invert().multiply(change).multiply(q))
+}
+function reachArm(joint,goal,pole){
+ const shoulder=pos(joint('Arm')),elbow=pos(joint('ForeArm')),wrist=pos(joint('Hand'))
+ const upper=shoulder.distanceTo(elbow),lower=elbow.distanceTo(wrist)
+ const axis=goal.clone().sub(shoulder),distance=T.MathUtils.clamp(axis.length(),Math.abs(upper-lower)+.003,upper+lower-.002)
+ axis.normalize()
+ pole.addScaledVector(axis,-axis.dot(pole)).normalize()
+ const along=(upper*upper-lower*lower+distance*distance)/(2*distance)
+ aim(joint('Arm'),joint('ForeArm'),axis.clone().multiplyScalar(along).addScaledVector(pole,Math.sqrt(Math.max(0,upper*upper-along*along))))
+ aim(joint('ForeArm'),joint('Hand'),shoulder.addScaledVector(axis,distance).sub(pos(joint('ForeArm'))))
+}
+function bones(root){
+ const dict={}
+ root.traverse(o=>{if(o.isBone)dict[o.name.replace('mixamorig','')]=o})
+ return dict
+}
+// Solve seated thigh pitch once per rig using bind-pose footwear and shin length.
+// Offsets include the lowest shoe vertex and the tilt of the sole when seated.
+function deskLegs(actor,j,model,shift){
+ const offset=({0:-.005,1:0,2:-.001,6:-.001,7:-.001,9:-.012,10:0,11:.009,13:-.006,14:0,15:-.004})[model]
+ const scale=actor.scale
+ const left=pos(j.LeftUpLeg),knee=pos(j.LeftLeg),foot=pos(j.LeftFoot)
+ const toe=pos(j.LeftToeBase).sub(foot).divide(scale)
+ const thigh=left.clone().sub(knee).divide(scale).length()
+ const shin=knee.clone().sub(foot).divide(scale).length()
+ const ankle=foot.y/scale.y-offset+.004+Math.max(0,scale.z/scale.y-1)*.04
+ const drop=T.MathUtils.clamp(((left.y+shift)/scale.y-ankle-shin/Math.hypot(1,.07))/thigh,-.3,.44)
+ // The same sole calibration applies when standing. Keep the pelvis at its
+ // previously fitted seat height when the legs fold.
+ const ground=({0:.011,1:.006,2:.006,6:.005,7:.005,9:.012,10:.007,11:-.001,13:.009,14:.008,15:.005})[model]
+ const length=(thigh+shin)*scale.y
+ // Shoe geometry measured in bind pose (ankle height, rear and front supports).
+ const [sole,heel,tip]=({0:[130,-67,243],1:[126,-89,284],2:[126,-87,282],6:[127,-75,272],7:[127,-74,263],
+ 9:[136,-79,208],10:[127,-36,217],11:[117,-77,231],13:[128,-94,210],14:[127,-63,251],15:[94,-66,235]})[model]||[127,-76,268]
+ return {ground,sole:sole*.001,heel:heel*.001,tip:tip*.001,track:Math.abs(left.x)+.015,thigh:thigh*scale.y,shin:shin*scale.y,length,pitch:-drop*Math.sqrt((1+.075**2)/(1-drop*drop)),toe:toe.y/Math.hypot(toe.x,toe.z)}
+}
+// Rest the hand just outside the thigh. Leave a small, backward bend at
+// the elbow instead of forcing every wrist to the same point above the hip.
+function relaxedArm(actor,bone,s,local,time){
+ const shoulder=pos(bone('Arm')),elbow=pos(bone('ForeArm')),wrist=pos(bone('Hand'))
+ const span=shoulder.distanceTo(elbow)+elbow.distanceTo(wrist)
+ const half=Math.abs(actor.worldToLocal(shoulder.clone()).x)
+ const sway=.008*Math.sin(time*1.36+s)
+ const hem=actor.userData.hemClearance
+ const spread=T.MathUtils.clamp(hem-half,.043,.176)*actor.scale.x
+ const forward=.044+sway
+ const drop=Math.sqrt((span*.985)**2-spread**2-forward**2)
+ const goal=shoulder.add(local(new V(s*spread,-drop,forward)))
+ reachArm(bone,goal,local(new V(s*.36,0,-1)))
+ aim(bone('Hand'),bone('HandMiddle1'),local(new V(-s*.073,-1,.16+sway)))
+}
+function fingers(b,side,amount,t){
+ const thumb=b[side+'HandThumb1']
+ if(thumb?.userData.beforeTyping)thumb.quaternion.copy(thumb.userData.beforeTyping)
+ const sign=side==='Left'?1:-1
+ for(const [i,name] of ['Index','Middle','Ring','Pinky'].entries()){
+ for(let k=1;k<=3;k++){
+ const joint=b[side+'Hand'+name+k]
+ if(!joint)continue; const rest=joint.userData.rest??=joint.quaternion.clone()
+ joint.quaternion.copy(rest).multiply(new Q().setFromAxisAngle(new V(0,0,1),sign*(amount+.055*Math.sin(t+i*2))))
+ }}
+}
+// One normalized cycle = two steps. CMU clips sampled at 120 Hz have
+// different left strikes, at frames 46/126 and 78/88. Rephase before mixing.
+const smooth=T.MathUtils.smoothstep, clamp=T.MathUtils.clamp, mix=T.MathUtils.lerp
+const rad=Math.PI/180,upAxis=new V(0,1,0)
+function cycleValue(track,phase,i){
+ const n=track.length,f=(phase+2)%1*n,a=Math.floor(f),t=f-a
+ // Periodic Catmull-Rom. The same tangent is used either side of the seam.
+ const p=track[(a+n-1)%n][i],q=track[a][i],r=track[(a+1)%n][i],s=track[(a+2)%n][i]
+ return q+.5*t*(r-p+t*(2*p-5*q+4*r-s+t*(3*(q-r)+s-p)))
+}
+function record(g,phase,i){
+ const w=cycleValue(g.walk,phase+46/126,i)
+ return g.run?mix(w,cycleValue(g.jog,phase+78/88,i),g.run):w
+}
+function gait(actor,legs,takes,distance,dt,enabled=true,belt=false){
+ const g=actor.userData.gait??={phase:0,weight:0,speed:0,feet:[{},{}]}
+ const speed=Math.min(8,Math.abs(distance)/Math.max(dt,.00001))
+ if(!enabled){g.weight=0;g.speed=0}
+ const moving=enabled&&speed>.015
+ g.weight=T.MathUtils.damp(g.weight,moving?1:0,16,dt)
+ if(g.weight<.002)g.weight=0
+ if(g.weight>.999)g.weight=1
+ if(!g.weight){
+ g.bob=g.twist=g.sway=g.lean=g.run=g.speed=0
+ for(const f of g.feet)f.anchor=null
+ return g
+ }
+ if(moving)g.speed=g.speed?T.MathUtils.damp(g.speed,speed,15,dt):speed
+ const v=g.speed
+ g.run=smooth(v,1.75,2.55)
+ const lengthScale=Math.sqrt(legs.length/.89)
+ // cadence in steps/min, stride in metres (same foot to same foot).
+ g.cadence=mix(clamp(114+34*(v-1.3),85,134),clamp(164+12*(v-3),152,225),g.run)/lengthScale
+ g.stride=v*120/g.cadence
+ g.phase=(1+g.phase+(moving?distance/Math.max(.15,g.stride):0))%1
+ g.walk=takes['07_01'];g.jog=takes['09_01']
+ g.belt=belt
+ g.stance=mix(.60,clamp(.745/g.stride,.17,.39),g.run)
+ g.lean=rad*mix(2.5,clamp(5+(v-2.4)*1.32,5,12),g.run)*g.weight
+ g.sway=Math.sin(g.phase*2*Math.PI)*g.weight
+ g.twist=Math.cos(g.phase*2*Math.PI)*g.weight
+ const step=Math.cos(4*Math.PI*(g.phase-g.stance*.5))
+ // Low at double support in walking, low at mid-stance when running.
+ const half=g.phase%.5
+ const spring=half<g.stance?-.061-.019*Math.sin(Math.PI*half/Math.min(.5,g.stance))**2:
+ -.061+.076*smooth(.5-g.stance,0,.23)*Math.sin(Math.PI*(half-g.stance)/(.5-g.stance))**2
+ g.bob=mix(-.037+.027*step,spring,g.run)*g.weight
+ return g
+}
+function balance(j,base,g,local,lean){
+ const pelvis=j.Hips
+ const center=pelvis.userData.neutral??=pelvis.position.clone()
+ pelvis.position.copy(center)
+ pelvis.quaternion.copy(base.Hips)
+ if(g.weight){
+ const world=pos(pelvis).add(local(new V(.021*g.sway,0,0)))
+ pelvis.position.copy(pelvis.parent.worldToLocal(world))
+ pelvis.rotateY(-.078*g.twist)
+ pelvis.rotateZ(-.026*g.sway)
+ }
+ const chest=.087*(g.weight?Math.cos(2*Math.PI*(g.phase-.045))*g.weight:0)
+ j.Spine1.rotateY(.078*g.twist+chest)
+ j.Spine1.rotateZ(.035*g.sway)
+ j.Spine1.rotateX(g.lean+lean)
+ j.Neck.rotateY(-chest)
+ j.Neck.rotateZ(-.009*g.sway)
+ j.Neck.rotateX(-.6*lean-.78*g.lean)
+}
+// Active upper-body ragdoll. The hips and feet remain controlled by the
+// navigation rig so that recovery can lead straight into the return run.
+function brace(actor,j,dt,home,seated,local){
+ const r=actor.userData.physics
+ if(!r)return
+ r.age+=dt
+ if(home)r.home=(r.home||0)+dt
+ const calm=1-smooth(r.home||0,.48,1.31)
+ if(!calm){delete actor.userData.physics;return}
+ const protect=smooth(r.age,.048,.387)*calm
+ const gait=actor.userData.gait
+ const step=(gait?.phase||0)*Math.PI*2,pace=gait?.weight||0
+ const sway=Math.sin(step)*pace
+ const breath=Math.sin(r.age*5.2)
+ const flinch=Math.exp(-(((r.age-.32)/.137)**2))
+ if(!r.links){
+ const impulse=r.dir.clone().applyQuaternion(actor.quaternion.clone().invert())
+ const yaw=clamp(impulse.x,-1,1),pitch=clamp(impulse.z,-1,1)
+ r.links=[[pitch*6,-yaw*5],[pitch*4,-yaw*4],[3+pitch*3,-yaw*4],[-2+pitch*3,-yaw*4]]
+ .map(([x,z])=>({q:new V(),v:new V(x,0,z).multiplyScalar(r.force)}))
+ }
+ // Inertial coupling, angular stops and spring recovery at up to 120 Hz.
+ for(let left=Math.min(dt,.08);left>0;left-=1/120){
+ const h=Math.min(left,1/120)
+ for(const [i,link] of r.links.entries()){
+ const {q,v}=link
+ v.addScaledVector(q,-(i===1?142:92)*h)
+ if(i)v.addScaledVector(r.links[0].q,59*h)
+ v.multiplyScalar(Math.exp(-h*(i===1?10:8)))
+ q.addScaledVector(v,h)
+ const limit=i===0?(seated?.24:.47):i===1?.32:.64
+ for(const k of ['x','z'])if(Math.abs(q[k])>limit){q[k]=Math.sign(q[k])*limit;v[k]*=-.12}
+ }
+ }
+ const [torso,head]=r.links
+ const recoil=1-.68*protect
+ // Flex from the waist first. Follow with the rib cage and finally the chin.
+ const lean=(seated?.31:.49)+.095*flinch+.022*breath+.036*pace*Math.cos(2*step)
+ j.Spine1.rotateX(lean*protect+torso.q.x*recoil)
+ j.Spine1.rotateZ(torso.q.z*recoil+.048*sway*protect)
+ j.Neck.rotateX((.258+.03*Math.sin(step-.48)*pace)*smooth(r.age,.09,.47)*calm+head.q.x*recoil)
+ j.Neck.rotateZ(head.q.z*recoil-.026*sway*protect)
+ // The portrait frame follows head turn, scale and neck flexion on all rigs.
+ // Bring each open hand around the cheek rather than up through the chin.
+ const face=actor.userData.portrait
+ const headFrame=face.getWorldQuaternion(new Q())
+ const lift=smooth(r.age,.015,.23)*calm
+ for(const [name,s,i] of [['Left',1,2],['Right',-1,3]]){
+ const bone=n=>j[name+n],v=r.links[i].q
+ const lag=s===1?.042:0
+ const cover=smooth(r.age,.033+lag,.39+lag)*(1-smooth(r.home||0,.51+lag,1.21+lag))
+ const arc=Math.sin(Math.PI*cover)
+ bone('Arm').rotateX(v.x*(1-cover));bone('Arm').rotateZ(v.z*(1-cover))
+ bone('ForeArm').rotateX(-Math.abs(v.x)*.56*(1-cover))
+ if(!cover)continue
+ const hand=bone('Hand'),axis=pos(bone('HandMiddle1')).sub(pos(hand)).normalize()
+ const lagStep=Math.sin(step-.56+s*.22)*pace
+ const goal=face.localToWorld(new V(s*(.114+.002*breath),.074+s*(.009+.004*lagStep),.044+s*.019+.003*breath))
+ const wrist=pos(hand).lerp(goal,cover).add(local(new V(s*.111,.072,seated?.045:.109)).multiplyScalar(arc))
+ const pole=local(new V(s*(.62-.48*lift+.25*arc+.04*breath)+.085*lagStep,(seated?-.12:-.45)+s*.075*lagStep,1))
+ const old=pos(bone('ForeArm')).sub(pos(bone('Arm'))).normalize()
+ reachArm(bone,wrist,old.lerp(pole,smooth(cover,0,.49)))
+ const approach=hand.quaternion.clone()
+ axis.set(-s*.11,.9,-.44+s*.12).applyQuaternion(headFrame).normalize()
+ aim(hand,bone('HandMiddle1'),axis.clone())
+ // Place the thumb behind the ear and keep palms facing inward.
+ const across=pos(bone('HandIndex1')).sub(pos(bone('HandPinky1'))).projectOnPlane(axis).normalize()
+ const desired=new V(0,-.31,-1).applyQuaternion(headFrame).projectOnPlane(axis).normalize()
+ const roll=Math.atan2(axis.dot(across.clone().cross(desired)),across.dot(desired))
+ hand.rotateOnAxis(axis.applyQuaternion(hand.getWorldQuaternion(new Q()).invert()),roll)
+ hand.quaternion.slerp(approach,1-smooth(cover,.04,.85))
+ // Close over the crown from the knuckles out. Use the portrait's
+ // coordinate system to accommodate different finger lengths and rigs.
+ for(const [f,digit] of ['Index','Middle','Ring','Pinky'].entries()){
+ for(let k=1;k<=3;k++){
+ const curl=smooth(cover,.35+.09*k,1)
+ if(!curl)continue
+ const start=bone('Hand'+digit+k),end=bone('Hand'+digit+(k+1))
+ if(!start||!end)continue
+ // Solve each phalanx against an ellipsoid in the animated head frame.
+ // Its pad follows the crown, even when the torso turns beneath it.
+ const pad=face.worldToLocal(pos(start)),tip=face.worldToLocal(pos(end))
+ const radius=.104+.004*Math.sin(f*1.04)
+ const length=pad.distanceTo(tip)
+ const theta=Math.atan2((pad.y-.112)/.137,s*pad.x/radius)
+ const bend=clamp(theta+.5*length/.124,.14,1.48)
+ const tangent=new V(-s*Math.sin(bend),Math.cos(bend),-.41+.088*f+.09*s).setLength(length)
+ const next=pad.clone().add(tangent)
+ const surface=radius*Math.sqrt(Math.max(.012,1-((next.y-.112)/.137)**2-((next.z+.006)/.121)**2))
+ const inward=clamp((s*pad.x-surface)/Math.max(.001,length),.045,.92)
+ tangent.x=0;tangent.setLength(Math.sqrt(1-inward*inward));tangent.x=-s*inward
+ tangent.applyQuaternion(headFrame)
+ const before=start.quaternion.clone()
+ aim(start,end,tangent)
+ start.quaternion.slerp(before,1-curl)
+ }
+ }
+ }
+}
+// Preserve knee direction while standing up from a chair.
+function foldLeg(dirs,s,legs,transfer){
+ const axis=new V(.032*s,-transfer.drop,transfer.z)
+ const reach=clamp(axis.length(),Math.abs(legs.thigh-legs.shin)+.001,legs.length-.0002)
+ axis.normalize()
+ const along=(legs.thigh**2-legs.shin**2+reach**2)/(2*reach)
+ const knee=new V(s*.052,0,1).projectOnPlane(axis).normalize().multiplyScalar(Math.sqrt(Math.max(0,legs.thigh**2-along**2))).addScaledVector(axis,along)
+ dirs[0].copy(knee);dirs[1].copy(axis).multiplyScalar(reach).sub(knee)
+ dirs[2].set(s*.064,legs.toe,1)
+}
+// Angles in the sagittal plane. Shoulder leads elbow by 26 ms and wrist
+// by 56 ms, independent of render rate. Flexion is relative to the parent.
+function strideArm(dirs,g,s){
+ const i=s>0?9:24
+ const pitch=(k,lag)=>Math.atan2(record(g,g.phase-lag*g.cadence/120,k+2),-record(g,g.phase-lag*g.cadence/120,k+1))
+ const upper=clamp(pitch(i,0),-55*rad,50*rad)
+ const lower=upper+clamp(pitch(i+3,.026)-pitch(i,.026),7*rad,128*rad)
+ const hand=lower+clamp(pitch(i+3,.056)-lower,-18*rad,18*rad)
+ const lateral=clamp(s*record(g,g.phase,i)+.105,.105,.35)
+ const inside=clamp(s*record(g,g.phase-.026*g.cadence/120,i+3),-.32,.12)
+ const dir=(angle,x)=>new V(s*x,-Math.cos(angle),Math.sin(angle)).normalize()
+ dirs[3].normalize().lerp(dir(upper,lateral),g.weight)
+ dirs[4].normalize().lerp(dir(lower,inside),g.weight)
+ dirs[5].normalize().lerp(dir(hand,inside*.8),g.weight)
+}
+// Solve in the actor's unscaled frame. Some staff have different horizontal
+// and vertical scales, so extracting a world quaternion alone skews the knee.
+function direct(bone,child,dir,actor){
+ bone.parent.updateWorldMatrix(true,false)
+ const mat=new T.Matrix4().copy(bone.parent.matrixWorld).invert().multiply(actor.matrixWorld)
+ const from=child.position.clone().normalize().applyQuaternion(bone.quaternion)
+ bone.quaternion.premultiply(new Q().setFromUnitVectors(from,dir.clone().transformDirection(mat)))
+}
+function locomotion(actor,j,legs,g,floor,sideAngle=0){
+ const {weight:w,phase,stride,stance}=g
+ const sy=actor.scale.y
+ const L=legs.length/sy,A=legs.thigh/sy,B=legs.shin/sy
+ const yaw=actor.rotation.y
+ const ankle=legs.sole,heel=legs.heel,tip=legs.tip
+ g.floor=floor;g.ankle=ankle*sy
+ let sink=0
+ for(const [i,f] of g.feet.entries()){
+ const s=i?-1:1,n=i?'Right':'Left',k=15*i
+ const hip=j[n+'UpLeg']
+ const ph=(phase+i*.5)%1,planted=ph<=stance
+ const u=clamp((ph-stance)/(1-stance),0,1)
+ const mixFK=smooth(u,0,.29)*(1-smooth(u,.68,1))
+ const contact=ph/stance
+ // Heel strike, flat support, toe-off. Continue the rocking motion into swing.
+ const heelUp=mix(.21,.163,g.run),toeOff=mix(.66,.73,g.run)
+ const rollIK=planted?heelUp*(1-smooth(contact,0,.24))-toeOff*smooth(contact,.64,1):mix(-toeOff,heelUp,smooth(u,.2,.8))
+ const src=(idx)=>record(g,phase,k+idx)
+ const pitch=Math.atan2(src(7),src(8))-Math.atan(legs.toe)
+ const roll=clamp(mix(rollIK,pitch,mixFK),-1.22,.39)*w
+ const pivot=roll<0?tip:heel
+ const baseY=ankle*Math.cos(roll)-pivot*Math.sin(roll)
+ const changeZ=pivot*(1-Math.cos(roll))-ankle*Math.sin(roll)
+ const lead=mix(.242*stride,.408*stance*stride,g.run)
+ const offset=planted?lead-stride*ph:lead-stride*ph+stride*smooth(u,0,1)
+ const root=actor.position
+ // The torso can face the view while the footfalls still follow travel.
+ const sideways=offset*Math.sin(sideAngle)
+ const track=s*legs.track+sideways
+ const nominal=new V(s*Math.max(.047,s*track),0,offset*Math.cos(sideAngle)).applyAxisAngle(upAxis,yaw).add(root)
+ if(!planted||g.belt||!f.anchor||Math.abs(ph-f.ph)>.18||f.anchor.distanceToSquared(nominal)>.16){
+ f.anchor=planted?nominal.clone():null
+ }
+ f.ph=ph
+ const target=(f.anchor||nominal).clone()
+ target.y=floor+baseY*sy
+ actor.worldToLocal(target)
+ if(sideAngle)target.x=s*Math.max(.047,s*target.x)
+ target.z+=changeZ
+ const start=actor.worldToLocal(pos(hip))
+ // Hip-driven FK chain in swing. Flexion remains positive on both legs.
+ const thigh=clamp(Math.atan2(src(2),-src(1)),-43*rad,74*rad)
+ const bend=clamp(thigh-Math.atan2(src(5),-src(4)),5*rad,137*rad)
+ const upper=new V(s*.019,-Math.cos(thigh),Math.sin(thigh)).normalize()
+ const lower=new V(s*.016,-Math.cos(thigh-bend),Math.sin(thigh-bend)).normalize()
+ const swing=start.clone().addScaledVector(upper,A).addScaledVector(lower,B)
+ target.lerp(swing,mixFK)
+ const minimum=(floor-root.y)/sy+baseY+mix(.024,.085,g.run)*Math.sin(Math.PI*u)**2
+ target.y=Math.max(target.y,minimum)
+ if(!planted){
+ // In flight lift the recovering ankle instead of pushing the whole body
+ // down to reach an airborne foot. Ease into extension before heel contact.
+ const preparation=80*(1-smooth(u,.64,.948))*smooth(u,.43,.64)
+ const flex=mix(8,22+19*(1-smooth(u,.25,.7))+preparation+5*smooth(u,.91,.99),g.run)*rad*w
+ const radius=A*A+B*B+2*A*B*Math.cos(flex)
+ const limit=start.y-Math.sqrt(Math.max(.04,radius-(target.x-start.x)**2-(target.z-start.z)**2))
+ const margin=.029
+ if(target.y<limit+margin){
+ const lift=target.y<limit-margin?limit:limit+(target.y-limit+margin)**2/(4*margin)
+ // Match both the value and tangent at toe-off and the next heel strike.
+ target.y=mix(target.y,lift,smooth(u,0,.077)*(1-smooth(u,.981,1)))
+ }
+ }
+ const rest=new V(s*legs.track/actor.scale.x,(floor-root.y)/sy+ankle,0)
+ target.lerp(rest,1-w)
+ const d=target.clone().sub(start)
+ // Share one reach correction between both hips before solving either leg.
+ const reach=Math.sqrt(Math.max(0,(L-.001)**2-d.x*d.x-d.z*d.z))
+ sink=Math.max(sink,-d.y-reach)
+ Object.assign(f,{start,target,s,roll,planted,upper,lower,fk:mixFK===1&&w===1&&target.distanceToSquared(swing)<1e-10})
+ }
+ sink=Math.min(sink,.13)
+ actor.position.y-=sink*sy
+ for(const f of g.feet){
+ const {s,roll,start,target}=f
+ const n=s===1?'Left':'Right',hip=j[n+'UpLeg'],shin=j[n+'Leg'],foot=j[n+'Foot'],toe=j[n+'ToeBase']
+ const axis=target.clone().sub(start);axis.y+=sink
+ const reach=clamp(axis.length(),Math.sqrt(A*A+B*B+2*A*B*Math.cos(139*rad)),L-.0005)
+ axis.normalize()
+ const along=(A*A-B*B+reach*reach)/(2*reach)
+ const h=Math.sqrt(Math.max(0,A*A-along*along))
+ const knee=new V(s*.044,0,1).projectOnPlane(axis).normalize().multiplyScalar(h).addScaledVector(axis,along)
+ const calf=axis.multiplyScalar(reach).sub(knee)
+ const fk=f.fk&&sink<.001
+ direct(hip,shin,fk?f.upper:knee,actor)
+ direct(shin,foot,fk?f.lower:calf,actor)
+ const angle=Math.atan(legs.toe)+roll
+ direct(foot,toe,new V(s*.025,Math.sin(angle),Math.cos(angle)),actor)
+ }
+}
+
+// Both shoes of every moving actor share one transparent draw call.
+function shoeShadows(scene,actors){
+ const mesh=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.ShaderMaterial({
+ transparent:true,depthWrite:false,
+ vertexShader:`varying vec2 p; varying float opacity;
+ void main(){p=uv*2.-1.;opacity=instanceColor.r;
+ gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+ fragmentShader:`varying vec2 p; varying float opacity;
+ void main(){gl_FragColor=vec4(.055,.035,.022,opacity*pow(max(0.,1.-dot(p,p)),2.));}`
+ }),actors.length*2)
+ mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+ const stamp=new T.Object3D(),color=new T.Color()
+ mesh.setColorAt(0,color)
+ scene.add(mesh)
+ return ()=>{
+ let count=0
+ for(const actor of actors){
+ const g=actor.userData.gait
+ if(!actor.visible||!g?.weight)continue
+ for(const f of g.feet){
+ if(!f.target)continue
+ const h=Math.max(0,actor.localToWorld(stamp.position.copy(f.target)).y-g.floor-g.ankle)
+ const strength=.42*g.weight*Math.exp(-h*10)
+ if(strength<.01)continue
+ stamp.rotation.y=actor.rotation.y
+ stamp.position.y=g.floor+.004
+ stamp.translateZ(.084+.082*Math.sin(-f.roll))
+ stamp.scale.set(.248+h,.99,.49+h*.24)
+ stamp.updateMatrix()
+ mesh.setMatrixAt(count,stamp.matrix);mesh.setColorAt(count++,color.setScalar(strength))
+ }
+ }
+ mesh.count=count
+ mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true
+ }
+}
+function seatedTransfer(legs,hip,sit){
+ const depth=legs.thigh/Math.hypot(1,legs.pitch)+.07*legs.shin
+ return {drop:legs.length-(hip-.608)*sit-.002,z:depth*smooth(sit,.03,1)}
+}
+// One short burst followed by a reading pause. Independent finger order,
+// handedness and timing; wrists stay just above the near row of caps.
+const keySurfaces=new WeakMap()
+const contactPoints=[]
+function keyClearance(actor,wrist,s,tip){
+ if(tip)contactPoints.length=0
+ if(!keySurfaces.has(wrist)){
+ const surfaces=[]
+ actor.traverseVisible(mesh=>{
+ if(!mesh.isSkinnedMesh)return
+ const {skinIndex}=mesh.geometry.attributes
+ const prefix=s===1?'LeftHand':'RightHand'
+ const match=mesh.skeleton.bones.map(b=>b.name.includes(prefix)&&/[1234]$/.test(b.name))
+ const indices=[]
+ for(let i=0;i<skinIndex.count;i++)if(match[skinIndex.getX(i)])indices.push(i)
+ if(indices.length)surfaces.push({mesh,indices})
+ })
+ keySurfaces.set(wrist,surfaces)
+ }
+ wrist.updateWorldMatrix(true,true)
+ let low=Infinity
+ const v=new V()
+ for(const {mesh,indices} of keySurfaces.get(wrist)){
+ mesh.updateWorldMatrix(true,false)
+ for(const i of indices){
+ mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld)
+ if(tip){
+ if(v.y<low)tip.copy(v)
+ if(v.y<.865)contactPoints.push(v.x,v.y,v.z)
+ }
+ low=Math.min(low,v.y)
+ }
+ }
+ return low
+}
+function keyHands(actor,bone,s,sign,desk,time,amount,withdraw,near){
+ const {x,z,keyboard}=desk
+ const beat=time*7.8,press=Math.floor(beat),u=beat-press
+ const which=[0,1,0,2,1,3,1,0,2,0,1,2][press%12]
+ const pulse=smooth(u,0,.34)*(1-smooth(u,.55,.98))
+ const drive=amount*(press%23<18?1:0)
+ const tap=(s===(press%2?-1:1)?pulse:0)*drive
+ const reach=1-withdraw
+ const dx=.087+keyboard.spread+.018*Math.sin(time*3.6+s)+.009*Math.sin(time*5.9+s*2)
+ const goal=new V(x+sign*(keyboard.offset-s*dx),.909-.004*tap,z+sign*(.363+.021*Math.sin(time*4.3+s)))
+ const wrist=bone('Hand')
+ if(withdraw){
+ const end=pos(wrist)
+ goal.lerp(end,withdraw)
+ goal.y+=.105*Math.sin(withdraw*Math.PI)
+ goal.z+=sign*.12*Math.sin(withdraw*Math.PI)
+ }
+ reachArm(bone,goal,new V(-sign*s*.56,-1,sign*.51))
+ const axis=new V(sign*s*.084,-.046-.025*tap,-sign).normalize()
+ const old=pos(bone('HandMiddle1')).sub(pos(wrist)).normalize()
+ axis.lerp(old,withdraw).normalize()
+ aim(wrist,bone('HandMiddle1'),axis.clone())
+ if(!bone('HandPinky1'))return
+ const across=pos(bone('HandIndex1')).sub(pos(bone('HandPinky1'))).projectOnPlane(axis).normalize()
+ const inward=new V(sign*s,0,0).projectOnPlane(axis).normalize()
+ const roll=Math.atan2(axis.dot(across.clone().cross(inward)),across.dot(inward))
+ wrist.rotateOnAxis(axis.applyQuaternion(wrist.getWorldQuaternion(new Q()).invert()),roll*reach)
+ if(!near)return
+ for(const [i,f] of ['Index','Middle','Ring','Pinky'].entries()){
+ const down=(which===i?tap:tap*.09)
+ for(let k=1;k<=3;k++){
+ const j=bone('Hand'+f+k),next=bone('Hand'+f+(k+1))
+ if(!j||!next)continue
+ const offset=[0,.04,.57,.94][k]+.28*down+.018*i
+ const target=new V(sign*s*(.14-.065*i),-Math.sin(offset),-sign*Math.cos(offset))
+ const line=pos(next).sub(pos(j)).normalize()
+ aim(j,next,line.lerp(target,reach))
+ }
+ }
+ // Keep the relaxed thumb above the space bar on rigs with low thumb roots.
+ const thumb=bone('HandThumb1'),end=bone('HandThumb4')||bone('HandThumb3')
+ if(thumb&&end){
+ thumb.userData.beforeTyping??=thumb.quaternion.clone()
+ const dir=pos(end).sub(pos(thumb))
+ dir.y+=Math.max(0,pos(wrist).y-.022-pos(end).y)*reach
+ aim(thumb,end,dir)
+ }
+ if(withdraw<.28){
+ const h=keyClearance(actor,wrist,s)
+ if(!Number.isFinite(h))return
+ const correction=T.MathUtils.clamp(.851-.008*tap-h,-.025,.038)*(1-smooth(withdraw,0,.28))
+ const rotation=wrist.getWorldQuaternion(new Q())
+ const handGoal=pos(wrist);handGoal.y+=correction
+ // Normalize the home row by finger reach, not by a single wrist depth.
+ const middle=pos(bone('HandMiddle4')||bone('HandMiddle3'))
+ const homeRow=.189+.021*Math.sin(time*4.3+s)
+ handGoal.z+=sign*T.MathUtils.clamp(homeRow-(middle.z-z)*sign,-.052,.035)*reach
+ reachArm(bone,handGoal,new V(-sign*s*.56,-1,sign*.51))
+ wrist.quaternion.copy(wrist.parent.getWorldQuaternion(new Q()).invert().multiply(rotation))
+ // Remove the last few millimetres of error on non-uniformly scaled arms.
+ if(withdraw===0){
+ const tip=new V()
+ const low=keyClearance(actor,wrist,s,tip)
+ const tx=(tip.x-x)*sign,tz=(tip.z-z)*sign-.206
+ const stroke=tap>.58?keyboard.press(tx,tz,smooth(tap,.58,1),press):0
+ const corrected=pos(wrist)
+ let residual=.851-.0085*tap-stroke-low
+ if(stroke){
+ // Keep one switch under the fingertip through the bottom of the stroke.
+ const key=keyboard.active
+ const center=stroke/keyboard.travel
+ const dx=T.MathUtils.clamp(key.x-tx,-.012,.012)*center
+ const dz=T.MathUtils.clamp(key.z-tz,-.012,.012)*center
+ corrected.x+=sign*dx;corrected.z+=sign*dz
+ // Neighbouring caps are still at rest, even at maximum travel.
+ for(let i=0;i<contactPoints.length;i+=3){
+ const y=contactPoints[i+1]
+ if(y+residual>=.8422)continue
+ const k=keyboard.keyAt((contactPoints[i]-x)*sign+dx,(contactPoints[i+2]-z)*sign-.206+dz)
+ if(k!==key)residual=.8422-y
+ }
+ }
+ corrected.y+=T.MathUtils.clamp(residual,-.012,.012)
+ wrist.position.copy(wrist.parent.worldToLocal(corrected))
+ }
+ }
+}
+export function tumbler(){
+ const vessel=new T.Group()
+ const glass=new T.MeshPhysicalMaterial({color:0xc6e8f0,roughness:.15,transparent:true,opacity:.22,side:T.DoubleSide,depthWrite:false})
+ const shell=new T.Mesh(new T.CylinderGeometry(.065,.05,.14,40,1,true),glass)
+ shell.renderOrder=5;vessel.add(shell)
+ for(const y of [-.068,.07]){
+ const rim=new T.Mesh(new T.TorusGeometry(y>0?.065:.05,.0028,8,48),new T.MeshStandardMaterial({color:0xdde9eb,roughness:.21}))
+ rim.position.y=y;rim.rotation.x=1.571;vessel.add(rim)
+ }
+ const fluid=new T.Mesh(new T.CylinderGeometry(1,.79,1,40),new T.MeshStandardMaterial({roughness:.18,transparent:true}))
+ const top=new T.Mesh(new T.CircleGeometry(1,40),new T.MeshStandardMaterial({roughness:.24,side:T.DoubleSide}))
+ top.rotation.x=-Math.PI/2;vessel.add(fluid,top)
+ const ripple=new T.Mesh(new T.TorusGeometry(1,.025,6,36),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.68}))
+ ripple.rotation.x=1.57;vessel.add(ripple)
+ vessel.pour=(kind,amount,t,flow=false)=>{
+ const coffee=kind==='咖啡',height=.124*amount,radius=.047+.012*amount
+ fluid.visible=top.visible=amount>.002
+ fluid.material.color.set(coffee?0x522108:0x98c5d3);fluid.material.opacity=coffee?.98:.46
+ fluid.scale.set(radius,height,radius);fluid.position.y=-.065+height/2
+ top.material.color.set(coffee?0xde9854:0xb8d9e5);top.scale.setScalar(radius)
+ top.position.y=height-.064;top.rotation.x=-1.57+Math.sin(t*10)*(flow?.09:.016)
+ ripple.visible=flow;ripple.scale.setScalar((t*2.8%1)*radius);ripple.position.y=height-.061
+ }
+ return vessel
+}
+
+// Both Alex and the staff follow the same dock, retreat and mouth anchors.
+// The bottom of the glass clears the grate before it moves toward the user.
+function serveMotion(age,left){
+ const step=T.MathUtils.smoothstep
+ // Retrace the collision-tested path when returning the empty tumbler.
+ const handling=Math.min(age,1.42+1.26*Math.max(0,left))
+ const out=step(handling,2.61,3.21)
+ const sip=step(age,3.89,4.94)*step(left,1.92,2.53)*(1-step(age,5.86,6.6))
+ const swallow=step(age,4.87,5.28)*(1-step(age,5.39,5.8))*sip
+ return {
+ reach:step(handling,1.42,2.07),
+ approach:1-step(handling,2.02,2.53),
+ lean:step(handling,1.69,2.49)*(1-out),
+ out,up:step(handling,3.13,3.87),
+ sip,swallow,nod:step(handling,.13,1.23)*(1-step(handling,2.61,3.66)),
+ drop:step(age,6.62,7.49)*step(left,2,2.82),
+ lift:step(handling,2.56,2.74),
+ held:handling>=2.56
+ }
+}
+function serveCup(cup,device,actor,motion,age,t){
+ const {out,up,sip,drop}=motion
+ const {dock}=device
+ const lip=actor.userData.lip
+ const mouth=lip.mesh.localToWorld(lip.point.clone())
+ const p=cup.position.copy(dock)
+ p.y+=.032*motion.lift
+ p.z-=.297*out
+ p.x-=.084*out
+ p.lerp(new V(dock.x-.137,mouth.y-.248,actor.position.z+.314),up)
+ const tilt=.63*sip+.116*motion.swallow
+ // Rotate about the near lip of the glass, not its midpoint.
+ const rim=new V(0,.07,-.042).applyAxisAngle(new V(1,0,0),-tilt)
+ p.lerp(mouth.add(new V(0,-.002,.004)).sub(rim),sip)
+ p.y-=.151*drop;p.x-=.051*drop
+ cup.rotation.x=-tilt
+ cup.pour(device.name,1-T.MathUtils.smoothstep(age,4.91,5.87),t)
+}
+const handSurfaces=new WeakMap()
+function matchGrip(actor,wrist,bone,cup){
+ // Cache only vertices influenced by the right hand. This also covers the
+ // combined, single-atlas rigs that have no separate hand mesh.
+ if(!handSurfaces.has(actor)){
+ const surfaces=[]
+ actor.traverse(o=>{
+ if(!o.isSkinnedMesh)return
+ const {skinIndex,skinWeight}=o.geometry.attributes
+ const hand=o.skeleton.bones.map(b=>b.name.includes('RightHand'))
+ const ids=[]
+ for(let i=0;i<skinIndex.count;i++)for(let n=0;n<4;n++){
+ if(hand[skinIndex.getComponent(i,n)]&&skinWeight.getComponent(i,n)>.01){ids.push(i);break}
+ }
+ if(ids.length)surfaces.push({o,ids})
+ })
+ handSurfaces.set(actor,surfaces)
+ }
+ const surfaces=handSurfaces.get(actor)
+ const v=new V(),inv=cup.quaternion.clone().invert()
+ const rotation=wrist.getWorldQuaternion(new Q())
+ for(let pass=0;pass<4;pass++){
+ actor.updateMatrixWorld(true)
+ let shift=0
+ for(const {o,ids} of surfaces)for(const i of ids){
+ o.getVertexPosition(i,v).applyMatrix4(o.matrixWorld).sub(cup.position).applyQuaternion(inv)
+ if(Math.abs(v.y)>.071)continue
+ const radius=cup.scale.x*(.0575+.015*v.y/.14)+.0014
+ if(v.x*v.x+v.z*v.z<radius*radius)shift=Math.max(shift,v.x+Math.sqrt(radius*radius-v.z*v.z))
+ }
+ if(shift<.0001)break
+ const goal=pos(wrist);goal.x-=shift+.00065
+ if(pass>0){
+ // Resolve small residuals from non-uniform avatar scaling in forearm space.
+ wrist.position.copy(wrist.parent.worldToLocal(goal));continue
+ }
+ reachArm(bone,goal,new V(-.76,-1,-.21))
+ wrist.quaternion.copy(wrist.parent.getWorldQuaternion(new Q()).invert().multiply(rotation))
+ }
+}
+function serveArm(actor,bone,cup,motion){
+ const palm=new V(-.067,.016,-.083).applyQuaternion(cup.quaternion).add(cup.position)
+ // Approach horizontally from the aisle. A straight diagonal from the hip crosses the tray lip.
+ palm.z-=.245*motion.approach
+ palm.y+=.057*motion.approach
+ const wrist=bone('Hand')
+ reachArm(bone,pos(wrist).lerp(palm,motion.reach),new V(-.76,-1,-.21))
+ const v=pos(bone('HandMiddle1')).sub(pos(wrist)).normalize()
+ aim(wrist,bone('HandMiddle1'),v.lerp(new V(.008,0,1).applyQuaternion(cup.quaternion),motion.reach))
+ // Wrap each phalanx tangentially about the glass. Keep the thumb on the near side.
+ const dir=new V(0,1,0).applyQuaternion(cup.quaternion)
+ const axis=pos(bone('HandMiddle1')).sub(pos(wrist)).normalize()
+ const across=pos(bone('HandIndex1')).sub(pos(bone('HandPinky1'))).projectOnPlane(axis).normalize()
+ dir.projectOnPlane(axis).normalize()
+ const roll=Math.atan2(axis.dot(across.clone().cross(dir)),across.dot(dir))
+ wrist.rotateOnAxis(axis.applyQuaternion(wrist.getWorldQuaternion(new Q()).invert()),roll*motion.reach)
+ const close=motion.reach*T.MathUtils.smoothstep(1-motion.approach,.25,.96)
+ for(const [i,name] of ['Index','Middle','Ring','Pinky','Thumb'].entries()){
+ const thumb=name==='Thumb'
+ for(let k=1;k<=3;k++){
+ const joint=bone('Hand'+name+k),next=bone('Hand'+name+(k+1))
+ if(!joint||!next)continue
+ const rest=joint.userData.rest??=joint.quaternion.clone()
+ joint.quaternion.copy(rest)
+ const center=pos(joint).sub(cup.position).applyQuaternion(cup.quaternion.clone().invert())
+ const theta=thumb?[0,-.049,-.023,.02][k]:[0,-.029,.008,.051][k]
+ const goal=new V(theta,thumb?.026:.031-i*.022,thumb?-.073:[0,.071,.071,.053][k])
+ const to=goal.sub(center).normalize().applyQuaternion(cup.quaternion)
+ aim(joint,next,pos(next).sub(pos(joint)).normalize().lerp(to,close))
+ }
+ }
+ if(close>.6)matchGrip(actor,wrist,bone,cup)
+}
+// Shared walkable floor, sampled at 25 cm. Paths use only open tiles.
+function staffFloor(scene,desks,library,limits,resources){
+ const W=197,N=W*134,grid=new Uint8Array(N),team=[]
+ const point=i=>new V((i%W-98)/4,0,(Math.floor(i/W)-82)/4)
+ const tile=v=>Math.round(v.x*4)+98+W*(Math.round(v.z*4)+82)
+ for(let i=0;i<N;i++){
+ const {x,z}=point(i)
+ grid[i]=(z<.72||Math.abs(x)<20.49)&&i%W>0&&i%W<W-1&&!limits.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d)&&Math.hypot(x,z+1.49)>.75
+ }
+ function route(a,b,avoid=null){
+ const start=tile(a),end=tile(b),parent=new Int32Array(N).fill(-1),q=[start]
+ if(avoid){
+ for(const person of avoid){
+ const k=tile(person)
+ for(let u=-2;u<=2;u++)for(let v=-2;v<=2;v++)if(u*u+v*v<=4)parent[k+u+W*v]=-2
+ }
+ parent[end]=-1
+ }
+ parent[start]=start
+ for(let j=0;j<q.length&&parent[end]<0;j++){
+ const k=q[j]
+ for(const n of [k+1,k-1,k+W,k-W])if(grid[n]&&parent[n]===-1){parent[n]=k;q.push(n)}
+ }
+ if(parent[end]<0)return null
+ const list=[]
+ let prev=0
+ for(let k=end;k!==start;k=parent[k]){
+ const dir=k-parent[k]
+ if(dir!==prev)list.push(point(k))
+ prev=dir
+ }
+ return list.reverse()
+ }
+ const random=n=>Math.floor(Math.random()*n)
+ // Each activity owns the actual seat, appliance or stall until the actor exits.
+ const {spots,machines,drink,takes,statusPanel}=resources
+ const places=[]
+ const add=(kind,device,x,z,angle,duration)=>{
+ const entry=point(tile(new V(x,0,z)))
+ if(grid[tile(entry)])places.push({kind,device,entry,angle,duration})
+ }
+ for(const machine of machines)add('drink',machine,machine.x,3.25,0,10)
+ for(const spot of spots){
+ if(spot.atrium)add('sofa',spot,spot.x,spot.z-spot.atrium*.68,spot.atrium>0?Math.PI:0,23)
+ else if(spot.type==='rest'&&spot.z<0)add('window',spot,spot.x,spot.z+.74,Math.PI,16)
+ if(spot.type==='run')add('run',spot,spot.x,8.75,0,22)
+ if(spot.type==='rest'&&spot.z>9&&spot.x!==-1.3)add('sofa',spot,spot.x,9.5,Math.PI,26)
+ if(spot.type==='flush')add('wc',spot,spot.x+.70,11,Math.PI,11)
+ }
+ let camera=new V()
+ const ease=T.MathUtils.smoothstep
+ const titles={window:'窗边休息',drink:'喝咖啡',run:'跑步健身',sofa:'沙发休息',wc:'使用卫生间'}
+ function release(m){
+ const place=m.place
+ if(!place)return
+ const d=place.device
+ if(d.stall){d.stall.gate.open=false;d.stall.gate.occupant=null;d.basin.position.y=.508;d.swirls.forEach(o=>o.visible=false)}
+ if(place.kind==='drink'){
+ if(m.started){d.ready=false;d.time=0;d.cup.visible=true;d.stream.visible=false}
+ m.cup.visible=false
+ }
+ if(place.kind==='run'){statusPanel(d.readout.map.image.getContext('2d'),0,0,0);d.readout.map.needsUpdate=true}
+ d.occupant=null;m.vacating=false;m.place=null;m.goal=null;m.started=false;m.activity='';m.use=0
+ }
+ function available(m,p){
+ const d=p.device
+ if(d.occupant||d.priority>performance.now()||drink.action&&drink.action.view===d.view||Math.hypot(camera.x-p.entry.x,camera.z-p.entry.z)<1.38)return false
+ if(p.kind==='wc'&&(m.female!==(d.x>18)||d.stall.gate.open||d.stall.waste.visible||drink.action?.stall===d.stall))return false
+ if(p.kind==='drink'&&(d.ready||d.time||drink.trip===d.name||drink.kind===d.name))return false
+ return true
+ }
+ function awayPath(m,initial=false){
+ // Start with a few open seats in the commons so the player can sit down.
+ const crowded=initial&&places.filter(p=>p.device.atrium&&p.device.occupant).length>=4
+ const options=places.filter(p=>available(m,p)&&!(crowded&&p.device.atrium))
+ const origin=initial||m.phase==='out'?m.home:m.at
+ while(options.length){
+ const primary=options.filter(p=>p.kind!=='window')
+ const pool=primary.length?primary:options
+ const p=pool[random(pool.length)]
+ options.splice(options.indexOf(p),1)
+ const path=route(origin,p.entry)
+ if(!path)continue
+ m.goal=p.entry;m.place=p;p.device.occupant=m
+ if(p.device.stall)p.device.stall.gate.occupant=m
+ m.path=initial?[]:path;m.use=0;m.started=false;m.end=p.duration+random(6)
+ if(initial)m.at.copy(p.entry)
+ m.activity='前往'+(p.kind==='drink'?(p.device.name+'机'):titles[p.kind])
+ return true
+ }
+ return false
+ }
+ function selectSide(m){
+ const observer=camera.clone();observer.y=0
+ for(const side of [1,-1]){
+ const candidate=point(tile(new V(m.d.x+side*m.sign*.75,0,m.d.z+m.sign*1.42)))
+ if(grid[tile(candidate)]&&observer.distanceTo(candidate)>.65&&!team.some(n=>n!==m&&n.at.distanceTo(candidate)<.5)){
+ m.home=candidate;return
+ }
+ }
+ }
+ function returnHome(m){
+ selectSide(m)
+ release(m)
+ const path=route(m.at,m.home)
+ if(!path){m.phase='break';m.pendingHome=true;return}
+ m.pendingHome=false;m.path=path;m.phase='return'
+ }
+ // A reservation changes immediately, but a seated person stands up at the old desk first.
+ function bindSeat(m,d){
+ m.d=d;m.sign=d.reverse?-1:1
+ m.seat.set(d.x,0,d.z+m.sign*.71)
+ m.home.copy(point(tile(new V(d.x+m.sign*.75,0,d.z+m.sign*1.42))))
+ m.lit=null;m.destination=null
+ }
+ function relocate(m,d){
+ if(m.destination===d)return
+ if(m.d===d&&!m.destination)return
+ if(['work','in','out'].includes(m.phase)){
+ m.destination=d
+ if(m.phase!=='out'){
+ selectSide(m)
+ m.age=m.phase==='in'?1.4-m.age:0
+ m.phase='out'
+ }
+ m.lit=null
+ }else{
+ bindSeat(m,d)
+ if(m.phase==='return'||m.pendingHome)returnHome(m)
+ }
+ }
+ function work(m,text){
+ m.task=text;m.manual=true;m.until=Infinity
+ if(m.phase==='work'||m.phase==='in'||m.phase==='return')return
+ if(m.phase==='out'&&m.destination){release(m);return}
+ if(m.phase==='out'){release(m);m.phase='in';m.age=1.4-m.age;return}
+ if(m.use>0){m.end=Math.min(m.end,m.use+(m.recalled?1.04:2.1));m.returning=true;return}
+ returnHome(m)
+ }
+ function rest(m,manual=true){
+ if(m.task)m.pausedTask=m.task
+ m.recalled=false
+ m.manual=manual;m.task='';m.until=Infinity;m.returning=false
+ if(m.phase==='work'||m.phase==='in'){
+ if(m.phase==='work')selectSide(m)
+ m.age=m.phase==='in'?1.4-m.age:0;m.phase='out'
+ if(!awayPath(m)){
+ m.path=[];m.activity='等待空位'
+ }
+ }else if(m.phase==='return'){m.phase='break';m.path=[];awayPath(m)}
+ }
+ // Yielding a facility preserves work, manual breaks and the current project.
+ // Play only the exit portion of the original animation, at an accelerated rate.
+ drink.vacate=m=>{
+ if(!m?.place||m.vacating)return
+ if(m.use>0){
+ m.vacating=true
+ m.end=m.use+Math.min(m.end-m.use,m.use,2.03)
+ }else{
+ release(m);m.path=[];m.age=m.phase==='out'?m.age:1.45
+ m.activity='让出位置'
+ }
+ }
+ function usePlace(m,dt,t){
+ const p=m.place,d=p.device
+ const a=m.use+=dt*(m.vacating?5.25:m.recalled&&m.returning?2.8:1),left=Math.max(0,m.end-a)
+ const f=ease(Math.min(a,left),.38,1.65)
+ const result={angle:p.angle,sit:0,height:0,run:false}
+ m.activity=p.kind==='drink'?'喝'+d.name:titles[p.kind]
+ if(p.kind==='window'){
+ result.sit=f;result.height=.209*f
+ m.at.z=p.entry.z+(d.z+.02-p.entry.z)*f
+ m.at.x=p.entry.x+(d.x-p.entry.x)*f
+ }else if(p.kind==='sofa'){
+ result.sit=f;result.height=(d.atrium?.046:.085)*f
+ m.at.z=p.entry.z+((d.atrium?d.view[2]:10.37)-p.entry.z)*f
+ m.at.x=p.entry.x+(d.x-p.entry.x)*f
+ }else if(p.kind==='run'){
+ m.at.z=p.entry.z+(9.94-p.entry.z)*f
+ result.height=.306*ease(f,0,.32)
+ m.at.x=p.entry.x+(d.x-p.entry.x)*f
+ result.run=f>.96
+ if(result.run){
+ d.rubber.map.offset.y-=dt*(8/3.6)*1.71
+ }
+ if(Math.floor(a*4)!==Math.floor((a-dt)*4)){
+ statusPanel(d.readout.map.image.getContext('2d'),result.run?8:0,Math.max(0,a-1.65)*2.22,a)
+ d.readout.map.needsUpdate=true
+ }
+ }else if(p.kind==='wc'){
+ const {gate}=d.stall
+ gate.open=left>1||m.vacating&&gate.open
+ const stepIn=ease(Math.min(a,left),.05,.92)
+ result.sit=ease(Math.min(a,left),.96,1.96)
+ result.height=.048*result.sit
+ m.at.x=p.entry.x+(d.x-p.entry.x)*stepIn
+ m.at.z=11+.14*stepIn+.51*result.sit
+ if(left<1.92){
+ d.basin.position.y=.508-.024*Math.sin(Math.PI*left/1.92)
+ d.swirls.forEach((o,i)=>{o.visible=true;o.rotation.z=a*8+i*2;o.scale.setScalar(1-(a+i*.2)%1);o.position.y=d.basin.position.y+.014})
+ }
+ }else{
+ if(!m.started){m.started=true;d.time=2.5;d.ready=false}
+ if(a>2.55){d.time=0;d.stream.visible=false;d.ready=false}
+ result.service=serveMotion(a,left)
+ // Preserve a clear aisle behind the actor. The station owns this spot for the full action.
+ m.at.x=T.MathUtils.lerp(p.entry.x,d.x+.093,ease(a,0,.63))
+ m.at.z=T.MathUtils.lerp(p.entry.z,3.31+(m.model===14||m.model===0?.045:.017)*result.service.lean,ease(a,0,.63))
+ m.cup.visible=result.service.held
+ if(m.cup.visible)d.cup.visible=false
+ }
+ if(left<=0){
+ m.at.copy(p.entry)
+ const manual=m.manual,returning=m.returning,vacating=m.vacating
+ m.returning=false
+ if(vacating&&!returning){
+ if(p.kind==='wc'&&d.stall.gate.open&&camera.z<10.43){
+ // While the door is still opaque, clear the single-file threshold.
+ // Pick a free hallway tile on the appropriate side of the divider.
+ const exit=point(tile(new V(d.x+.70,0,9.75)))
+ const candidates=[-.95,.95,-1.35,1.35,-.7,.7].map(dx=>point(tile(exit.clone().add(new V(dx,0,0)))))
+ const vacant=candidates.find(q=>grid[tile(q)]&&(q.x>17.67)===(d.x>18)&&Math.hypot(camera.x-q.x,camera.z-q.z)>.69&&
+ !team.some(n=>n!==m&&n.at.distanceTo(q)<.61)&&drink.lead.distanceTo(q)>.61)
+ if(vacant)m.at.copy(vacant)
+ else m.makeWay=d
+ }else m.makeWay=d
+ }
+ release(m)
+ if(returning)returnHome(m)
+ else if(vacating){m.path=[];m.age=1.45;m.activity='让出位置'}
+ else if(!manual){work(m,m.profile.problem);m.manual=false}
+ else if(!awayPath(m)){m.path=[];m.activity='等待空位'}
+ return {angle:p.angle,sit:0,height:0,run:false}
+ }
+ return result
+ }
+
+ for(const [i,d] of desks.entries()){
+ if(d.real)continue
+ const female=d.profile.gender==='女'
+ const models=female?[0,10,14,15]:[6,7,1,2,9,11,13]
+ const num=team.filter(n=>n.female===female).length
+ const model=models[num%models.length]
+ const actor=clone(library.get(model)),joints=bones(actor),base={}
+ const scale=(female?.91:.93)+(i*17%29)*.0035
+ const build=({0:1.042,6:.983,10:1.018,14:.98,15:.98})[model]??1
+ actor.scale.set(scale*build*(.956+.012*(i*7%9)),scale,scale*(.961+.011*(i*5%8)))
+ actor.updateMatrixWorld(true)
+ const hip=pos(joints.Hips).y
+ const legs=deskLegs(actor,joints,model,.608-hip)
+ legs.lounge=deskLegs(actor,joints,model,.608+.085-.042-hip)
+ const cup=tumbler();cup.visible=false;cup.scale.set(.64,1,.64);scene.add(cup)
+ for(const [k,b] of Object.entries(joints))base[k]=b.quaternion.clone()
+ const variation=Math.floor(num/models.length)
+ actor.traverse(o=>{
+ if(!o.isMesh)return
+ o.castShadow=false;o.frustumCulled=false
+ o.material=o.material.clone()
+ if(/Outfit_Top|avaturn_look/.test(o.name)){
+ o.material.color.set([0xfff0dd,0x91b9b0,0xc5cddc,0xaccafb,0xf4ada9,0xc6aee2][(i+variation)%6])
+ if(variation&&model!==15){o.material.emissive.set([0x091628,0x291419,0x13261e,0x231923,0x14232e][i%5]);o.material.emissiveIntensity=.78}
+ }
+ if(/Outfit_Bottom/.test(o.name))o.material.color.set([0x97a5c3,0xb8b3a7,0x5b615e,0xffffff][i%4])
+ if(/hair/i.test(o.name))o.material.color.set([0x352825,0x60493c,0x231d21,0x463738][variation%4])
+ })
+ dressPortrait(actor,resources.bank,model,d.profile,female?num:num+(i>14?1:0))
+ scene.add(actor)
+ const sign=d.reverse?-1:1,seat=new V(d.x,0,d.z+sign*.71)
+ const home=point(tile(new V(d.x+sign*.75,0,d.z+sign*1.42)))
+ const m={actor,joints,legs,base,d,sign,seat,home,hip,cup,female,model,profile:d.profile,name:d.name,at:seat.clone(),phase:'work',task:d.profile.problem,age:0,until:7+random(70),manual:false,angle:sign===1?Math.PI:0,step:0,path:[],log:[]}
+ if(Math.random()<.36&&awayPath(m,true)){m.phase='break';m.task='';m.until=Infinity}
+ team.push(m)
+ }
+ // Take a short detour off the player's intended line. A pedestrian keeps
+ // the original waypoint chain, so a sidestep never skips a corridor turn.
+ function sidestep(actor,at,dt,eye){
+ const handoff=actor.makeWay
+ const dx=at.x-eye.x,dz=at.z-eye.z
+ const lane=handoff?{x:0,z:dz<0?-1:1,range:2.7}:drink.passage
+ const ahead=lane?dx*lane.x+dz*lane.z:0,side=lane?dx*lane.z-dz*lane.x:0
+ const need=handoff||lane&&ahead>-.08&&ahead<lane.range&&Math.abs(side)<.76
+ let pass=actor.passing
+ if(!pass&&!need)return null
+ const clear=(x,z)=>{
+ if(Math.abs(x)>=(z<.72?24.49:20.49)||z<=-20.67||z>=12.65)return false
+ if(limits.some(([a,b,w,d])=>Math.abs(x-a)<w+.016&&Math.abs(z-b)<d+.016))return false
+ if(drink.lead!==at&&Math.hypot(x-drink.lead.x,z-drink.lead.z)<.59)return false
+ return !team.some(m=>m.at!==at&&Math.abs(x-m.at.x)<.61&&Math.hypot(x-m.at.x,z-m.at.z)<.61)
+ }
+ if(!pass){
+ if(!handoff&&actor.tryAfter>performance.now())return null
+ const sign=side<0?-1:1
+ const test=(u,v)=>new V(at.x+lane.z*u+lane.x*v,0,at.z-lane.x*u+lane.z*v)
+ for(const extra of [0,.38,-.24,.76]){
+ for(const sense of [sign,-sign]){
+ const u=sense*(handoff ? .98 : .86)-(handoff?0:side)
+ const dest=test(u,extra)
+ if(extra<0&&ahead<1)continue
+ let ok=true
+ for(let j=1;j<=10;j++){
+ const sample=test(u*j/10,extra*j/10)
+ if(!clear(sample.x,sample.z)||Math.hypot(sample.x-eye.x,sample.z-eye.z)<Math.min(.55,Math.hypot(dx,dz))-.001){ok=false;break}
+ }
+ if(ok){pass=actor.passing={from:at.clone(),dest,age:0,handoff};break}
+ }
+ if(pass)break
+ }
+ if(!pass){
+ // In a single-file gap, retreat to the first place with room at the side.
+ if(!handoff&&ahead<1.25)for(let i=1;i<=16;i++){
+ const t=i*.125,pos=test(0,t)
+ if(!clear(pos.x,pos.z))break
+ if(i<4)continue
+ if([1,-1].some(s=>[.25,.5,.75,.875].every(v=>{const q=test(s*v,t);return clear(q.x,q.z)}))){
+ pass=actor.passing={from:at.clone(),dest:pos,age:0,retreat:true}
+ break
+ }
+ }
+ if(!pass){actor.makeWay=null;actor.tryAfter=performance.now()+180;return null}
+ }
+ }
+ pass.age+=dt
+ const rx=pass.from.x-eye.x,rz=pass.from.z-eye.z
+ const blocked=Math.hypot(rx,rz)<.61||lane&&Math.abs(rx*lane.z-rz*lane.x)<.78&&rx*lane.x+rz*lane.z>-.24&&rx*lane.x+rz*lane.z<lane.range
+ const dest=pass.handoff||pass.age<.55||blocked?pass.dest:pass.from
+ const diff=dest.clone().sub(at),length=diff.length()
+ if(pass.retreat&&length<.005&&dest===pass.dest){
+ actor.passing=null
+ // Preserve the route back along the clear segment if the player stops.
+ if(actor.path)actor.path.unshift(pass.from)
+ return null
+ }
+ if(pass.handoff&&(length<.005||pass.age>.65)){
+ actor.passing=null;actor.makeWay=null;return null
+ }
+ if(length<.005&&dest===pass.from){actor.passing=null;return null}
+ const step=Math.min(length,dt*2.55)
+ const next=diff.clone().multiplyScalar(step/Math.max(.0001,length)).add(at)
+ if(step>.0001&&clear(next.x,next.z)&&
+ (Math.hypot(next.x-eye.x,next.z-eye.z)>=.56||Math.hypot(next.x-eye.x,next.z-eye.z)>=Math.hypot(dx,dz))){
+ at.copy(next);return {length:step,angle:Math.atan2(diff.x,diff.z)}
+ }
+ if(!blocked&&pass.age>1.35){actor.passing=null;return null}
+ return {length:0,angle:Math.atan2(-dx,-dz)}
+ }
+ drink.sidestep=sidestep
+ const frustum=new T.Frustum(),clip=new T.Matrix4(),bounds=new T.Sphere(new V(),1.38)
+ function update(t,dt,cam){
+ // Clear keys even when a worker has left, moved desks or been culled.
+ const view=drink.camera||cam
+ for(const d of desks){
+ if(!d.real)d.keyboard.release()
+ d.keyboard.detail((d.x-view.position.x)**2+(d.z-view.position.z)**2<[9,23,36][drink.quality??2])
+ }
+ view.updateMatrixWorld()
+ frustum.setFromProjectionMatrix(clip.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse))
+ camera=cam.position
+ for(const [i,m] of team.entries()){
+ const {actor,d,at,sign,seat,joints:j,base}=m
+ if(!m.talking)m.until-=dt
+ if(m.until<=0&&!m.destination){
+ if(m.phase==='work'){if(places.some(p=>available(m,p)))rest(m,false);else m.until=3}
+ else if(m.phase==='break'){work(m,m.profile.problem);m.manual=false;m.until=Infinity}
+ }
+ const face=sign===1?Math.PI:0
+ let dsTravel=0,sit=0,moving=false,angle=face,roll=0,activity=null,transfer=false,lean=0,withdraw=0
+ const pass=(m.phase==='break'||m.phase==='return')&&!m.talking&&!m.use&&sidestep(m,at,dt,cam.position)
+ if(pass){dsTravel=pass.length;moving=dsTravel>.0001;angle=pass.angle}
+ else if(m.phase==='work'){sit=1;at.copy(seat)}
+ else if(m.phase==='in'||m.phase==='out'){
+ m.age+=dt
+ const out=m.phase==='out',u=T.MathUtils.clamp(out?m.age/1.4:1-m.age/1.4,0,1)
+ transfer=true
+ withdraw=smooth(u,.008,.29)
+ sit=1-smooth(u,.18,.54)
+ lean=.37*smooth(u,.04,.255)*(1-smooth(u,.27,.58))
+ roll=smooth(u,.05,.36)*(1-smooth(u,.79,1))
+ const lastX=at.x,lastZ=at.z
+ at.copy(seat);at.z+=sign*.29*smooth(u,.035,.32)
+ const pass=smooth(u,.48,1)
+ at.lerp(m.home,pass)
+ if(u>.39){
+ const dir=out?1:-1
+ const heading=Math.atan2(dir*(m.home.x-seat.x),dir*(m.home.z-seat.z-sign*.29))
+ angle=face+Math.atan2(Math.sin(heading-face),Math.cos(heading-face))*smooth(u,.39,.64)
+ const ds=Math.hypot(at.x-lastX,at.z-lastZ)
+ moving=ds>.001
+ dsTravel=ds
+ }
+ if(m.age>=1.4){
+ m.phase=out?'break':'work'
+ if(out&&m.destination){
+ bindSeat(m,m.destination)
+ if(m.task)returnHome(m)
+ }
+ if(!out&&!m.manual)m.until=16+random(58)
+ }
+ }else{
+ const to=m.path[0]
+ if(to&&!m.talking){
+ const dir=to.clone().sub(at),distance=dir.length()
+ angle=Math.atan2(dir.x,dir.z)
+ const turn=Math.cos(angle-m.angle)
+ const stop=m.path.length===1?.31+.69*smooth(distance,.014,.55):1
+ const pace=(m.recalled&&m.phase==='return'?3.25:1.19+.035*(i%7))*stop*(.18+.82*smooth(turn,-.1,.93))
+ m.speed=T.MathUtils.damp(m.speed||0,pace,10,dt)
+ const length=Math.min(distance,dt*m.speed)
+ const next=at.clone().addScaledVector(dir,length/Math.max(.0001,distance))
+ const observer=cam.position.clone();observer.y=0
+ const closing=(point,limit)=>point.distanceToSquared(next)<limit*limit&&point.distanceToSquared(next)<point.distanceToSquared(at)
+ const blocked=closing(observer,.56)||(drink.lead&&closing(drink.lead,.57))||
+ team.some(n=>n!==m&&closing(n.at,n.place?.kind==='drink'?.67:.55))
+ if(!blocked){
+ at.copy(next);m.stuck=0;dsTravel=length;moving=length>.0001
+ if(distance<=length+.001)m.path.shift()
+ }else{
+ m.stuck=(m.stuck||0)+dt
+ if(m.stuck>.36+i*.015){
+ if(m.phase==='return'&&m.home.distanceTo(observer)<.64)selectSide(m)
+ const path=route(m.at,m.phase==='return'?m.home:m.goal,[observer,...(drink.lead?[drink.lead]:[]),...team.filter(n=>n!==m).map(n=>n.at)])
+ if(path?.length)m.path=path
+ else if(m.phase==='break'&&m.place){release(m);m.path=[];awayPath(m)}
+ m.stuck=0
+ }
+ }
+ }else if(!to&&m.phase==='return'){m.phase='in';m.age=0}
+ else if(!to&&m.place){
+ activity=usePlace(m,m.talking&&!m.vacating?0:dt,t)
+ sit=activity.sit;angle=activity.angle
+ }else if(!to&&!m.talking&&(m.age+=dt)>1.8){
+ if(m.pendingHome)returnHome(m)
+ else if(!awayPath(m)&&!m.manual){work(m,m.profile.problem);m.manual=false}
+ m.age=0
+ }
+ else angle=m.talking?Math.atan2(cam.position.x-at.x,cam.position.z-at.z):m.angle
+ }
+ d.chair.position.z=roll*.65*sign
+ const typing=m.phase==='work'
+ if(typing)m.recalled=false
+ if(d.occupant===m&&(typing!==m.lit||m.task!==m.old)){
+ m.lit=typing;m.old=m.task;d.paint(typing?m.task:'')
+ }
+ const turnDelta=Math.atan2(Math.sin(angle-m.angle),Math.cos(angle-m.angle))
+ m.angle+=T.MathUtils.clamp(turnDelta*(1-Math.exp(-13*dt)),-5.8*dt,5.8*dt)
+ const yaw=m.angle
+ if(!moving)m.speed=0
+ const belt=!!activity?.run
+ const walk=gait(actor,m.legs,resources.takes,belt?dt*8/3.6:dsTravel,dt,!typing&&(!activity||belt)&&sit<=.05,belt)
+ m.step=walk.phase
+ const stepping=walk.weight&&(!transfer||sit<=.001)
+ actor.rotation.y=yaw
+ actor.position.set(at.x,T.MathUtils.lerp(m.legs.ground,.608-m.hip,sit)+walk.bob+(activity?.height||0),at.z)
+ const dist=at.distanceTo(view.position)
+ // Leave simulation running for hidden staff. Include extra space for their animated limbs.
+ bounds.center.set(at.x,.9,at.z)
+ const behindWall=typing&&Math.abs(at.x-view.position.x)>9.9&&
+ ((at.z> -6&&view.position.z> -6&&view.position.z<.72)||(at.z< -9&&view.position.z< -9&&view.position.z> -16.38))
+ actor.visible=!behindWall&&(frustum.intersectsSphere(bounds)||cam.position.x>11.54&&cam.position.z>6.7&&at.z>4)
+ if(!actor.visible&&!activity&&!actor.userData.physics)continue
+ const level=drink.quality??2
+ if(!activity&&!actor.userData.physics&&dist>[6,9,11][level]&&((Math.floor(t*30)+i)%[7,5,4][level])&&m.drawn)continue
+ m.drawn=true
+ const local=v=>v.applyAxisAngle(new V(0,1,0),yaw)
+ const time=t*(.9+i%7*.045)+i
+ actor.userData.lip.mesh.userData.animate(time,m.talking,dist<2?dist:dist*[1.78,1.24,1][level])
+ actor.userData.lip.cards.visible=dist<[5,7,9][level]
+ j.Spine1.quaternion.copy(base.Spine1);j.Spine1.rotateX(.02+.015*Math.sin(time*2)+(typing?.092:0))
+ // A brief glance towards someone beside the chair. Keep the wrists on the keys.
+ const bearing=Math.atan2(cam.position.x-at.x,cam.position.z-at.z)-yaw
+ const turn=Math.atan2(Math.sin(bearing),Math.cos(bearing))
+ const notice=typing&&dist<2.35&&Math.abs(turn)<2.65&&(m.talking||Math.sin(time*1.32)>.48)
+ m.look=T.MathUtils.damp(m.look||0,notice?T.MathUtils.clamp(turn,-.95,.95):0,6,dt)
+ const service=activity?.service
+ const read=typing?smooth(Math.sin(time*1.13+.26*Math.cos(time*3)),.42,.97):0
+ j.Spine1.rotateY(m.look*.22+.023*read)
+ if(service)j.Spine1.rotateX(.41*service.lean)
+ j.Neck.quaternion.copy(base.Neck);j.Neck.rotateY(m.look*.78+.13*Math.sin(.81*time));j.Neck.rotateX(.07+.055*Math.sin(2*time)-Math.abs(m.look)*.18)
+ balance(j,base,walk,local,lean)
+ if(!typing&&!service&&!sit)j.Neck.rotateY(T.MathUtils.clamp(turnDelta*.24,-.43,.43))
+ if(typing)j.Neck.rotateX(.134*read)
+ if(service){
+ j.Neck.quaternion.copy(base.Neck)
+ j.Neck.rotateX(.105+.151*service.nod-.238*service.sip-.058*service.swallow)
+ serveCup(m.cup,m.place.device,actor,service,m.use,t)
+ }
+ for(const [side,s] of [['Left',1],['Right',-1]]){
+ const bone=n=>j[side+n]
+ const hand=bone('Hand');hand.userData.bindPosition??=hand.position.clone();hand.position.copy(hand.userData.bindPosition)
+ for(const name of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])bone(name).quaternion.copy(base[side+name])
+ const dirs=[new V(s*.075,-1+.94*sit,sit),new V(0,-1,.07*sit),new V(0,-.78,1),new V(s*.38,-1,.18*sit),new V(-s*.055,-1,.19+.62*sit),new V(0,-.7,.45)]
+ if(!moving&&!activity?.run&&!sit)dirs[2].y=m.legs.toe
+ const onSofa=activity&&m.place?.kind==='sofa'
+ if((!activity||onSofa)&&sit>.6){
+ const seated=onSofa?m.legs.lounge:m.legs
+ if(onSofa)dirs[0].x=s*(.11+.07*Math.sin(i*3+s))
+ const weight=ease(sit,.6,1)
+ dirs[0].y+=(seated.pitch+.06)*weight
+ dirs[2].y+=(seated.toe+.78)*weight
+ }
+ if(transfer&&sit>.001&&sit<.999)foldLeg(dirs,s,m.legs,seatedTransfer(m.legs,m.hip,sit))
+ else if(walk.weight)strideArm(dirs,walk,s)
+ const chain=['UpLeg','Leg','Foot','ToeBase','Arm','ForeArm','Hand','HandMiddle1']
+ for(let n=stepping?3:0;n<(typing?3:6);n++){
+ const idx=n<3?n:n+1
+ const direction=dirs[n]
+ if(activity&&sit&&n===3)direction.set(s*.19,-1,.1)
+ if(activity&&sit&&n===4)direction.set(-s*.27,-.57,.82)
+ if(stepping&&n>=3)direct(bone(chain[idx]),bone(chain[idx+1]),direction,actor)
+ else aim(bone(chain[idx]),bone(chain[idx+1]),local(direction))
+ }
+ if(!typing&&!walk.weight&&!sit&&(!activity||service))relaxedArm(actor,bone,s,local,time)
+ if(activity&&sit>.05){
+ // Anchor relaxed hands to each thigh in world space, independent of avatar height.
+ const wrist=pos(bone('UpLeg')).lerp(pos(bone('Leg')),.62+.1*Math.sin(i*4+s))
+ wrist.add(local(new V(s*.014,.117,.009)))
+ reachArm(bone,pos(bone('Hand')).lerp(wrist,sit),local(new V(s*.565,-1,-.5)))
+ const hand=bone('Hand'),axis=local(new V(-s*.12,-.24,1)).normalize()
+ aim(hand,bone('HandMiddle1'),axis.clone())
+ // Roll the palm onto the lap around the wrist-to-knuckle axis.
+ if(bone('HandIndex1')&&bone('HandPinky1')){
+ const across=pos(bone('HandIndex1')).sub(pos(bone('HandPinky1'))).projectOnPlane(axis).normalize()
+ const inward=local(new V(-s,.11,0)).projectOnPlane(axis).normalize()
+ const roll=Math.atan2(axis.dot(across.clone().cross(inward)),across.dot(inward))
+ hand.rotateOnAxis(axis.applyQuaternion(hand.getWorldQuaternion(new Q()).invert()),roll*sit)
+ }
+ }
+ if(service&&s===-1)serveArm(actor,bone,m.cup,service)
+ else if(dist<8)fingers(j,side,typing?.12:activity&&sit?.062:.18,time)
+ if(typing||transfer&&withdraw<1)keyHands(actor,bone,s,sign,d,time,m.talking||!typing?0:1,withdraw,dist<6)
+ }
+ if(stepping)locomotion(actor,j,m.legs,walk,activity?.height||0)
+ brace(actor,j,dt,typing,sit>.5,local)
+ }
+ }
+ return {team,work,rest,update,places,relocate}
+}
+
+// Single scene pass with depth-aware background defocus. Allocate lazily and
+// leave the normal frame path (including ADS and third person) untouched.
+function inspectionFocus(){
+ const size=new T.Vector2()
+ const rt=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1),samples:2})
+ const screen=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,0,1)
+ const uniforms={frame:{value:rt.texture},depthMap:{value:rt.depthTexture},radius:{value:new T.Vector2()},planes:{value:new T.Vector2()},strength:{value:0}}
+ const mat=new T.ShaderMaterial({depthWrite:false,depthTest:false,uniforms,
+ vertexShader:`varying vec2 v;
+ void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+ fragmentShader:`varying vec2 v;
+ uniform sampler2D frame, depthMap;
+ uniform vec2 radius, planes;
+ uniform float strength;
+ float distant(vec2 p){
+ float z=texture2D(depthMap,p).r;
+ float dist=planes.x*planes.y/(planes.y-z*(planes.y-planes.x));
+ return smoothstep(1.02,2.05,dist);
+ }
+ void main(){
+ vec3 c=texture2D(frame,v).rgb;
+ float f=distant(v);
+ if(f>0.001){
+ vec3 sum=c;float w=1.;
+ vec2 dir=vec2(.96,.28);
+ for(int i=1;i<=16;i++){
+ dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+ vec2 p=v+dir*radius*f*sqrt(float(i)/16.);
+ float weight=distant(p);
+ sum+=texture2D(frame,p).rgb*weight;
+ w+=weight;
+ }
+ vec3 blurred=sum/w;
+ blurred=mix(blurred,vec3(dot(blurred,vec3(.2126,.7152,.0722))),.16);
+ c=mix(c,blurred*.79,strength*f);
+ }
+ gl_FragColor=vec4(c,1.);
+ #include <colorspace_fragment>
+ }`})
+ screen.add(new T.Mesh(new T.PlaneGeometry(2,2),mat))
+ return (renderer,scene,cam,power)=>{
+ renderer.getDrawingBufferSize(size)
+ const scale=Math.min(1,1920/size.x,1280/size.y)
+ rt.setSize(Math.max(1,Math.round(size.x*scale)),Math.max(1,Math.round(size.y*scale)))
+ uniforms.planes.value.set(cam.near,cam.far)
+ uniforms.radius.value.set(.007*power/cam.aspect,.007*power)
+ uniforms.strength.value=power
+ const old=renderer.getRenderTarget()
+ renderer.setRenderTarget(rt)
+ try{renderer.render(scene,cam)}finally{renderer.setRenderTarget(old)}
+ renderer.render(screen,eye)
+ }
+}
+export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel){
+ const loader=new GLTFLoader()
+ const person=figure(1),shapes=null
+ const [{scene:left},{scene:right},takes]=await Promise.all([
+ ...['left.glb','right.glb'].map(f=>loader.loadAsync('/assets/'+f)),fetch('/assets/motion.json').then(r=>r.json())])
+ const drawHands=playerHands([left,right],drink,tumbler(),takes)
+
+ let focus
+ const reflect=await reflectedPlayer(person,mirror,scene,drink,takes,shapes)
+ const library=new Map([0,1,2,6,7,9,10,11,13,14,15].map(id=>[id,figure(id)]))
+ const bank=null
+ const alex=clone(library.get(7))
+ const b=bones(alex)
+ alex.traverse(o=>{
+ if(!o.isMesh)return
+ 
+ o.material=o.material.clone()
+ if(o.name.includes('Outfit_Bottom'))o.material.color.set(0x303e58)
+ if(o.name.includes('Outfit_Top'))o.material.color.set(0x7894b2)
+ o.castShadow=true;o.frustumCulled=false
+ })
+ // The head, neck and torso share the original skinned skeleton.
+ alex.scale.setScalar(.98);scene.add(alex)
+ const legs=deskLegs(alex,b,7,-.39)
+ dressPortrait(alex,bank,7,desks[14].profile,desks.slice(0,14).filter(d=>d.profile.gender==='男').length)
+ const fill=new T.DirectionalLight(0xfff1e6,.79)
+ fill.position.set(6,6,10);scene.add(fill)
+ const staff=staffFloor(scene,desks,library,limits,{spots,machines,drink,takes,statusPanel,bank})
+ const contactShadows=shoeShadows(scene,[drink.avatar,alex,...staff.team.map(m=>m.actor)])
+ const rest={}
+ for(const [n,o] of Object.entries(b))rest[n]=o.quaternion.clone()
+ const cup=tumbler();cup.scale.set(.64,1,.64);scene.add(cup)
+ const slip=[[1,-.86],[1,1.65]]
+ const trips={
+ '咖啡':[...slip,[-6.45,1.65],[-6.357,3.297]],
+ '饮水':[...slip,[-5.14,1.65],[-5.047,3.297]],
+ '休息':[...slip,[-3.5,1.65],[-3.5,9.45],[-1.3,9.45]]
+ }
+ let offDuty=false
+ const drinkDuration=8.7
+ let trip='',phase='desk',age=0,index=0,yaw=Math.PI,active=0
+ const at=new V(0,0,-1.58),way=new V()
+ drink.lead=at
+ const switchTo=name=>{phase=name;age=0}
+ const pedestrian={}
+ let recalled=false,holdDesk=0
+ const recall=()=>{
+ recalled=true;offDuty=false;holdDesk=6
+ if(phase==='rise'){age=1.65-age;phase='sit'}
+ if(phase==='go'){index--;switchTo('back')}
+ if(phase==='pause')age=Math.max(age,trip==='休息'?11.6:drinkDuration-.35)
+ }
+ const cmd=name=>{
+ if(!trips[name]||name==='休息'&&drink.action?.type==='rest'&&drink.action.x===-1.3)return
+ if(offDuty&&phase!=='desk'){
+ offDuty=false
+ if(phase==='go'){index--;switchTo('back')}
+ if(phase==='pause')age=Math.max(age,trip==='休息'?11:6.6)
+ if(phase==='rise'){age=1.65-age;phase='sit'}
+ return
+ }
+ if(phase!=='desk')return
+ drink.trip=trip=name;index=0;switchTo('rise')
+ }
+ const blend=x=>T.MathUtils.smoothstep(x,0,1)
+ const lerp=T.MathUtils.lerp
+ function render(renderer,cam,t,dt,moving,open,busy){
+ age+=dt
+ if(phase==='desk'){recalled=false;holdDesk=Math.max(0,holdDesk-dt)}
+ if(!busy&&!holdDesk&&phase==='desk'&&age>2&&drink.connected&&!(drink.action?.type==='rest'&&drink.action.x===-1.3)){cmd('休息');offDuty=true}
+ if(busy&&phase!=='desk'&&phase!=='back'&&phase!=='sit')recall()
+ let sit=0,w=0,sip=0,heading=Math.PI,rolling=1,lean=0,withdraw=1
+ const route=trips[trip]
+ if(phase==='desk'){sit=1;rolling=0;withdraw=0}
+ const pass=(phase==='go'||phase==='back')&&drink.sidestep(pedestrian,at,dt,cam.position)
+ if(pass){w=pass.length;heading=pass.angle}
+ else if(phase==='rise'||phase==='sit'){
+ const f=blend(phase==='rise'?age/1.65:1-age/1.65)
+ withdraw=smooth(f,0,.29)
+ rolling=smooth(f,.03,.65)
+ lean=.37*smooth(f,.02,.32)*(1-smooth(f,.33,.78))
+ sit=1-smooth(f,.17,.69)
+ at.set(0,0,-1.58+.72*smooth(f,.025,.69))
+ heading=Math.PI-smooth(f,.66,1)*Math.PI*.5
+ if(age>=1.65){if(phase==='rise')switchTo('go');else{switchTo('desk');drink.trip=trip=''}}
+ }else if(phase==='go'||phase==='back'){
+ const go=phase==='go',target=route[index]||[0,-.86]
+ way.set(target[0],0,target[1]).sub(at)
+ const dist=way.length(),length=Math.min(dist,dt*(recalled?3.25:1.36))
+ if(dist>.001){
+ heading=Math.atan2(way.x,way.z)
+ const next=at.clone().addScaledVector(way,length/dist)
+ const closing=p=>Math.hypot(next.x-p.x,next.z-p.z)<.57&&Math.hypot(next.x-p.x,next.z-p.z)<Math.hypot(at.x-p.x,at.z-p.z)
+ if(!closing(cam.position)&&!staff.team.some(m=>closing(m.at))){
+ at.copy(next);w=length
+ }
+ }
+ if(dist<.004){
+ index+=go?1:-1
+ if(index===route.length){switchTo('pause');const m=machines.find(m=>m.name===trip);if(m){m.time=2.5;m.ready=false}}
+ if(index===-2)switchTo('sit')
+ }
+ }else if(phase==='pause'){
+ if(trip==='休息'){
+ if(offDuty)age=Math.min(8,age)
+ const f=blend(Math.min(age-1,12-age))
+ at.z=9.45+.9*f;sit=f
+ if(age>=12){index=route.length-2;switchTo('back')}
+ }else{
+ heading=0
+ sip=blend(Math.min(age-3.3,6.3-age))
+ if(age>=drinkDuration){machines.find(m=>m.name===trip).ready=false;index=route.length-2;switchTo('back')}
+ }
+ }
+ chair.position.z=rolling*1.64
+ const turnDelta=Math.atan2(Math.sin(heading-yaw),Math.cos(heading-yaw))
+ yaw+=T.MathUtils.clamp(turnDelta*(1-Math.exp(-13*dt)),-5.8*dt,5.8*dt)
+ alex.rotation.y=yaw
+ const walk=gait(alex,legs,takes,w,dt,!sit&&phase!=='pause')
+ const h=lerp(legs.ground,trip==='休息'&&phase==='pause'?-.315:-.39,sit)
+ alex.position.set(at.x,h+walk.bob,at.z)
+ const local=v=>v.applyAxisAngle(new V(0,1,0),yaw)
+ alex.userData.lip.mesh.userData.animate(t,open,cam.position.distanceTo(at))
+ const typing=phase==='desk'&&(busy||holdDesk>0)
+ desks[14].keyboard.release()
+ active=T.MathUtils.damp(active,typing?1:0,9,dt)
+ b.Neck.quaternion.copy(rest.Neck);b.Neck.rotateY(.21*Math.sin(.77*t)*(1-sip));b.Neck.rotateX(.07+.05*Math.sin(t*2)-sip*.18)
+ b.Spine1.quaternion.copy(rest.Spine1);b.Spine1.rotateX(.02+.012*Math.sin(2*t)+.045*sit+active*.045)
+ if(drink.reaction>0){
+ const flinch=Math.sin(Math.PI*drink.reaction/.45)
+ b.Spine1.rotateX(-.24*flinch);b.Neck.rotateY(.26*flinch)
+ }
+ balance(b,rest,walk,local,lean)
+ const service=phase==='pause'&&trip!=='休息'?serveMotion(age,drinkDuration-age):null
+ cup.visible=!!service?.held
+ if(service){
+ b.Spine1.rotateX(.41*service.lean)
+ b.Neck.quaternion.copy(rest.Neck);b.Neck.rotateX(.105+.151*service.nod-.238*service.sip-.058*service.swallow)
+ serveCup(cup,machines.find(m=>m.name===trip),alex,service,age,t)
+ }
+ for(const [side,s] of [['Left',1],['Right',-1]]){
+ const bone=n=>b[side+n]
+ const hand=bone('Hand');hand.userData.bindPosition??=hand.position.clone();hand.position.copy(hand.userData.bindPosition)
+ const onSeat=phase==='pause'?0:smooth(sit,.6,1)
+ const dirs=[new V(s*.075,-1+.94*sit+(legs.pitch+.06)*onSeat,sit),new V(0,-1,.07*sit),
+ new V(0,sit?-.78+(legs.toe+.78)*onSeat:legs.toe,1),
+ new V(s*.29,-1,.08*sit),new V(-s*.16,-1,.15+.68*sit),new V(0,-.65,.34)]
+ if(walk.weight)strideArm(dirs,walk,s)
+ else if(phase!=='pause'&&sit>.001&&sit<.999)foldLeg(dirs,s,legs,seatedTransfer(legs,1.003,sit))
+ const chain=['UpLeg','Leg','Foot','ToeBase','Arm','ForeArm','Hand','HandMiddle1']
+ for(let k=walk.weight?3:0;k<6;k++){
+ const idx=k<3?k:k+1
+ const joint=bone(chain[idx])
+ joint.quaternion.copy(rest[side+chain[idx]])
+ aim(joint,bone(chain[idx+1]),local(dirs[k]))
+ }
+ const holding=!!service&&s===-1
+ if(!walk.weight&&!sit)relaxedArm(alex,bone,s,local,t)
+ fingers(b,side,holding?.52:.085+active*.055,t)
+ if(withdraw<1)keyHands(alex,bone,s,1,desks[14],t,typing?active:0,withdraw,true)
+ if(holding)serveArm(alex,bone,cup,service)
+ }
+ if(walk.weight)locomotion(alex,b,legs,walk,0)
+ brace(alex,b,dt,phase==='desk',sit>.5,local)
+ for(const m of machines){
+ if(m.time>0){
+ m.time=Math.max(0,m.time-dt)
+ if(!m.time)m.ready=true
+ }
+ const flow=m.time>0,level=flow?1-m.time/2.5:m.ready?1:0
+ m.stream.visible=flow
+ const low=1.117+.124*level
+ m.stream.scale.set(1+.105*Math.sin(39*t),1.49-low,1)
+ m.stream.position.y=(1.49+low)/2
+ m.cup.visible=drink.kind!==m.name&&!(cup.visible&&trip===m.name)
+ m.update(level,flow)
+ m.cup.pour(m.name,level,t,flow)
+ if(trip===m.name&&phase==='pause'&&age>6.5)m.ready=false
+ m.light.scale.x=m.time>0?.03+.027*Math.sin(20*t):.056
+ }
+ staff.update(t,dt,cam)
+ reflect(cam,t,dt,moving)
+ contactShadows()
+ if(drink.look?.weight>.001&&!drink.camera&&!drink.third){
+ focus??=inspectionFocus()
+ focus(renderer,scene,cam,drink.look.weight)
+ }else renderer.render(scene,drink.camera||cam)
+ if(!drink.third&&!drink.stationView)drawHands(renderer,cam,t,dt)
+
+ }
+ function yieldDevice(name,d){
+ if(trip!==name||phase==='desk'||phase==='back'||phase==='sit')return
+ const m=machines.find(d=>d.name===name)
+ if(phase==='pause'&&d){pedestrian.makeWay=d;d.leadClearing=pedestrian}
+ if(m&&phase==='pause'){m.time=0;m.ready=false;m.stream.visible=false;cup.visible=false}
+ recall()
+ }
+ return {render,cmd,at,staff,recall,yieldDevice,actor:alex,get away(){return phase!=='desk'},get status(){return phase==='desk'?'在岗':(phase==='back'||phase==='sit'?'返回工位':trip+'中')}}
+}
+
+
+// Camera-space position in metres followed by yaw, elevation and roll in radians.
+const rifleLook=[
+ [0,.165,-.131,-.37,.64,.18,-.1],
+ [.21,.077,-.067,-.514,1.43,.14,-.09],
+ [.35,.065,-.064,-.505,1.46,.11,-.17],
+ [.49,.079,-.105,-.384,.92,.26,-.91],
+ [.63,.075,-.091,-.385,.81,.25,-1.04],
+ [.78,.071,-.078,-.497,1.38,.12,.12],
+ [1,.161,-.16,-.386,.54,.17,.08]]
+const pistolLook=[
+ [0,.128,-.132,-.345,.43,.11,.15],
+ [.21,.057,-.048,-.246,1.29,.19,.09],
+ [.35,.048,-.039,-.238,1.37,.09,-.12],
+ [.52,.066,-.067,-.269,.87,.25,-.86],
+ [.71,.059,-.077,-.248,.75,.33,-1.19],
+ [.82,.094,-.058,-.283,1.08,.14,-.14],
+ [1,.11,-.107,-.317,.43,.09,.18]]
+// Follow the camera with a short critically damped angular lag. Reset on equip
+// and teleports to avoid carrying motion from a previous view.
+function updateCarry(state,cam,drink,dt){
+ const h=drink.gear
+ const angle=(value,before)=>Math.atan2(Math.sin(value-before),Math.cos(value-before))
+ const dy=angle(cam.rotation.y,state.lastYaw),dp=cam.rotation.x-state.lastPitch
+ if(h!==state.held||Math.abs(dy)+Math.abs(dp)>.52){
+ state.held=h;state.yaw=state.pitch=state.side=state.run=state.close=0
+ }
+ else if(h){
+ const lerp=(x,y,rate)=>T.MathUtils.damp(x,y,rate,dt)
+ const velo=1/Math.max(.008,dt)
+ state.yaw=lerp(state.yaw,clamp(-dy*velo*.033,-.12,.12),14)
+ state.pitch=lerp(state.pitch,clamp(-dp*velo*.034,-.115,.115),12)
+ state.side=lerp(state.side,clamp((drink.lateral||0)*velo*.41,-1,1),9)
+ const sprint=drink.running&&drink.travel>.0001&&!drink.reload&&!drink.attack&&!drink.look&&!drink.scopeView
+ state.run=lerp(state.run,sprint?1:0,sprint?9:17)
+ state.close=lerp(state.close,drink.obstructed?1:0,12)
+ }
+ state.lastYaw=cam.rotation.y;state.lastPitch=cam.rotation.x
+}
+// Weapon tracks use eye space: x to the right, y up, forward along -Z.
+// Each key is time, grip centre, barrel direction. The return follows a lower arc.
+const batKeys=[
+ [0,.196,-.246,-.368,.17,.91,-.39],
+ [.23,.298,-.163,-.275,.66,.71,-.09],
+ [.32,.222,-.146,-.346,.79,.44,-.41],
+ [.46,.004,-.129,-.429,-.005,.209,-.98],
+ [.63,-.215,-.206,-.346,-.88,-.08,-.45],
+ [.72,-.232,-.255,-.303,-.91,.02,-.36],
+ [.86,-.023,-.325,-.396,-.21,.54,-.82],
+ [1,.196,-.246,-.368,.17,.91,-.39]]
+function trackPoint(keys,u,offset){
+ let j=1
+ while(j<keys.length-1&&keys[j][0]<u)j++
+ const prev=keys[Math.max(0,j-2)],a=keys[j-1],b=keys[j],next=keys[Math.min(keys.length-1,j+1)]
+ const dt=b[0]-a[0],t=clamp((u-a[0])/dt,0,1)
+ function sample(k){
+ const v0=a===prev?0:(b[k]-prev[k])*dt/(b[0]-prev[0])
+ const v1=b===next?0:(next[k]-a[k])*dt/(next[0]-a[0])
+ return mix(a[k],b[k],t*t*(3-2*t))+t*(1-t)*((1-t)*v0-t*v1)
+ }
+ return new V(sample(offset),sample(offset+1),sample(offset+2))
+}
+// A direction-only IK solve leaves the thumb free to twist around its length.
+// Match the dorsal surface, sharing roll along the chain. Counter-rotate each
+// child in its parent's frame so that all contact points stay in place.
+function thumbRoll(j,normal){
+ const tip=j('HandThumb3')
+ normal.applyQuaternion(tip.getWorldQuaternion(new Q()).invert())
+ const roll=Math.atan2(-normal.x,-normal.z)
+ for(let n=1;n<=3;n++){
+ const joint=j('HandThumb'+n),child=j('HandThumb'+(n+1))
+ const correction=new Q().setFromAxisAngle(child.position.clone().normalize(),roll*[.3,.71,1][n-1])
+ joint.quaternion.multiply(correction)
+ if(n<3)child.quaternion.premultiply(correction.invert())
+ }
+}
+// The second finger joint follows a point on the moving trigger. Solve the
+// proximal and middle links at their measured lengths, keeping the knuckle outside.
+function triggerFinger(joint,item,pad,straight){
+ const a=joint('HandIndex1'),b=joint('HandIndex2'),c=joint('HandIndex3'),d=joint('HandIndex4')
+ const root=item.worldToLocal(pos(a)),l1=pos(a).distanceTo(pos(b)),l2=pos(b).distanceTo(pos(c))
+ const segment=pad.clone().sub(root)
+ const span=clamp(segment.length(),Math.abs(l1-l2)+.0002,l1+l2-.0002)
+ const axis=segment.normalize(),along=(l1*l1-l2*l2+span*span)/(2*span)
+ const side=new V(0,.12,1).projectOnPlane(axis).normalize()
+ const first=axis.clone().multiplyScalar(along).addScaledVector(side,Math.sqrt(Math.max(0,l1*l1-along*along)))
+ const second=axis.multiplyScalar(span).sub(first)
+ // Withdraw sideways before extending past the guard.
+ const blend=smooth(straight,0,.74)
+ const drive=(from,to,base,end,weight)=>{
+ const v=base.normalize().lerp(end.normalize(),weight).normalize()
+ aim(from,to,v.applyQuaternion(item.quaternion))
+ }
+ drive(a,b,first,new V(1,.29,.34),blend)
+ drive(b,c,second,new V(1,.18,.06),smooth(straight,.08,.9))
+ drive(c,d,new V(-.36,-.043,-1),new V(1,.025,-.14),smooth(straight,.20,1))
+}
+function toolPose(cam,drink,b,rest,local,third,t,activity){
+ const {item,id}=drink.gear,attack=drink.attack
+ const bat=id===0,punch=id===3
+ const u=attack?Math.min(1,attack.age/attack.duration):0
+ const throwing=id===4&&!!attack
+ const pull=throwing?smooth(u,.21,.397):0
+ const assist=throwing?smooth(u,.02,.182)*(1-smooth(u,.39,.56)):0
+ const swing=throwing?clamp((u-.448)/.552,0,1):attack?.stop==null?u:attack.stop*(1-smooth(u,attack.stop,1))
+ const extend=smooth(swing,.16,.45)*(1-smooth(swing,.46,.94))
+ const cock=smooth(swing,0,.18)*(1-smooth(swing,.18,.37))
+ const wave=(.004+.009*activity)*Math.sin(t*(activity?9:2.8))
+ const look=drink.look,show=look?.weight||0,phase=look?.phase||0
+ const study=smooth(phase,.28,.62)-.86*smooth(phase,.72,.98)
+ const turn=(look?.turn||0)*show,tilt=(look?.pitch||0)*show
+ const orient=cam.quaternion
+ const world=v=>v.applyQuaternion(orient).add(cam.position)
+ const forward=new V(0,0,-1).applyQuaternion(orient)
+ const right=new V(1,0,0).applyQuaternion(orient)
+ const up=new V(0,1,0).applyQuaternion(orient)
+ const dir=bat?trackPoint(batKeys,swing,4).normalize().applyQuaternion(orient):up.clone()
+ const hold=bat?trackPoint(batKeys,swing,1):punch?
+ new V(.145-.145*extend+.024*cock,-.119+.114*extend-.025*cock,-.353-.166*extend+.028*cock):
+ new V(.158-.113*extend,-.145+.233*extend+.147*cock,-.333-.209*extend+.084*cock)
+ if(show){
+ const target=bat?new V(.159-.028*study,-.104+.023*study,-.447):
+ punch?new V(.046-.062*study,-.038,-.248):new V(.066-.053*study,-.025,-.254)
+ if(third)target.z-=.074
+ hold.lerp(target,show)
+ if(bat){
+ const view=new V(-.86+.19*study,.35+.26*study+tilt,-.26-.38*study+turn).normalize().applyQuaternion(orient)
+ dir.lerp(view,show).normalize()
+ }
+ }
+ hold.y+=wave
+ const center=world(hold)
+ if(bat||punch)drink.limitSwing(center,dir,bat,swing)
+ if(throwing){
+ center.lerp(world(new V(.043,-.107,-.342)),smooth(u,.006,.213)*(1-smooth(u,.435,.595)))
+ center.lerp(world(new V(.11,.012,-.49)),smooth(u,.612,.69)*(1-smooth(u,.71,.84)))
+ }
+ item.position.copy(center)
+ item.quaternion.copy(orient)
+ if(bat)item.quaternion.premultiply(new Q().setFromUnitVectors(up,dir))
+ if(!bat&&!punch){
+ item.rotateZ(-.22+.32*extend+show*(.53-.57*study))
+ item.rotateY(show*(-.88+2.3*study)+turn)
+ item.rotateX(tilt+.36*show*study)
+ const pin=item.getObjectByName('pullRing')
+ if(pin){
+ pin.visible=u<.495
+ pin.position.set(-.028-.142*pull,.054+.029*pull,.009+.032*pull)
+ pin.rotation.set(.19*pull,.3*pull,-.46*pull)
+ }
+ }
+ for(const [side,s] of [['Left',1],['Right',-1]]){
+ const j=n=>b[side+n],hand=j('Hand'),guard=s>0&&!bat
+ const point=guard?world(new V(-.195-.064*extend,-.213+.053*extend+wave,-.326+.047*extend)):center.clone()
+ if(bat)point.addScaledVector(dir,-s*.052)
+ if(guard&&assist){
+ const ring=item.getObjectByName('pullRing').getWorldPosition(new V())
+ point.lerp(ring.addScaledVector(right,-.032).addScaledVector(up,-.034).addScaledVector(forward,-.021),assist)
+ }
+ let axis=forward.clone(),across=up.clone()
+ if(bat){
+ // The two palms remain on opposite sides of the shaft throughout the swing.
+ const radial=right.clone().projectOnPlane(dir)
+ if(radial.lengthSq()<.08)radial.copy(up).projectOnPlane(dir)
+ radial.normalize()
+ radial.applyAxisAngle(dir,-s*(.28+1.05*smooth(1-dir.dot(up),.09,.85)))
+ const tangent=dir.clone().cross(radial).normalize()
+ axis.copy(tangent)
+ across.copy(dir)
+ point.addScaledVector(radial,-s*.034)
+ }else if(punch||guard){
+ axis.addScaledVector(right,s*(guard?.42:.24*(1-extend))).addScaledVector(up,guard?.44:.32+.042*extend).normalize()
+ across.copy(right).multiplyScalar(s).addScaledVector(up,.13+.68*(1-extend)).normalize()
+ if(assist&&guard){
+ axis.lerp(right.clone().multiplyScalar(.77).addScaledVector(forward,.6).addScaledVector(up,.17),assist).normalize()
+ across.lerp(up,assist).normalize()
+ }
+ if(show&&!guard){
+ const roll=new Q().setFromAxisAngle(up,show*(.62+.72*study)+turn)
+ axis.applyQuaternion(roll);across.applyQuaternion(roll)
+ axis.applyAxisAngle(right,show*.56+tilt)
+ across.applyAxisAngle(axis,show*(.45-.83*study))
+ }
+ }else{
+ const tiltHand=new Q().setFromAxisAngle(up,.49*study*show+turn*.36)
+ axis.applyQuaternion(tiltHand)
+ point.addScaledVector(right.clone().applyQuaternion(tiltHand),.046)
+ }
+ const wrist=point.clone().addScaledVector(axis,bat?-.078:punch||guard?-.101:-.071)
+ const arm=j('Arm'),root=pos(arm),elbow=pos(j('ForeArm'))
+ const limit=root.distanceTo(elbow)+elbow.distanceTo(pos(hand))-.008
+ const delta=wrist.clone().sub(root)
+ if(delta.length()>limit){
+ const reach=delta.length()-limit
+ arm.position.copy(arm.parent.worldToLocal(root.add(delta.setLength(Math.min(reach,third?.046:.2)))))
+ }
+ reachArm(j,wrist,local(new V(s*(punch?1.35:.66),-1,-.29)))
+ aim(hand,j('HandMiddle1'),axis.clone())
+ const a=pos(j('HandIndex1')).sub(pos(j('HandPinky1'))).projectOnPlane(axis).normalize()
+ across.projectOnPlane(axis).normalize()
+ const wristRoll=Math.atan2(axis.dot(a.clone().cross(across)),a.dot(across))
+ hand.rotateOnAxis(axis.clone().applyQuaternion(hand.getWorldQuaternion(new Q()).invert()),wristRoll)
+ const curlDir=axis.clone().cross(across).multiplyScalar(s).normalize()
+ for(const [k,f] of ['Index','Middle','Ring','Pinky'].entries()){
+ const angles=bat?[1.01,2.15,3.28]:punch||guard?[[1.18,2.49,3.25],[1.22,2.56,3.36],[1.25,2.61,3.41],[1.24,2.56,3.34]][k]:[.67,1.57,2.54]
+ for(let n=1;n<=3;n++){
+ const phalanx=j('Hand'+f+n)
+ phalanx.quaternion.copy(rest[side+'Hand'+f+n])
+ let angle=angles[n-1]+.018*k
+ if(id===4&&!guard)angle*=1-.82*smooth(swing,.398,.497)*(1-smooth(swing,.76,1))
+ if(assist&&guard&&k===0)angle=mix(angle,[.12,1.1,2.26][n-1],assist)
+ if(bat){
+ // Tangent from this knuckle to the grip plus the soft pad of a finger.
+ // Re-evaluate after each joint, using the rig's actual phalanx lengths.
+ const p=pos(phalanx).sub(center),x=p.dot(axis),y=p.dot(curlDir)
+ const pad=.0255-.0006*k
+ const tangent=Math.atan2(y,x)+Math.PI/2+Math.acos(Math.min(1,pad/Math.hypot(x,y)))
+ angle=clamp(tangent,angle-.68,angle+.45)
+ }
+ aim(phalanx,j('Hand'+f+(n+1)),axis.clone().multiplyScalar(Math.cos(angle)).addScaledVector(curlDir,Math.sin(angle)))
+ }
+ }
+ const thumb=j('HandThumb1')
+ if(bat){
+ for(let n=1;n<=3;n++){
+ const bone=j('HandThumb'+n),p=pos(bone).sub(center)
+ const x=p.dot(axis),y=p.dot(curlDir)
+ const theta=Math.atan2(y,x)-Math.PI/2-Math.acos(Math.min(1,.026/Math.hypot(x,y)))
+ aim(bone,j('HandThumb'+(n+1)),axis.clone().multiplyScalar(Math.cos(theta)).addScaledVector(curlDir,Math.sin(theta)).addScaledVector(across,n===1?.31:-.12))
+ }
+ }else if(punch||guard){
+ const fold=[[.76,.69,-.15],[.49,.57,-.63],[.07,.32,-.88]]
+ for(let k=1;k<=3;k++){
+ const [dx,dy,dz]=fold[k-1]
+ aim(j('HandThumb'+k),j('HandThumb'+(k+1)),axis.clone().multiplyScalar(dx).addScaledVector(curlDir,dy).addScaledVector(across,dz))
+ }
+ }else{
+ // Wrap across the near side of the shell; the opposed thumb stays outside.
+ for(const [i,dir] of [[-.92,-.29,.25],[-.84,-.5,-.14],[-.52,-.53,-.67]].entries()){
+ const bone=j('HandThumb'+(i+1))
+ bone.quaternion.copy(rest[side+'HandThumb'+(i+1)])
+ aim(bone,j('HandThumb'+(i+2)),new V(...dir).applyQuaternion(item.quaternion))
+ }
+ thumbRoll(j,new V(-.9,.14,.54).applyQuaternion(item.quaternion))
+ }
+ if(punch&&!guard){
+ // Locate the guard on the proximal finger bones instead of a wrist offset.
+ const centers=['Index','Middle','Ring','Pinky'].map(f=>pos(j('Hand'+f+'1')).lerp(pos(j('Hand'+f+'2')),.46))
+ const x=centers[3].clone().sub(centers[0]).normalize()
+ const z=pos(j('HandMiddle2')).sub(pos(j('HandMiddle1'))).projectOnPlane(x).normalize()
+ if(z.dot(x.clone().cross(axis))<0)z.negate()
+ const y=z.clone().cross(x)
+ item.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z))
+ item.position.copy(centers[1]).lerp(centers[2],.5).addScaledVector(y,-.012)
+ // The bridge is rigid. Fit each aperture around its own finger, including the shorter pinky.
+ for(let n=0;n<4;n++){
+ const ring=item.getObjectByName('guard'+n)
+ ring.position.copy(item.worldToLocal(centers[n]))
+ const f=['Index','Middle','Ring','Pinky'][n]
+ const tangent=pos(j('Hand'+f+'2')).sub(pos(j('Hand'+f+'1'))).normalize().applyQuaternion(item.quaternion.clone().invert())
+ if(tangent.z<0)tangent.negate()
+ ring.quaternion.setFromUnitVectors(new V(0,0,1),tangent)
+ }
+ }
+ }
+ if(assist){
+ const pin=item.getObjectByName('pullRing'),a=pos(b.LeftHandIndex2),tip=pos(b.LeftHandIndex3)
+ const z=tip.clone().sub(a).normalize().applyQuaternion(item.quaternion.clone().invert())
+ const x=new V(1,0,0).projectOnPlane(z).normalize(),y=z.clone().cross(x)
+ const grasp=smooth(u,.145,.21)
+ pin.position.lerp(item.worldToLocal(a.lerp(tip,.45)),grasp)
+ pin.quaternion.slerp(new Q().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z)),grasp)
+ }
+}
+
+// Fit the palm and curled fingers in the grip's tilted frame. Push a pad
+// towards its own side at the rounded corners to avoid splitting the web.
+function fitGrip(p,rifle,name){
+ const y=p.y
+ if(y<-.058||y>.040)return false
+ const x=p.x-.267*y+(rifle?.012:0)
+ const width=rifle?.0225:.0235,side=.0195
+ const dx=width-Math.abs(x),dz=side-Math.abs(p.z)
+ if(dx<=0||dz<=0)return false
+ const back=name.endsWith('Hand')||name.includes('Thumb')
+ const along=back?-1:1
+ const across=name.startsWith('Left')?-1:1
+ const useSide=x*along<0||dz<dx&&p.z*across>0||name.endsWith('3')
+ if(useSide)p.z=(name.endsWith('3')?-1:across)*side
+ else p.x+=along*dx
+ return true
+}
+function handContact(body){
+ const base=body.geometry,{skinIndex,skinWeight,position}=base.attributes
+ const ids=[],indices=body.skeleton.bones.map(o=>o.name.includes('Hand'))
+ for(let i=0;i<position.count;i++)if(indices[skinIndex.getX(i)])ids.push(i)
+ const supportIds=ids.filter(i=>body.skeleton.bones[skinIndex.getX(i)].name.includes('LeftHand'))
+ const names=body.skeleton.bones.map(b=>b.name)
+ const rightIds=ids.filter(i=>names[skinIndex.getX(i)].startsWith('RightHand'))
+ const gripIds=rightIds.concat(supportIds.filter(i=>/Hand$|Thumb1|Index1/.test(names[skinIndex.getX(i)])))
+ let fitted=null,gun=null,holdingMag=false
+ const transform=new T.Matrix4(),mix=new T.Matrix4(),bone=new T.Matrix4(),p=new V()
+ return (shaft,weapon,swap)=>{
+ if(!shaft){body.geometry=base;return}
+ body.geometry=weapon?(gun??=base.clone()):(fitted??=base.clone())
+ const attr=body.geometry.attributes.position
+ shaft.updateWorldMatrix(true,false)
+ body.updateWorldMatrix(true,false)
+ transform.copy(shaft.matrixWorld).invert().multiply(body.matrixWorld).multiply(body.bindMatrixInverse)
+ const {bones,boneInverses}=body.skeleton
+ const mag=swap&&shaft.getObjectByName('magazine')
+ const contact=mag?.visible
+ if(weapon&&holdingMag&&!contact)for(const i of supportIds)attr.setXYZ(i,position.getX(i),position.getY(i),position.getZ(i))
+ if(weapon)holdingMag=!!contact
+ if(contact){
+ mag.updateWorldMatrix(true,false)
+ transform.copy(mag.matrixWorld).invert().multiply(body.matrixWorld).multiply(body.bindMatrixInverse)
+ }
+ for(const pass of contact?['support','trigger']:['normal']){
+ if(pass==='trigger')transform.copy(shaft.matrixWorld).invert().multiply(body.matrixWorld).multiply(body.bindMatrixInverse)
+ const active=pass==='support'?supportIds:!weapon?ids:contact?rightIds:gripIds
+ for(const i of active){
+ mix.elements.fill(0)
+ for(let j=0;j<4;j++){
+ const weight=skinWeight.getComponent(i,j)
+ if(!weight)continue
+ const k=skinIndex.getComponent(i,j)
+ bone.multiplyMatrices(bones[k].matrixWorld,boneInverses[k])
+ for(let m=0;m<16;m++)mix.elements[m]+=weight*bone.elements[m]
+ }
+ mix.premultiply(transform).multiply(body.bindMatrix)
+ p.fromBufferAttribute(position,i).applyMatrix4(mix)
+ let adjust=false
+ if(pass==='support'){
+ // Separate the curling fingertips from the moving magazine in its own frame.
+ const rifle=weapon.rifle,depth=rifle?.163:.114
+ const lip=Math.max(0,-p.y/depth-.21)
+ const edge=(rifle?.032+lip*lip*.021:.0155)
+ if(p.y<.001&&p.y>-depth-.006&&p.x>0&&p.x<edge&&Math.abs(p.z)<(rifle?.019:.013)){
+ p.x=edge;adjust=true
+ }
+ }else if(weapon&&!names[skinIndex.getX(i)].includes('RightHandIndex')){
+ const name=names[skinIndex.getX(i)]
+ if(!weapon.rifle||name.startsWith('Right'))adjust=fitGrip(p,weapon.rifle,name)
+ }else if(weapon){
+ // Project only the contacting pad vertices, in the moving tool's frame.
+ const {trigger,rifle}=weapon
+ // Keep the proximal section outside the grip. As the finger bends into the
+ // guard, reserve a small margin for faces that span two skin vertices.
+ const grip=(rifle?.011:.024)+p.y*.267
+ if(p.x<grip+.003&&p.z>-.002&&p.z<.020){
+ p.z=.020;adjust=true
+ }
+ const z=Math.abs(p.z),edge=rifle?.055:.074
+ if(z<.019&&p.y<trigger.position.y+.005&&p.y>-.005&&p.x>.012&&p.x<edge+.013){
+ const bottom=rifle?.014:.007
+ p.x=Math.min(p.x,edge)
+ p.y=Math.max(p.y,bottom+Math.max(0,p.x-edge+.007)**2*55)
+ if(p.y>trigger.position.y-(rifle?.04:.029)){
+ const rz=trigger.rotation.z,dy=trigger.position.y-p.y
+ const fraction=clamp((dy+.005*Math.sin(rz))/(Math.cos(rz)*(rifle?.034:.022)),0,1)
+ const curve=.00614-.0078*fraction*(1-fraction)
+ const face=trigger.position.x+dy*Math.tan(rz)+Math.max(curve,rifle?0:.0055)/Math.cos(rz)
+ p.x+=Math.max(0,face-p.x)*(1-smooth(z,.009,.019))
+ }
+ adjust=true
+ }
+ if(rifle&&p.x>.052&&p.x<.085&&p.y>.009&&p.z>-.029&&p.z<.029){
+ if(p.z<.016)p.x=.052
+ else p.z=.030
+ adjust=true
+ }
+ }else{
+ const r=Math.hypot(p.x,p.z)
+ const radius=Math.abs(p.y)<.122?.0166:.015
+ if(r<radius&&r>0&&Math.abs(p.y)<.126){
+ p.x*=radius/r;p.z*=radius/r;adjust=true
+ }
+ }
+ if(adjust){
+ p.applyMatrix4(mix.invert())
+ attr.setXYZ(i,p.x,p.y,p.z)
+ }else attr.setXYZ(i,position.getX(i),position.getY(i),position.getZ(i))
+ }
+ }
+ attr.needsUpdate=true
+ }
+}
+async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
+ const head=portrait(1,1)
+ const player=clone(person),b=bones(player),neck=new T.Group()
+ b.Head.add(neck);neck.quaternion.copy(b.Head.getWorldQuaternion(new Q()).invert())
+ player.traverse(o=>{
+ if(!o.isMesh)return
+ o.visible=o.name.includes('Outfit')||o.name.includes('Body')
+ o.frustumCulled=false
+ o.material=o.material.clone()
+ if(o.name.includes('Bottom'))o.material.color.set(0x1e2130)
+ if(o.name.includes('Body'))o.material.color.set(0xfff4ef)
+ })
+ neck.add(head)
+ const nailFit=()=>{},fitHand=handContact(player.getObjectByName('Wolf3D_Body'))
+ const jacket=player.getObjectByName('Wolf3D_Outfit_Top');jacket.material.color.set(0x48657c)
+ player.scale.setScalar(.938)
+ scene.add(player);drink.avatar=player
+ const rest={}
+ for(const [name,o] of Object.entries(b))rest[name]=o.quaternion.clone()
+ const weights=[weight(),weight()],waterCup=tumbler()
+ waterCup.scale.set(.66,1,.66);scene.add(...weights,waterCup)
+ const reflect=mirror.onBeforeRender
+ let lastMirror=-Infinity,sideOfRoom=0
+ mirror.onBeforeRender=function(renderer,scene,camera,...args){
+ const now=performance.now(),side=mirror.position.x,rate=[12,24,48][drink.quality??1]
+ if(sideOfRoom===side&&!mirror.forceUpdate&&now-lastMirror<1000/rate)return
+ sideOfRoom=side;lastMirror=now
+ const show=player.visible,showHead=head.visible
+ player.visible=true;head.visible=true
+ try{reflect.call(this,renderer,scene,camera,...args)}finally{player.visible=show;head.visible=showHead}
+ }
+ const Y=new V(0,1,0)
+ const legs=deskLegs(player,b,'player',0)
+ const armRoots={Left:b.LeftArm.position.clone(),Right:b.RightArm.position.clone()}
+ const handling={held:null,lastYaw:0,lastPitch:0}
+ let strafe=0
+ return (cam,t,dt)=>{
+ updateCarry(handling,cam,drink,dt)
+ const a=drink.action,wash=a?.type==='wash',belt=a?.type==='run'
+ const lifting=a?.type==='lift',seated=a?.type==='toilet'||a?.type==='rest'||a?.type==='eat'
+ const holding=!!drink.kind,third=!!drink.third&&!drink.scopeView
+ const motion=belt||(!a&&drink.travel>.0001)
+ for(const bell of weights)bell.visible=third&&lifting
+ waterCup.visible=third&&holding
+ const damp=(v,target)=>T.MathUtils.damp(v,target,13,dt)
+ const backward=drink.forward<-.001&&!belt
+ const sideways=belt||!motion?0:Math.atan2(-drink.lateral*(backward?-1:1),Math.abs(drink.forward))
+ strafe=damp(strafe,sideways)
+ const travel=belt?a.speed/3.6*dt:(backward?-1:1)*(drink.travel||0)
+ const g=gait(player,legs,takes,travel,dt,belt||(!a&&!drink.crouch&&drink.jumpFrame==null),belt)
+ const activity=g.weight,running=g.run*activity
+ const east=cam.position.x>17.67
+ mirror.visible=cam.position.x>11.54&&cam.position.z>6.7&&cam.position.z<11.5
+ mirror.position.set(east?20.827:11.573,1.78,east?9.14:8.36)
+ mirror.rotation.y=east?-Math.PI/2:Math.PI/2
+ mirror.scale.x=east?.71:1
+ player.visible=third||wash||belt||(!a&&!drink.kind&&(!drink.inspect||!!drink.gear))
+ head.visible=third
+ const pivot=activity*strafe*(drink.gear?.305:.57)
+ const yaw=cam.rotation.y+Math.PI+pivot
+ const local=v=>v.applyAxisAngle(Y,yaw)
+ player.position.copy(cam.position);player.position.y=(belt?.306:0)+g.bob+(drink.air||0)
+ const lather=a?.lather||0
+ player.position.add(new V(0,0,wash?-.113:drink.gear?-.038:-.148).applyAxisAngle(Y,cam.rotation.y+Math.PI))
+ player.rotation.y=yaw
+ if(seated){
+ player.position.set(a.view[0],a.type==='toilet'?-.231:a.type==='eat'?-.37:a.view[1]>1.4?-.119:a.atrium?-.31:-.276,a.view[2])
+ }
+ for(const k of ['Hips','Spine','Spine1','Spine2','Neck'])b[k].quaternion.copy(rest[k])
+ balance(b,rest,g,local,0)
+ if(drink.gear){
+ const look=drink.look?.weight||0
+ b.Neck.rotateX(.236*look)
+ b.Neck.rotateY(-.078*look)
+ if(drink.gear.firearm){
+ const brace=(drink.gear.rifle?.185:.087)*(1-.7*handling.run)
+ b.Spine1.rotateY(-brace);b.Neck.rotateY(brace)
+ b.Spine.rotateX(.037+.016*(drink.kick||0))
+ }
+ }
+ if(drink.attack&&!drink.gear?.firearm){
+ const time=drink.attack.age/drink.attack.duration
+ const u=drink.attack.id===4?clamp((time-.448)/.552,0,1):time
+ const wind=smooth(u,0,.16)*(1-smooth(u,.16,.39))
+ const power=smooth(u,.16,.44)*(1-smooth(u,.51,1))
+ const twist=(power-.8*wind)*(drink.attack.id===0?.76:.49)
+ b.Spine.rotateY(twist*.55);b.Spine1.rotateY(twist*.45)
+ b.Spine.rotateX(power*.105)
+ b.Neck.rotateY(-twist*.65)
+ }
+ b.Spine.rotateY(-.33*pivot)
+ b.Spine1.rotateY(-.31*pivot)
+ b.Spine2.rotateY(-.22*pivot)
+ b.Neck.rotateY(-.14*pivot)
+ if(third&&drink.gear?.firearm)b.Neck.rotateX(-.48*clamp(cam.rotation.x,-.78,.74))
+ const squat=a?0:drink.crouch||0,crawl=a?0:drink.crawl||0
+ const index=a?null:drink.jumpFrame
+ const stepping=squat&&!crawl&&travel>0&&dt>0
+ const stepWeight=drink.stepWeight=T.MathUtils.damp(drink.stepWeight||0,stepping?1:0,18,dt)
+ const phase=drink.stepPhase=((drink.stepPhase||0)+(stepping?travel/.93:0))%1
+ const weight=index==null?squat:Math.min(1,index/5,(37-index)/5)
+ const read=(id,f)=>{
+ const frames=takes[id],k=Math.floor(f),j=Math.min(k+1,frames.length-1)
+ return frames[k].map((x,i)=>T.MathUtils.lerp(x,frames[j][i],f-k))
+ }
+ const take=weight>0?index!=null?read('49_02',index):read('22_14',16*squat):null
+ if(crawl&&take){
+ const f=drink.crawlCycle||0,low=read('111_03',f)
+ for(let j=0;j<33;j++)take[j]=T.MathUtils.lerp(take[j],low[j],crawl)
+ }
+ if(take){
+ const bend=T.MathUtils.lerp(Math.atan2(take[32],take[31]),1.745-.1*take[31],crawl)*weight
+ b.Hips.rotateX(bend*.78);b.Spine.rotateX(bend*.22)
+ b.Neck.rotateX(-bend*(.35+.06*crawl))
+ }
+ b.Spine1.rotateX((wash?.23:0)+.009*Math.sin(t*2))
+ b.Neck.rotateX(third?wash?.17:holding?-.14*T.MathUtils.smoothstep(drink.elapsed,0,.8):a?.type==='eat'?.21:.03:-cam.rotation.x*.42)
+ // The first-person eye remains just ahead of the face as the recorded spine
+ // leans forward. Keep the collision origin, mirror pose and hand targets coherent.
+ if(squat){
+ const ahead=local(new V(0,0,1))
+ const lead=pos(b.Head).sub(cam.position).dot(ahead)+.128
+ player.position.addScaledVector(ahead,-Math.max(0,lead)*smooth(squat,0,.43))
+ }
+ const age=a?.age||0
+ const reach=wash?T.MathUtils.smoothstep(age,0,.55)*(1-T.MathUtils.smoothstep(age,5.45,6)):0
+ const food=a?.type==='eat'&&third?a.foodView.clone().applyQuaternion(cam.quaternion).add(cam.position):null
+ const mealRotation=food?cam.quaternion.clone().multiply(a.foodRotation):null
+ const mealInverse=mealRotation?.clone().invert()
+ for(const [side,s,start] of [['Left',1,0],['Right',-1,15]]){
+ const joint=n=>b[side+n]
+ joint('Arm').position.copy(armRoots[side])
+ for(const k of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])joint(k).quaternion.copy(rest[side+k])
+ if(!activity)for(const [i,from,to,v] of [[0,'UpLeg','Leg',new V(s*.062,-1,.036)],[1,'Leg','Foot',new V(0,-1,-.03)],[2,'Foot','ToeBase',new V(0,-.55,1)]]){
+ if(seated&&i===0)v.set(s*.09,-.085,1)
+ if(drink.gear&&!drink.gear.firearm&&!take&&i<2){
+ const drive=drink.attack?Math.sin(Math.PI*drink.attack.age/drink.attack.duration):0
+ v.x=s*.125
+ v.z+=s*.125+(i===0?1:-1)*(.061+drive*.099)
+ }
+ const dir=v.normalize()
+ if(take)dir.lerp(new V().fromArray(take,start+3*i),weight)
+ if(squat&&stepWeight>.001&&!crawl&&i!==2){
+ const sideStep=(phase+(s<0?.5:0))%1
+ const t=sideStep<.5?1-4*sideStep:-Math.cos((sideStep-.5)*2*Math.PI)
+ const rise=sideStep<.5?0:Math.sin((sideStep-.5)*2*Math.PI)
+ const gain=stepWeight*squat*(1-.55*squat*squat)
+ dir.z+=t*gain*.215*(backward?-1:1)
+ dir.y+=rise*gain*(i===0?.122:.07)
+ dir.x+=s*rise*gain*.026
+ }
+ if(crawl){
+ // Keep the knees flexed and toes trailing in the low-clearance crawl.
+ if(i===0)dir.z+=.31*crawl
+ if(i===1)dir.y=T.MathUtils.lerp(dir.y,Math.max(.26,dir.y),crawl)
+ if(i===2)dir.lerp(new V(s*.12,-.18,-1),.9*crawl)
+ }
+ aim(joint(from),joint(to),local(dir))
+ }
+ for(let n=1;n<=3;n++)joint('HandThumb'+n).quaternion.copy(rest[side+'HandThumb'+n])
+ if(drink.gear)continue
+ const wrist=joint('Hand'),shoulder=pos(joint('Arm'))
+ const world=(x,y,z)=>local(new V(x,y,z)).add(player.position)
+ const orient=(dir,inward)=>{
+ const y=dir.clone().normalize(),x=y.clone().cross(inward).normalize(),z=x.clone().cross(y)
+ const q=new Q().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z))
+ wrist.quaternion.copy(wrist.parent.getWorldQuaternion(new Q()).invert().multiply(q))
+ return q
+ }
+ if(third&&(lifting||holding&&s===-1)){
+ const m=takes[lifting?'79_93':'79_38'],sample=(f,index)=>{
+ const lo=Math.floor(f),hi=Math.min(lo+1,m.length-1)
+ return new V().fromArray(m[lo],index).lerp(new V().fromArray(m[hi],index),f-lo).multiplyScalar(.001)
+ }
+ const smooth=T.MathUtils.smootherstep
+ if(lifting){
+ const phase=((a.releaseAt??age)+2-(s<0?.046:0))%2,f=11+54*(smooth(phase,0,.94)-smooth(phase,1,2)),start=s===1?0:6
+ const m=sample(f,start),e=sample(f,start+3)
+ const flex=T.MathUtils.clamp((m.y+.53)/.62,0,1)*(1-(a.lower||0))
+ const angle=-1.23+2.23*flex-.18*(a.lower||0)
+ const elbow=shoulder.clone().add(local(new V(s*(.108+.12*Math.abs(e.x)),-.238+.038*flex,.029+.069*flex)))
+ const bend=local(new V(-s*.022,.232*Math.sin(angle),.232*Math.cos(angle)))
+ reachArm(joint,elbow.add(bend),local(new V(s*.54,-1,-.7)))
+ const dir=pos(wrist).sub(pos(joint('ForeArm'))).normalize()
+ const q=orient(dir,local(new V(-s,0,0)).applyAxisAngle(dir,-s*flex*.82))
+ const bell=weights[s===1?0:1]
+ if(a.kg)bell.setWeight(a.kg)
+ bell.position.copy(pos(wrist)).add(new V(0,.0695,.058).applyQuaternion(q))
+ bell.quaternion.copy(q)
+ }else{
+ const u=drink.elapsed,rise=smooth(u,0,.72)*(1-smooth(u,1.3,1.82))
+ const f=15+105*smooth(u,0,1.86),m=sample(f,6),e=sample(f,9)
+ const contact=head.localToWorld(new V(0,-7.45,12.45))
+ const tilt=.98*smooth(u,.34,.95)*(1-smooth(u,1.2,1.62))
+ waterCup.quaternion.setFromEuler(new T.Euler(-tilt,yaw,0,'YXZ'))
+ const rim=new V(0,.069,-.041).applyQuaternion(waterCup.quaternion)
+ const desired=world(-.21-m.x*.28,1.26+.2*m.y-.18*(1-smooth(drink.held,0,.43))-.24*smooth(u,1.54,1.86),.347-.2*m.z)
+ desired.lerp(contact.sub(rim),rise)
+ const offset=new V()
+ // Palm lies outside the glass and the fingers point round its front.
+ offset.copy(new V(-.085,-.013,-.059).applyQuaternion(waterCup.quaternion))
+ reachArm(joint,desired.add(offset),local(new V(-.68+e.x,-1+e.y,.18)))
+ orient(new V(0,0,1).applyQuaternion(waterCup.quaternion),local(new V(1,0,0)))
+ waterCup.position.copy(pos(wrist)).sub(offset)
+ waterCup.pour(drink.kind,1-smooth(u,.56,1.34),t)
+ }
+ const effort=lifting?.5-.5*Math.cos((a.releaseAt??age)*Math.PI):Math.sin(Math.PI*clamp(drink.elapsed/1.86,0,1))
+ if(lifting)joint('HandThumb2').rotateX(.06+.003*effort)
+ else joint('HandThumb2').rotateX(.025)
+ const squeeze=lifting?[.077,.14,.09,.116]:[.05,.11,.066,.112]
+ for(const [i,finger] of ['Index','Middle','Ring','Pinky'].entries()){
+ for(let n=1;n<=3;n++){
+ const key=side+'Hand'+finger+n
+ b[key].quaternion.copy(rest[key])
+ const angle=(lifting?[.51,.9,.54]:[.57,.53,.45])[n-1]
+ b[key].rotateX(angle+(squeeze[i]+.006*effort)*(n===1?1:.52))
+ }
+ }
+ continue
+ }
+ const soap=wash?smooth(age,.32,.68)*(1-smooth(age,1.35,1.89)):0
+ const rub=Math.sin((age-1.6)*10.8)*s*lather
+ const rinse=wash?smooth(age,3.96,4.4)*reach:0
+ if(!wash&&(activity||take||index!=null)&&!seated){
+ const dirs=[null,null,null,new V(s*.17,-1,.035),new V(-s*.055,-1,.29),new V(-s*.035,-1,.22)]
+ if(activity){
+ strideArm(dirs,g,s)
+ // Bring the forearm up on the forward stroke, with the wrist trailing.
+ const drive=running*smooth(dirs[3].z,-.59,.04)
+ dirs[4].applyAxisAngle(new V(1,0,0),-(s<0?.185:.071)*drive)
+ dirs[5].applyAxisAngle(new V(1,0,0),-(s<0?.16:.057)*drive)
+ }
+ for(const [i,from,to] of [[3,'Arm','ForeArm'],[4,'ForeArm','Hand'],[5,'Hand','HandMiddle1']]){
+ const d=dirs[i]
+ if(take)d.lerp(new V().fromArray(take,start+(i===3?9:12)),weight)
+ if(drink.obstructed&&!belt)d.z*=.45
+ const toward=local(d).normalize()
+ if((activity||take||index!=null)&&!crawl){
+ // Route the swinging wrist around the hip in spine space. The travel
+ // direction can be almost perpendicular to the torso during a turn.
+ const outward=new V(s,0,0).applyQuaternion(b.Spine.getWorldQuaternion(new Q()))
+ const origin=pos(joint(from)),length=origin.distanceTo(pos(joint(to)))
+ const end=b.Spine.worldToLocal(origin.clone().addScaledVector(toward,length))
+ const freedom=smooth(Math.abs(end.z-.015),.14,.33)
+ const tight=take?weight:0
+ const margin=(i===3?.286:i===4?.278:.226)*(1-(i===3?.23:i===4?.47:.68)*freedom)+tight*(i===4?.091:.04)
+ const lateral=toward.dot(outward)
+ const required=clamp(lateral+(margin-s*end.x)*player.scale.x/length,-.86,.68)
+ if(lateral<required)toward.projectOnPlane(outward).setLength(Math.sqrt(1-required*required)).addScaledVector(outward,required)
+ }
+ aim(joint(from),joint(to),toward)
+ }
+ }else{
+ const goal=player.localToWorld(new V(s*(a?.235:.279),.96,.103))
+ const pole=new V(s*.56,-1,-.46)
+ if(seated)goal.copy(player.localToWorld(new V(s*.17,1.18,.32)))
+ if(food){
+ const high=world(s*.226,1.338,.201)
+ goal.copy(world(s*.212,1.195,.148)).lerp(high,smooth(a.grasp,0,.4))
+ goal.lerp(new V(-s*(.137+.124*(1-a.grasp)),.042,.095).applyQuaternion(mealRotation).add(food),smooth(a.grasp,.34,1))
+ }
+ if(wash){
+ const frames=takes['79_90'],m=frames[Math.min(frames.length-1,Math.floor(44+age*23))],offset=s===1?3:9
+ pole.addScaledVector(new V().fromArray(m,offset),.00085)
+ const dir=a.dir??1,sink=a.x??12.08
+ goal.lerp(new V(sink+dir*.578,1.219,a.z+dir*s*.194),T.MathUtils.smoothstep(reach,0,.43))
+ // Keep the receiving palm under the nozzle on either side of the room.
+ const receiving=s===dir
+ const dx=.187+.041*rub+.022*rinse*Math.sin(age*8+s)+soap*(receiving?.034:.022)
+ const dy=1.133+.008*Math.cos(age*7+s)+.011*rub+.009*s*rinse
+ const dz=.060-.027*lather+.008*Math.sin(lather*Math.PI)+.034*soap+.016*Math.sin(Math.PI*soap)+.003*rinse*Math.sin(age*7)
+ goal.lerp(new V(sink+dir*dx,dy,a.z+dir*s*dz),smooth(reach,.43,1))
+ goal.y+=.031*Math.sin(Math.PI*reach)
+ }
+ if(a?.rub&&s===-1)goal.lerp(player.localToWorld(new V(-.225,.95+.035*Math.sin(a.age*16),-.09)),a.rub)
+ reachArm(joint,goal,local(pole))
+ aim(joint('Hand'),joint('HandMiddle1'),local(new V(-s*(.14+.16*reach),-.95+.78*T.MathUtils.smoothstep(reach,.1,.53),.22+.78*reach)))
+ }
+ if(wash||food){
+ const q=wrist.quaternion.clone()
+ if(wash){
+ const dir=a.dir??1
+ const cup=s===dir?soap:0
+ orient(local(new V(-s*(.107-.107*lather),-.06+.1*cup+.04*rub,1)),
+ local(new V(-s,.1-.30*lather+cup*3.8+.4*rinse*Math.sin(age*7+s)+.06*rub,0)))
+ }else{
+ orient(new V(s*.027,0,-1).applyQuaternion(mealRotation),new V(s,.04,0).applyQuaternion(mealRotation))
+ }
+ wrist.quaternion.slerp(q,1-(wash?smooth(reach,.24,.85):a.grasp))
+ }
+ const stride=2*Math.PI*(g.phase-.075*(g.cadence||0)/120)+(s>0?Math.PI:0)
+ const swing=Math.sin(stride)*activity
+ if(activity)wrist.rotateY(.11*swing)
+ const grasp=a?.type==='eat'?a.grasp:a?.rub&&s<0?a.rub:0
+ const fold=(.17+.024*Math.sin(t*1.8+s)+.048*swing+.42*running+.08*squat)*(1-.84*crawl)*(1-.61*weight*(index!=null?1:0))
+ const curl=mix(mix(fold,-.092+.023*rub+.06*soap,reach),.355,grasp)
+ for(const [i,name] of ['Index','Middle','Ring','Pinky'].entries()){
+ const tension=(.8+.109*i)*curl+.011*Math.sin(t*2.1+s+i*.55)
+ for(let n=1;n<=3;n++){
+ const key=side+'Hand'+name+n
+ b[key].quaternion.copy(rest[key])
+ b[key].rotateX(tension*(n===2?1.43:n===3?.81:1))
+ if(food&&grasp){
+ const q=b[key].quaternion.clone()
+ const distance=-s*pos(b[key]).sub(food).applyQuaternion(mealInverse).x
+ const closing=clamp((distance-[.100,.104,.100,.098][i])/(n===1?.046:.033),-.2,.78)
+ aim(b[key],joint('Hand'+name+(n+1)),new V(s*closing,.05-.033*i,-1).applyQuaternion(mealRotation))
+ b[key].quaternion.slerp(q,1-smooth(grasp,.05,.75))
+ }
+ if(lather){
+ const q=b[key].quaternion.clone(),dir=a.dir??1
+ const distance=(pos(b[key]).z-a.z)*dir*s
+ // Slide finger pads along opposing planes without crossing the other hand.
+ const closing=clamp((distance-.015-.008*(1-lather))/(n===1?.048:.034),-.22,.49)
+ aim(b[key],joint('Hand'+name+(n+1)),local(new V(-s*closing,.06-i*.042+.04*rub,1)))
+ b[key].quaternion.slerp(q,1-lather)
+ }
+ }}
+ joint('HandThumb1').rotateX(curl*.44-.32*reach-.119*lather-(a?.type==='eat'?.204*grasp:0))
+ joint('HandThumb2').rotateX(curl*.64)
+ joint('HandThumb3').rotateX(curl*.52)
+ if(food&&grasp){
+ const q=joint('HandThumb2').quaternion.clone()
+ const pad=new V(-s*.061,.091,.005).applyQuaternion(mealRotation).add(food)
+ aim(joint('HandThumb2'),joint('HandThumb4'),pad.sub(pos(joint('HandThumb2'))))
+ joint('HandThumb2').quaternion.slerp(q,1-smooth(grasp,.63,1))
+ }
+ }
+ // Check the curled fingers as well. A clear wrist is insufficient when
+ // the thumb is opposed or a fist swings past the waist.
+ if(activity&&!drink.gear&&!take&&!a&&!holding){
+ const spine=b.Spine,torso=spine.getWorldQuaternion(new Q())
+ for(const [side,s] of [['Left',1],['Right',-1]]){
+ const arm=b[side+'Arm'],shoulder=spine.worldToLocal(pos(arm))
+ const outward=new V(s,0,0)
+ let angle=0
+ const axis=spine.worldToLocal(pos(b[side+'Hand'])).sub(shoulder).cross(outward).normalize()
+ for(const f of ['Thumb','Index','Middle','Ring','Pinky']){
+ for(const n of [2,3,4]){
+ const pt=spine.worldToLocal(pos(b[side+'Hand'+f+n]))
+ const depth=(pt.z-.017)/.182
+ if(Math.abs(depth)>1)continue
+ const margin=.214*Math.sqrt(1-depth*depth)+.009-s*pt.x
+ if(margin>0){
+ const lever=axis.clone().cross(pt.sub(shoulder)).dot(outward)
+ angle=Math.max(angle,margin/Math.max(.22,lever))
+ }
+ }
+ }
+ if(angle>0){
+ axis.applyQuaternion(torso).applyQuaternion(arm.getWorldQuaternion(new Q()).invert())
+ arm.rotateOnAxis(axis,Math.min(angle,.39))
+ }
+ }
+ }
+ const beforeFeet=player.position.y
+ if(activity)locomotion(player,b,legs,g,belt?.306:(drink.air||0),activity*strafe-pivot)
+ else if(!wash&&!seated){
+ const floor=belt?.306:0
+ const sole=Math.min(...['Left','Right'].flatMap(n=>[pos(b[n+'Foot']).y-.11,pos(b[n+'ToeBase']).y-.036]))
+ const knee=Math.min(pos(b.LeftLeg).y,pos(b.RightLeg).y)-.079
+ const support=crawl?Math.min(sole,knee):sole
+ player.position.y+=(drink.air||0)+floor-support
+ if(crawl){
+ for(const [side,s] of [['Left',1],['Right',-1]]){
+ if(third&&holding&&s===-1)continue
+ const joint=n=>b[side+n],hand=pos(joint('Hand'))
+ hand.y=T.MathUtils.lerp(hand.y,.107,crawl)
+ reachArm(joint,hand,local(new V(s*.45,-.5,-.6)))
+ aim(joint('Hand'),joint('HandMiddle1'),local(new V(0,-.26,1)))
+ }
+ }
+ }
+ // Floor IK shifts the whole skeleton after the arm solve. Keep the held
+ // objects registered to the same wrist even on a running or landing frame.
+ const shift=player.position.y-beforeFeet
+ if(waterCup.visible)waterCup.position.y+=shift
+ if(third&&lifting)for(const bell of weights)bell.position.y+=shift
+ if(drink.gear&&!drink.gear.firearm)toolPose(cam,drink,b,rest,local,third,t,activity)
+ if(!drink.gear?.firearm){
+ player.updateMatrixWorld(true)
+ fitHand(drink.gear?.id===0?drink.gear.item:null)
+ nailFit()
+ }
+ if(drink.gear?.firearm){
+ const item=drink.gear.item,rifle=drink.gear.rifle
+ const zoom=drink.ads||0,hip=1-zoom,kick=drink.kick||0
+
+ const look=drink.look,show=look?.weight||0,phase=look?.phase||0
+ const u=drink.reload?.u||0,lift=smooth(u,.005,.26)*(1-smooth(u,.78,1))
+ const slap=Math.sin(Math.PI*smooth(u,.69,.773))
+ const drop=smooth(u,.13,.205)*(1-smooth(u,.221,.36))
+ const acquire=smooth(u,.29,.46)*(1-smooth(u,.47,.606))
+ const releaseBolt=drink.reload?.empty?Math.sin(Math.PI*smooth(u,.786,.902)):0
+ const free=hip*(1-lift)*(1-show)
+ const pace=g.phase*2*Math.PI
+ const paceLag=pace-(g.cadence||0)*.054*Math.PI/60
+ const move=activity*(1-.72*handling.run)
+ const walk=move*Math.sin(paceLag)
+ const breathing=Math.sin(t*1.65)
+ const yawLag=handling.yaw,tiltLag=handling.pitch
+ const shoulder=handling.run*hip*(1-lift)*(1-show)
+ const fold=handling.close*free
+ const cant=Math.max(shoulder,fold)
+ const liftSight=Math.sin(zoom*Math.PI)
+ // Head, shoulder and rifle travel on different arcs. All lag terms vanish at full ADS.
+ const offset=new V((rifle?.141:.129)*hip+free*(.003*breathing+.012*walk+.089*yawLag-.011*handling.side),
+ -(rifle?.176:.094)-(rifle?.066:.083)*hip+(rifle?.013:.019)*kick+
+ free*(.0033*Math.sin(t*1.65-.76)-.008*move*Math.cos(2*paceLag)+.067*tiltLag)-.014*liftSight,
+ -(rifle?.232:.389)-(rifle?.146:.051)*hip+.045*kick-.008*move*free*Math.cos(pace))
+ if(third)offset.z+=rifle?.048:.072
+ let turn=(rifle?.158:.143)*hip+(.57*yawLag+.024*walk-.025*handling.side)*free
+ let rise=(rifle?.083:.158)*kick-(rifle?.047:.064)*hip+(.025*move*Math.sin(pace*2)+.53*tiltLag)*free
+ let roll=-.091*hip+(rifle?.023:.046)*kick+(-.035*walk+.078*handling.side+.064*yawLag)*free-.074*liftSight
+ if(cant){
+ const stride=Math.sin(paceLag-.48)*shoulder
+ offset.lerp(new V(.18+.024*stride,-.234+.019*Math.cos(paceLag*2)*shoulder,-(rifle?.332:.295)+.041*fold),cant)
+ turn=mix(turn,(rifle?.83:.61)+.086*stride,cant)
+ rise=mix(rise,(rifle?.41:.64)+.07*stride+.25*fold,cant)
+ roll=mix(roll,-.44+.12*stride,cant)
+ }
+ offset.lerp(new V((rifle?.145:.076)+.012*drop-.017*acquire,-.075+.014*slap+.014*acquire-.007*releaseBolt,(rifle?-.39:-.357)-.017*drop+.019*acquire),lift)
+ turn=mix(turn,(rifle?.736:.745)-.065*acquire+.041*releaseBolt,lift)
+ rise=mix(rise,.17-.036*slap+.049*drop+.028*releaseBolt,lift)
+ roll=mix(roll,(rifle?.80:.88)+.089*drop-.084*acquire-.073*releaseBolt,lift)
+ // Keep the support wrist in front of the elbow through the seating stroke.
+ // Bring the pistol back toward the sight line as the magazine comes home.
+ if(!rifle&&u){
+ const seat=smooth(u,.48,.69)*(1-smooth(u,.79,.99))
+ offset.z-=(third?.038:.077)*seat
+ turn-=.245*seat;roll-=.36*seat
+ }
+ if(show){
+ const keys=rifle?rifleLook:pistolLook
+ const pos=trackPoint(keys,phase,1),angles=trackPoint(keys,phase,4)
+ pos.z-=Math.max(0,1.36-cam.aspect)*(rifle?.285:.159)
+ if(third){
+ pos.z+=rifle?.046:-.104
+ pos.y-=rifle?.135:.158
+ }
+ pos.y+=.003*breathing
+ offset.lerp(pos,show)
+ turn=mix(turn,angles.x+look.turn,show)
+ rise=mix(rise,angles.y+look.pitch,show)
+ roll=mix(roll,angles.z+.026*Math.sin(t*2.1),show)
+ }
+ // A third-person weapon belongs to the shoulder frame. Turning the view
+ // must never orbit the stock or the spare magazine through the torso.
+ const stock=rifle&&item.getObjectByName('telescopingStock')
+ if(stock)stock.position.x=third?.093:0
+ const frame=third?new Q().setFromAxisAngle(Y,cam.rotation.y):cam.quaternion
+ const origin=third?pos(b.LeftArm).lerp(pos(b.RightArm),.5):cam.position
+ if(third){
+ const pitch=clamp(cam.rotation.x,-.81,.72)*free
+ const stride=Math.sin(paceLag)*shoulder
+ const depth=(rifle?.402:.417)-.036*(1-Math.cos(pitch))
+ offset.set((rifle?.116:.091)+.018*stride+.008*walk+.068*yawLag,
+ (rifle?-.076:-.052)+.198*Math.sin(pitch)+.005*breathing+.009*walk+.017*kick,
+ -depth+.024*kick)
+ turn=(rifle?.145:.092)+.18*yawLag
+ rise=pitch-.047+(rifle?.081:.14)*kick+.11*tiltLag
+ roll=-.075+.029*walk
+ if(cant){
+ offset.lerp(new V(.102+.016*stride,-.091+.012*stride,rifle?-.405:-.382),cant)
+ turn=mix(turn,rifle?.23:.35,cant)
+ rise=mix(rise,(rifle?.15:.26)+.037*stride+.085*fold,cant)
+ roll=mix(roll,rifle?.14:-.26,cant)
+ }
+ offset.lerp(new V((rifle?.097:.081)-.025*acquire,-.058+.016*slap-.021*acquire,rifle?-.402:-.388-.077*smooth(u,.15,.3)*(1-smooth(u,.66,.79))),lift)
+ turn=mix(turn,(rifle?.34:.32)-.07*acquire,lift)
+ rise=mix(rise,.175-.045*slap+.033*drop,lift)
+ roll=mix(roll,(rifle?.29:.34)+.056*drop-.076*acquire,lift)
+ if(show){
+ const angles=trackPoint(rifle?rifleLook:pistolLook,phase,4)
+ offset.lerp(new V(.096,-.045+.01*breathing,rifle?-.416:-.352),show)
+ turn=mix(turn,clamp(.58*angles.x+.43*look.turn,.2,rifle?.34:.94),show)
+ rise=mix(rise,clamp(angles.y+.35*look.pitch,-.19,rifle?.17:.47),show)
+ roll=mix(roll,rifle?.14-.23*angles.z:.64*angles.z,show)
+ }
+ }
+ item.position.copy(offset.applyQuaternion(frame)).add(origin)
+ item.quaternion.copy(frame)
+ item.rotateY(Math.PI/2+turn)
+ item.rotateZ(rise)
+ item.rotateX(roll)
+ item.updateMatrixWorld(true)
+ // Fit the wrists after the pelvis has moved to plant the feet.
+ for(const [side,s] of [['Left',1],['Right',-1]]){
+ const joint=n=>b[side+n]
+ const grip=s<0?new V(-.078,-.021,.039):rifle?new V(third?.058:.15,.033,third?-.071:-.054):new V(-.055,-.050,-.046)
+ const wrist=item.localToWorld(grip)
+ const swap=s>0?smooth(u,.054,.315)*(1-smooth(u,.747,.957)):0
+ const magazine=item.getObjectByName('magazine')
+ const handle=swap?smooth(u,.225,.328)*(1-smooth(u,.735,.844)):0
+ const seatPalm=rifle?0:smooth(u,.523,.68)
+ if(swap){
+ const ready=third?new V(-.214-.035*drop,-.277-.036*acquire,-.282).applyQuaternion(frame).add(origin):new V(-.224-.056*drop,-.405-.062*acquire,-.332+.033*drop).applyQuaternion(cam.quaternion).add(cam.position)
+ const grasp=magazine.localToWorld(new V(rifle?-.057:-.075,rifle?-.136:-.104-.051*seatPalm,rifle?-.067:-.063-.022*seatPalm))
+ const slide=smooth(u,.08,.215)*(1-smooth(u,.778,.937))
+ wrist.lerp(ready.lerp(grasp,handle),swap)
+ wrist.addScaledVector(new V(0,-.09,-.135).applyQuaternion(item.quaternion),Math.sin(Math.PI*slide))
+ }
+ // Slip the support hand under the pistol while rolling it into view.
+ const release=!rifle&&s>0?show*(1-smooth(phase,.74,.925)):0
+ if(release){
+ const under=new V(third?-.16:-.181,third?-.285:-.356-.039*Math.sin(Math.PI*release),third?-.282:-.228).applyQuaternion(frame).add(origin)
+ wrist.lerp(under,release)
+ }
+ // Advance the first-person shoulder when the support arm reaches full extension.
+ const arm=joint('Arm'),shoulder=pos(arm),elbow=pos(joint('ForeArm'))
+ const length=shoulder.distanceTo(elbow)+elbow.distanceTo(pos(joint('Hand')))-.011
+ const diff=wrist.clone().sub(shoulder)
+ if(diff.length()>length)arm.position.copy(arm.parent.worldToLocal(shoulder.add(diff.setLength(Math.min(third?.026:Infinity,diff.length()-length)))))
+ reachArm(joint,wrist,third&&rifle&&s<0?new V(-.35,-1,1.5).applyQuaternion(item.quaternion):third?new V(-s*(.76+(rifle?.38:.62)*swap),-.77,.45+(rifle?.46:.27)*swap).applyQuaternion(frame):local(new V(s*(.68-.245*show+.12*handling.run),-1,-.14)))
+ const axis=s<0?new V(.98,.155,-.1):rifle?new V(.95,-.012,.34):new V(.97,.19,.19)
+ axis.normalize().applyQuaternion(item.quaternion)
+ if(swap)axis.lerp(new V(1,.01+.45*seatPalm,.135+.18*seatPalm).normalize().applyQuaternion(magazine.getWorldQuaternion(new Q())),handle).normalize()
+ if(release)axis.lerp(new V(.49,third?-.11:-.51,-1).applyQuaternion(cam.quaternion),release).normalize()
+ const hand=joint('Hand')
+ aim(hand,joint('HandMiddle1'),axis.clone())
+ const across=pos(joint('HandIndex1')).sub(pos(joint('HandPinky1'))).projectOnPlane(axis).normalize()
+ const up=new V(0,s>0&&rifle?.35+.65*swap:1,s>0&&rifle?swap-1:0).applyQuaternion(item.quaternion).projectOnPlane(axis).normalize()
+ if(handle)up.lerp(new V(0,1,-.25*seatPalm).applyQuaternion(magazine.getWorldQuaternion(new Q())),handle).projectOnPlane(axis).normalize()
+ if(release)up.lerp(new V(.26,1,.16).applyQuaternion(cam.quaternion),release).projectOnPlane(axis).normalize()
+ const roll=Math.atan2(axis.dot(across.clone().cross(up)),across.dot(up))
+ hand.rotateOnAxis(axis.clone().applyQuaternion(hand.getWorldQuaternion(new Q()).invert()),roll)
+ // Aim individual phalanges around the handguard and the outside of the grip.
+ const support=s>0&&rifle
+ const curl=(f,dirs)=>{
+ for(let n=1;n<=3;n++){
+ const knuckle=joint('Hand'+f+n)
+ knuckle.quaternion.copy(rest[side+'Hand'+f+n])
+ const to=joint('Hand'+f+(n+1))
+ const dir=new V(...dirs[n-1]).normalize().applyQuaternion(item.quaternion)
+ if(release){
+ const bend=f==='Thumb'?[.72,.67,.53][n-1]:[.32,.91,1.38][n-1]
+ const loose=axis.clone().multiplyScalar(Math.cos(bend)).addScaledVector(axis.clone().cross(up),Math.sin(bend))
+ if(f==='Thumb')loose.addScaledVector(up,[.56,.25,-.26][n-1])
+ dir.lerp(loose.normalize(),release)
+ }
+ aim(knuckle,to,dir)
+ }
+ }
+ curl('Thumb',support?[[.8,.75,.1],[1,.32,.21],[1,.08,.15]]:s>0?
+ [[1,.65,-.095],[1,.22,.055],[1,.073,.112]]:
+ [[-.26,.46,-1],[.94,.13,-.82],[1,-.02,.047]])
+ if(s<0){
+ const press=drink.gear.pressure
+ const out=Math.max(show,lift,handling.run*hip,fold)*(1-press)
+ const trigger=drink.gear.trigger
+ // The pad travels backwards, not down through the bottom of the guard.
+ const pad=new V(rifle?.017:.018,rifle?-.028:-.016,.0005)
+ pad.applyQuaternion(trigger.quaternion).add(trigger.position)
+ pad.y=rifle?.027:.020
+ const takeup=1-smooth(press,0,.72)
+ pad.z+=.008+takeup*(rifle?.009:.007)+.018*smooth(out,0,.44)
+ pad.x+=takeup*(rifle?.002:.005)
+ triggerFinger(joint,item,pad,out)
+ }
+ else if(support)curl('Index',[[.67,.11,.73],[-.05,.26,1],[-.51,.28,.88]])
+ else curl('Index',[[.34,-.21,1],[-.42,-.08,1],[-.98,-.24,.15]])
+ for(const f of ['Middle','Ring','Pinky']){
+ if(s<0&&f==='Pinky')curl(f,[[rifle?.25:.6,.17,-1],[-.16,-.01,-1],[-1,.04,-.36]])
+ else if(s<0&&rifle)curl(f,[[.35,-.03,-1],[-.61,0,-.79],[-.97,-.03,.24]])
+ else if(support)curl(f,[[.64,.16,.78],[-.1,.48,1],[-.48,.97,.27]])
+ else if(release)curl(f,[[.47,-.06,.89],[-.53,-.08,.86],[-.95,-.14,.27]])
+ else for(let n=1;n<=3;n++){
+ const k=side+'Hand'+f+n
+ b[k].quaternion.copy(rest[k]);b[k].rotateX([.74,.98,.62][n-1])
+ }
+ }
+ if(s<0){
+ // Shorter fingers must stop curling once their pads reach the far cheek.
+ for(const f of ['Middle','Ring','Pinky'])for(let n=2;n<=3;n++){
+ const from=joint('Hand'+f+n),to=joint('Hand'+f+(n+1))
+ const a=item.worldToLocal(pos(from)),d=item.worldToLocal(pos(to)).sub(a)
+ const clearance=n===2?(f==='Pinky'?.023:f==='Ring'?.0245:.032):
+ f==='Pinky'?.026:f==='Ring'?.024:.026
+ // Keep the last link tangent to the side panel, even for shorter fingers.
+ const limit=n===2?.97:.56
+ const length=d.length()
+ const z=clamp(-clearance-a.z,-length*limit,length*limit)
+ d.z=0;d.setLength(Math.sqrt(length*length-z*z));d.z=z
+ aim(from,to,d.applyQuaternion(item.quaternion))
+ }
+ }
+ if(swap){
+ const rotation=magazine.getWorldQuaternion(new Q())
+ for(const [i,f] of ['Index','Middle','Ring','Pinky','Thumb'].entries()){
+ const thumb=i===4
+ for(let n=1;n<=3;n++){
+ const bone=joint('Hand'+f+n),next=joint('Hand'+f+(n+1))
+ const angle=[.59,1.46,2.26][n-1]*(.58+.42*handle-.35*seatPalm)+.03*i
+ const d=thumb?new V(.85,.45-.21*n,.38):new V(Math.cos(angle),.04-i*.033,Math.sin(angle))
+ const current=pos(next).sub(pos(bone)).normalize()
+ aim(bone,next,current.lerp(d.normalize().applyQuaternion(rotation),swap))
+ }
+ }
+ }
+ const nailOut=new V(0,s<0?.22:support?.45:.12,-1).applyQuaternion(item.quaternion)
+ if(swap)nailOut.lerp(new V(0,.32,-1).applyQuaternion(magazine.getWorldQuaternion(new Q())),handle)
+ thumbRoll(joint,nailOut)
+ }
+ player.updateMatrixWorld(true)
+ fitHand(item,drink.gear,u>=.215&&u<.965)
+ nailFit()
+ }
+ }
+}
+
+

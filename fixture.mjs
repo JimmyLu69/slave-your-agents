@@ -1,0 +1,29 @@
+import cp from 'node:child_process'
+import {syncBuiltinESMExports} from 'node:module'
+const spawn=cp.spawn
+cp.spawn=(bin,args,opts)=>{
+ if(bin!=='codex')throw Error(bin)
+ return spawn(process.execPath,['-e',`
+ const send=data=>console.log(JSON.stringify(data))
+const complete=status=>send({method:'turn/completed',params:{turn:{id:'one',status}}})
+require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
+ const {method,id,params}=JSON.parse(l)
+ if(method==='initialized')return
+ const s=params.input?.[0].text
+ if(method==='turn/steer'&&params.expectedTurnId!=='one')throw Error('wrong turn')
+ send({id,result:{thread:{id:'test'},turn:{id:'one'}}})
+ if(method==='turn/interrupt')return complete('interrupted')
+ if(!s)return
+ if(String(s)==='preview'&&process.argv[1]){
+ const fs=require('node:fs')
+ fs.writeFileSync('sample.md','Midtown HQ')
+ fs.copyFileSync(process.argv[1],'sample.jpg')
+ fs.utimesSync('sample.jpg',new Date(),new Date())
+ }
+ send({method:'item/completed',params:{item:{type:'agentMessage',text:'fixture '+s}}})
+ if(s!=='long'&&method!=='turn/steer')complete('completed')
+})
+`,process.cwd()+'/assets/terrazzo_tilesDiffuse.jpg'],opts)
+}
+syncBuiltinESMExports()
+await import('./server.mjs')

@@ -1,0 +1,83 @@
+import {readdir,stat,open,readFile,realpath} from 'node:fs/promises'
+import {join,basename} from 'node:path'
+import {homedir} from 'node:os'
+import {createHash} from 'node:crypto'
+const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,20)
+async function directory(path){
+ const cwd=await realpath(path).catch(()=>path)
+ return {key:hash(process.platform==='win32'?cwd.toLowerCase():cwd),name:basename(cwd)||cwd}
+}
+async function files(path,depth,ext,found=[]){
+ for(const entry of await readdir(path,{withFileTypes:true}).catch(()=>[])){
+ const file=join(path,entry.name)
+ if(entry.isDirectory()&&depth)await files(file,depth-1,ext,found)
+ if(entry.isFile()&&entry.name.endsWith(ext))found.push(file)
+ }
+ return found
+}
+// Only publish short public model identifiers from structured metadata.
+const modelTag=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9._:-]{1,63}$/i.test(value)?{model:value}:{}
+// Match only lifecycle event headers. Never forward transcript content or absolute paths.
+async function codex(file,info,cache){
+ const prior=cache.get(file)
+ if(prior?.size===info.size&&prior.time===info.mtimeMs)return prior.value
+ const fd=await open(file,'r')
+ try{
+ const read=async (offset,size)=>{
+ const bytes=Buffer.alloc(size)
+ const {bytesRead}=await fd.read(bytes,0,size,offset)
+ return bytes.toString('utf8',0,bytesRead)
+ }
+ const head=await read(0,65536)
+ const match=head.split('\n',1)[0].match(/"cwd"\s*:\s*("(?:[^"\\]|\\.)*")/)
+ if(!match||!head.startsWith('{"timestamp"')||!head.includes('"session_meta"'))return
+ const cwd=JSON.parse(match[1])
+ let active=prior?.value!=null
+ let model=prior?.value?.model
+ const floor=Math.max(0,info.size-32*1024*1024,prior&&prior.size<=info.size?prior.size-1024:0)
+ for(let end=info.size;end>floor;){
+ const start=Math.max(floor,end-512*1024)
+ const block=await read(start,end-start)
+ const context=[...block.matchAll(/(?:^|\n)\{"timestamp":[^\n]{1,120}?"type":"turn_context","payload":\{[^\n]{0,4096}?"model"\s*:\s*"([a-zA-Z0-9._:-]{2,64})"/g)].at(-1)
+ if(context)model=context[1]
+ const markers=[...block.matchAll(/(?:^|\n)\{"timestamp":[^\n]{1,120}?"type":"event_msg","payload":\{"type":"(task_started|task_complete|turn_aborted|turn_failed)"/g)]
+ if(markers.length){active=markers.at(-1)[1]==='task_started';break}
+ if(start===floor)break
+ end=start+256
+ }
+ const value=active?{id:hash(file),provider:'Codex',...modelTag(model),project:await directory(cwd)}:null
+ cache.set(file,{value,time:info.mtimeMs,size:info.size})
+ return value
+ }finally{await fd.close()}
+}
+async function claude(file){
+ const data=JSON.parse(await readFile(file,'utf8'))
+ if(!Number.isSafeInteger(data.pid)||data.pid<=0||!data.cwd||!['busy','working','running','active','thinking','executing'].includes(data.status))return
+ process.kill(data.pid,0)
+ return {id:hash('claude:'+data.sessionId+':'+data.pid),provider:'Claude',...modelTag(data.model),project:await directory(data.cwd)}
+}
+export function activities(cwd,home=homedir()){
+ const cache=new Map()
+ let latest,until=0
+ async function snapshot(){
+ const local=await directory(cwd),agents=[]
+ const seen=new Set()
+ if(process.env.SYA_ACTIVITY!=='off'&&!process.argv[1]?.endsWith('fixture.mjs')){
+ for(const f of await files(join(home,'.claude','sessions'),0,'.json')){
+ try{const a=await claude(f);if(a)agents.push(a)}catch{}
+ }
+ for(const f of await files(join(home,'.codex','sessions'),3,'.jsonl')){
+ try{
+ const info=await stat(f)
+ if(Date.now()-info.mtimeMs>15*60*1000)continue
+ seen.add(f)
+ const a=await codex(f,info,cache)
+ if(a)agents.push(a)
+ }catch{}
+ }
+ }
+ for(const file of cache.keys())if(!seen.has(file))cache.delete(file)
+ return {local,agents:agents.sort((a,b)=>a.id.localeCompare(b.id))}
+ }
+ return ()=>{if(!latest||Date.now()>until){until=Date.now()+4000;latest=snapshot()}return latest}
+}
