@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict'
-import {dayKey,daily,totals,account,parsePlan,signal,identity,runner} from './company.js'
+import {weekRanks,morale,dayKey,daily,totals,account,parsePlan,signal,identity} from './company.js'
+import {runner} from './workflow.mjs'
 const now=Date.now(),book={staff:{},days:{}}
 const agent={id:'a',number:1,model:'test',provider:'Codex',project:{name:'First',key:'1'},answer:'delivered',status:'已完成',round:1,
  hiredAt:now,endedAt:now,usage:{total:60,cost:.36},patch:'main.js\n@@ -1 +1 @@'}
 const add=(t,time=now)=>account(book,t,t.id,{done:1},time,true)
 add(agent);add(agent)
+{
+ const mon=new Date(2026,11,28,11),b={...agent,id:'b'}
+ const days={'2026-12-27':{b:{key:'1',done:99}},'2026-12-28':{a:{key:'1',done:1},b:{key:'1',failed:1}}}
+ const rank=weekRanks({days},[b,agent],mon)
+ assert.deepEqual(rank.map(r=>[r.t.id,r.score,r.review]),[['a',3,false],['b',-1,true]])
+ assert.equal(weekRanks({days},[agent],mon)[0].review,false)
+ assert.equal(morale({...agent,busy:true,startedAt:now-50*60000},now).label,'疲惫')
+ assert.equal(morale({...agent,busy:true,metrics:{nudges:2}}).label,'紧张')
+ assert.equal(morale({...agent,busy:true,metrics:{rework:2}}).label,'沮丧')
+ assert(morale(agent).tension<0)
+}
 const rows=()=>Object.values(book.days[dayKey(now)])
 assert.equal(rows()[0].total,60)
 assert.equal(rows()[0].outcomes.length,1)

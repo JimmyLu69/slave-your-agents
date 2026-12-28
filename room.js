@@ -3778,7 +3778,10 @@ onkeydown=e=>{
   }
  }
  if(e.code==='KeyE'&&!e.repeat&&drawer.hidden&&tour.hidden&&drink.arrival&&drink.reporter){
-  e.preventDefault();managerUI.report(drink.reporter);return
+  e.preventDefault()
+  if(agentWaiting(drink.reporter))$('#openOps').dispatchEvent(new CustomEvent('approval',{detail:drink.reporter}))
+  else managerUI.report(drink.reporter)
+  return
  }
  if(e.code==='KeyJ'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&drawer.hidden&&tour.hidden&&$('#officeReports .reportOpen')&&getComputedStyle($('#officeReports')).visibility==='visible'){
   $('#officeReports .reportOpen')?.click()
@@ -4191,7 +4194,7 @@ function markDesk(d,m,project){
  const signature=[profile.id,project.key,project.name,label,m?.name||drink.leadName].join('|')
  if(d.signature===signature)return
  if(d.projectKey!==project.key)d.cover=null
- d.signature=signature;d.projectKey=project.key;d.project=project.name;d.provider=provider;d.profile=profile;d.name=m?.name||(d.real&&drink.leadName)||profile.name;d.occupant=m
+ d.chief='';d.signature=signature;d.projectKey=project.key;d.project=project.name;d.provider=provider;d.profile=profile;d.name=m?.name||(d.real&&drink.leadName)||profile.name;d.occupant=m
  replacePanel(d.tag,signPanel(label,'',512,96))
  replacePanel(d.nameplate,printSign(vacant?'空席':m?.name||drink.leadName||'陈致远 · Alex',.279,.084,true))
  if(!d.real)d.paint('')
@@ -4367,7 +4370,7 @@ function applyActivity(data){
  }
  replan()
  for(const m of staff.team)if(m.live){
-  if(m.visiting&&!m.onDuty)continue
+  if(m.visiting&&(!m.onDuty||agentWaiting(m.live)))continue
   if(m.visiting){m.visiting=false;m.goal=null}
   if(m.atWork)staff.work(m,m.liveTitle||m.project.name+' · 本机任务')
   else staff.rest(m,true)
@@ -4437,7 +4440,7 @@ function employeeLabels(){
  const focus=!placed.length&&r.aim<.6
  const compact=dist>3.6&&!focus
  const provider=m?m.provider:state.provider
- const label=provider||'Agent'
+ const label=(r.actor.userData.chief?'主管 · ':'')+(provider||'Agent')
  const width=compact?Math.min(206,79+label.length*10):focus?302:266,height=compact?30:54
  const left=Math.max(6,Math.min(x-width/2,w-width-6))
  let top=Math.round(y-height)
@@ -4459,7 +4462,7 @@ function employeeLabels(){
  const model=(m?m.liveModel:state.model)||''
  put(r.model,model===label?'':model)
  put(r.project,m?.project.name||fixed.project)
- put(r.task,(working&&task!==status?status+' · ':'')+String(task).replace(/\s+/g,' ').slice(0,54))
+ put(r.task,(r.actor.userData.morale?.label||'')+' · '+(working&&task!==status?status+' · ':'')+String(task).replace(/\s+/g,' ').slice(0,54))
  const style=(compact?'far':focus?'focus':'')+(working?' active':'')+' '+(m?m.behavior:drink.workPhase)
  if(tag.className!==style)tag.className=style
  tag.style.width=width+'px'
@@ -5490,35 +5493,52 @@ function previewDesk(){
 drink.liftDoors=liftDoors
 drink.reportQueue=[]
 let visit=null,nextVisit=0
+function agentWaiting(id){return ['等待确认','出错'].includes(taskBoard.get(id)?.status)}
 function visitors(ms){
  const queue=drink.reportQueue,eye=cam.position
  if(visit){
   const {id,m,anchor}=visit
-  const ended=taskBoard.get(id)?.status!=='已完成'
-  const moved=Math.hypot(eye.x-anchor.x,eye.z-anchor.z)>2.1
+  const ended=taskBoard.get(id)?.status!==visit.status
+  const moved=visit.knock?eye.x<14.5||eye.z>-14.3:Math.hypot(eye.x-anchor.x,eye.z-anchor.z)>2.1
   const changed=m?m.live!==id||!m.visiting:taskBoard.lead()!==id
   if(meeting||ended||changed||moved||drink.reporter!==id||ms>visit.until){
    if(m&&m.live===id&&m.visiting)staff.dismiss(m)
    else if(!m&&drink.trip==='汇报')drawRig.recall()
    if(!ended&&!changed&&drink.reporter===id&&(meeting||moved)&&!queue.includes(id))queue.push(id)
-   visit=null;drink.reporter=null;drink.arrival=false;nextVisit=ms+850
+   delete visit.actor.userData.knock
+   drink.knocking=null;visit=null;drink.reporter=null;drink.arrival=false;nextVisit=ms+850
   }else{
    const at=m?.at||drawRig.at
+   if(!visit.met&&(!visit.previous||at.distanceToSquared(visit.previous)>.09)){
+    visit.previous=at.clone()
+    visit.until=ms+60000
+   }
    const near=Math.hypot(at.x-eye.x,at.z-eye.z)<1.92
-   drink.arrival=near&&(m?m.phase==='break'&&!m.path.length:drawRig.reporting)
+   drink.arrival=(visit.knock||near)&&(m?m.phase==='break'&&!m.path.length:drawRig.reporting)
    if(drink.arrival&&!visit.met){
-    visit.met=true;visit.until=ms+20000
-    say((m?.name||'Alex')+' 已到达 · 按 E 查收交付')
+    visit.met=true;visit.until=agentWaiting(id)?Infinity:ms+20000
+    if(visit.knock){
+     visit.actor.userData.knock=ms
+     visit.tap=0
+    }
+    say((m?.name||drink.leadName||'Alex')+(agentWaiting(id)?' 请求协助 · 按 E 查看':' 已到达 · 按 E 查收交付'))
+   }
+   if(visit.tap<3&&ms-visit.actor.userData.knock>=420+visit.tap*285){
+    effectSound(450,.065,.15,122);visit.tap++
    }
   }
  }
  if(visit||!queue.length||meeting||ms<nextVisit||drink.air||drink.crawl||drink.action&&!atDesk()||drink.gear)return
  nextVisit=ms+1200
- const id=queue.shift(),task=taskBoard.get(id)
- if(task?.status!=='已完成')return
+ const knock=eye.x>14.52&&eye.z< -14.75
+ // Keep the raised-hand pose at the workstation until the boss enters the office.
+ const index=queue.findIndex(id=>knock||!agentWaiting(id))
+ if(index<0)return
+ const [id]=queue.splice(index,1),task=taskBoard.get(id)
+ if(task?.status!=='已完成'&&!agentWaiting(id))return
  const m=staff.team.find(m=>m.live===id)
  if(!m&&taskBoard.lead()!==id)return
- const ok=m?staff.report(m,eye,yaw):drawRig.report(eye,yaw)
+ const ok=m?staff.report(m,eye,yaw,knock):drawRig.report(eye,yaw,knock)
  if(!ok){
   if(m?.use)drink.vacate(m)
   if(!m&&drawRig.away)drawRig.recall()
@@ -5526,7 +5546,8 @@ function visitors(ms){
   return
  }
  drink.reporter=id
- visit={id,m,anchor:eye.clone(),until:ms+60000}
+ drink.knocking=knock?id:null
+ visit={id,m,actor:m?.actor||drawRig.actor,knock,status:task.status,anchor:eye.clone(),until:ms+60000}
 }
 function frame(ms){
  if(autoQuality){
@@ -5678,7 +5699,7 @@ function frame(ms){
  if(caseDesk)$('#note').textContent='F　近看机箱'+($('#note').textContent?'　·　'+$('#note').textContent:'')
  if(drink.arrival&&drawer.hidden&&tour.hidden){
   $('#prompt').hidden=false
-  $('#prompt').lastChild.textContent='　查收 '+(visit?.m?.name||drink.leadName||'Alex')+' 的工作汇报'
+  $('#prompt').lastChild.textContent=agentWaiting(drink.reporter)?'　处理 '+(visit?.m?.name||drink.leadName||'Alex')+' 的求助':'　查收 '+(visit?.m?.name||drink.leadName||'Alex')+' 的工作汇报'
  }
  drink.inspect=keys.has('KeyH')&&!drink.third
  updateSight(dt)
@@ -5968,6 +5989,19 @@ building=premises({scene,renderer,staff,cam,box,oval,oakFloor,roomPaint,wall,bou
  }
 })
 company=director(taskBoard,{...building,say,seats:currentSeats,
+ request(id){
+  if(drink.reporter===id&&visit?.status===taskBoard.get(id)?.status)return
+  drink.reportQueue=[id,...drink.reportQueue.filter(x=>x!==id)]
+ },
+ style({actor,d},t,mood,chief){
+  Object.assign(actor.userData,{morale:mood,chief})
+  const name=taskBoard.who(t)||t.hireName||t.provider
+  if(chief)building.dashboard(t,name)
+  if(d&&d.chief!==(chief?name:'')){
+   d.chief=chief?name:''
+   replacePanel(d.nameplate,printSign(chief?'主管 · '+name:name,.279,.084,true))
+  }
+ },
  prepare(){closeMenus();keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
  show(id){openPanel(true);taskBoard.select(id)},recruit:peopleUI.recruit,
  binding:reviews.binding,play:reviews.play,pin:reviews.pin})

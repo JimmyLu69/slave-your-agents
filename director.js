@@ -1,4 +1,4 @@
-import {account,daily,dayKey,handover,identity,outputOf,promptOf,ready,runner,signal,totals,version} from './company.js'
+import {weekRanks,morale,account,daily,dayKey,handover,identity,outputOf,promptOf,ready,signal,totals,version} from './company.js'
 import {phaseName} from './task-panel.js'
 
 const $=id=>document.getElementById(id)
@@ -40,13 +40,12 @@ function saveFile(name,text){
 }
 export function director(board,api){
  const dialog=$('company'),body=$('coBody'),project=$('coProject'),nav=$('coNav'),message=$('coStatus')
- const pages={overview:'今日简报',lead:'部门主管',chain:'协作接力',handoff:'交接与存档',watch:'进度预警',finance:'财务与预算',radio:'全员广播',interview:'招聘面试',cctv:'监控室',decor:'自由装修',lift:'楼层目录',gallery:'成果展厅',report:'公司日报',phone:'工作手机'}
+ const pages={overview:'今日简报',lead:'部门主管',chain:'协作接力',handoff:'交接与存档',watch:'进度预警',team:'晋升与周榜',finance:'财务与预算',radio:'全员广播',interview:'招聘面试',cctv:'监控室',decor:'自由装修',lift:'楼层目录',gallery:'成果展厅',report:'公司日报',phone:'工作手机'}
  const storage='office-company-v1'
- let book={staff:{},days:{},prefs:{minutes:10},roles:{},interviews:[]}
+ let book={staff:{},days:{},prefs:{minutes:10},roles:{},chiefs:{},rewards:{},interviews:[]}
  try{Object.assign(book,JSON.parse(localStorage.getItem(storage)||'{}'))}catch{}
  const signals=new Map(),fingerprints=new Map(),announced=new Set()
  let page='overview',key='',day=dayKey(),paint=()=>{},clean=()=>{},timer,chosen='',init=false
- const flow=runner(board,()=>{if(dialog.open)paint()})
  const note=s=>message.textContent=s
  const taskName=t=>[board.who(t)||t.hireName||t.provider,t.provider,t.number?'#'+t.number:t.ref].filter(Boolean).join(' · ')
  const all=()=>board.all().filter(t=>!key||t.project.key===key)
@@ -57,7 +56,7 @@ export function director(board,api){
   clearTimeout(timer);timer=null
   for(const d of Object.keys(book.days).sort().reverse().slice(30))delete book.days[d]
   const former=Object.values(book.staff).filter(r=>!board.get(r.id)).sort((a,b)=>b.stamp-a.stamp)
-  for(const r of former.slice(120))delete book.staff[r.id]
+  for(const r of former.slice(120)){delete book.staff[r.id];delete book.rewards[r.id]}
   try{localStorage.setItem(storage,JSON.stringify(book))}
   catch{note('本机存储空间不足，最新记录未能保存。')}
  }
@@ -87,7 +86,8 @@ export function director(board,api){
    const name=board.who(t)||t.hireName||t.provider
    const sig=signal(t,signals.get(t.id),now,book.prefs.minutes)
    if(sig.reason&&!signals.get(t.id)?.reason&&t.status!=='等待确认')api.say(name+' · '+sig.reason)
-   signals.set(t.id,sig)
+   if(['等待确认','出错'].includes(t.status)&&signals.get(t.id)?.status!==t.status)api.request(t.id)
+   signals.set(t.id,{...sig,status:t.status})
    const m=board.record(t)
    const token=[today,name,t.updatedAt,t.round,t.version,t.status,t.usage?.total,t.usage?.cost,m.rework,t.stream?.length,book.prefs.private].join('/')
    if(fingerprints.get(t.id)===token)continue
@@ -107,9 +107,15 @@ export function director(board,api){
  function alertCount(){
   const n=board.all().filter(t=>signals.get(t.id)?.reason).length
   $('coBadge').dataset.alert=n||''
+  const active=board.jobs().filter(j=>j.running).length
+  $('coRunning').hidden=!active;$('coRunning').textContent='后台协作 '+active
  }
  function sync(){
   updateBook();alertCount()
+  for(const seat of api.seats()){
+   const t=board.get(seat.id)
+   if(t)api.style(seat,t,morale(t),book.chiefs[t.project.key]===t.id)
+  }
   if(dialog.open)paint()
  }
  window.addEventListener('pagehide',save)
@@ -138,10 +144,46 @@ export function director(board,api){
   for(const [heading,num] of pairs)n.append(block(el('small',heading),el('b',String(num))))
   return n
  }
+ function jobCards(parent,detail=false){
+  const list=board.jobs().filter(j=>(!key||j.key===key)&&(!detail||j.mode===page))
+  const expanded=new Set([...parent.querySelectorAll('details[open] [data-job]')].map(el=>el.dataset.job))
+  parent.replaceChildren()
+  for(const [index,j] of list.entries()){
+   const completed=j.lines.filter(l=>l.state==='已完成').length
+   const state=j.cancel?'已停止后续派发':j.status||(board.connected()?'后台执行中':'重新连接中')
+   const row=line(el('strong',j.project+'　·　'+pages[j.mode]),el('small',new Date(j.startedAt).toLocaleTimeString()+'　'+completed+' / '+j.total+'　'+state))
+   const live=j.lines.filter(l=>!l.endedAt&&j.running)
+   const status=el('p',j.goal.slice(0,165),'coExcerpt')
+   const card=block(row,status);card.dataset.job=j.id;card.dataset.state=j.running?'running':'ended'
+   if(!detail){
+    row.append(action('查看流程',()=>show(j.mode,j.key)))
+    for(const l of live)card.append(el('p',l.role+' · '+l.name+'　'+l.state))
+   }else{
+    if(j.running&&!j.cancel)row.append(action('停止后续派发',async()=>{
+     await board.workflow('stop',{id:j.id})
+     note('已停止后续派发。需要中断已发送的工作，请打开对应会话。')
+    }))
+    for(const item of j.lines){
+     const t=board.get(item.id)
+     const head=line(el('strong',item.role+'　'+item.name),el('small','第 '+item.round+' 轮　'+item.state))
+     if(t)head.append(open(t))
+     if(t?.approvals?.length)head.append(action('查看审批',()=>{dialog.close();$('openOps').dispatchEvent(new CustomEvent('approval',{detail:item.id}))}))
+     const stream=t?.round===item.round&&t.busy?(t.stream||t.terminal||'').slice(-420):''
+     const part=block(head,el('p',item.result||stream));part.dataset.step=item.role;card.append(part)
+    }
+   }
+   if(index>0&&!j.running){
+    const more=el('details');more.open=expanded.has(j.id);more.append(el('summary',j.project+' · '+pages[j.mode]+' · '+new Date(j.startedAt).toLocaleString()+' · '+state),card)
+    parent.append(more)
+   }else parent.append(card)
+  }
+ }
  function overview(){
   const cards=el('div'),list=el('div'),bar=el('div')
-  body.append(cards,bar,list)
+  const workflows=el('div');workflows.id='coJobs'
+  body.append(cards,workflows,bar,list)
   paint=()=>{
+   jobCards(workflows)
    const tasks=all(),a=totals(dayRows(key,dayKey()),book.prefs.rate)
    cards.replaceChildren(tiles([['在线会话',tasks.length],['运行中',tasks.filter(t=>t.busy).length],['需关注',problems().length],['今日 Token',fmt(a.total)]]))
    bar.replaceChildren(line(el('h3','当前项目'),action('发广播',()=>show('radio')),action('打开手机',()=>show('phone'))))
@@ -150,7 +192,7 @@ export function director(board,api){
  }
  function pipeline(){
   const lead=page==='lead',ts=workers(),run=el('div')
-  const initial=book.roles[key]
+  const initial=lead?book.chiefs[key]||book.roles[key]:undefined
   const a=inputs('coLeader',ts,initial)
   const goal=area('coGoal',lead?'写清目标、允许修改的范围和验收标准':'写清实现、审查和测试要求')
   const options=el('div','','coOptions')
@@ -172,27 +214,23 @@ export function director(board,api){
    const team=guard(ids)
    if(!confirmSend((lead?'授权主管自动派单并审核，员工之间会传递输出。':'将按顺序转交每一步的输出。')+'\n'+team.map(taskName).join(' → ')+'\n'+text))return
    if(lead){book.roles[key]=a.value;save()}
-   await flow.start(page,team.map(identity),text)
+   const job=await board.workflow('start',{mode:page,refs:team.map(identity),goal:text})
+   start.dataset.started=job
+   note('本机服务已接手。可关闭浏览器，回来后按 O 查看进度。')
   },'ink')
   body.append(el('p',lead?'主管先拆解任务，再向选定员工并行派发，最后审核交付。每个项目记住一位主管。':'实现 → 审查 → 测试。上一轮成功后才传递结果，支持混合不同 Agent。','coHint'))
   if(ts.length>=2){
    body.append(label(lead?'部门主管':'01　负责实现',a))
    if(lead)body.append(el('h3','选定下属'),options)
    else body.append(line(label('02　负责审查',b),label('03　负责测试',c)))
-   body.append(label('任务与权限范围',goal),line(start,el('small','仅支持办公室创建的空闲会话。请保持本页打开。')))
+   body.append(label('任务与权限范围',goal),line(start,el('small','由本机服务执行，关闭浏览器后继续。请保留办公室服务。')))
   }else body.append(el('p','本项目需要至少两名空闲的办公室员工。'),action('打开招聘',()=>{dialog.close();api.recruit()}))
-  body.append(run)
+  body.prepend(run)
   paint=()=>{
-   const j=flow.current
-   run.replaceChildren()
-   if(!j||j.key!==key)return
-   run.append(line(el('h3',j.status||'执行中'),el('small',j.goal.slice(0,80))))
-   if(j.running)run.append(action('停止后续派发',()=>flow.stop()))
-   for(const item of j.lines){
-    const row=line(el('strong',item.role+'　'+item.name),el('small',item.state))
-    if(board.get(item.id))row.append(open(board.get(item.id)))
-    run.append(block(row,el('p',item.result||'')))
-   }
+   const active=board.jobs().find(j=>j.key===key&&j.running)
+   start.disabled=!!active||!board.connected()
+   jobCards(run,true)
+   if(active&&active.mode!==page)run.prepend(action('查看本项目正在执行的'+pages[active.mode],()=>show(active.mode,key)))
   }
  }
  function handoff(){
@@ -470,11 +508,60 @@ export function director(board,api){
   }
   clean=api.camera(feeds)
  }
+  function suites(){
+  return api.floors(projects(),board.all().filter(t=>book.chiefs[t.project.key]===t.id)
+   .map(t=>({owner:t.id,project:t.project.key,key:'suite-'+t.id,name:taskName(t)+' · 主管办公室'})))
+ }
+ function team(){
+  body.append(el('p','周一至今 · 完成 +3，失败和返工各 −1。仅统计本机记录，未参评和全员同分不标记末位。待复核不会自动裁员。','coHint'),
+   el('p','奖金为年度游戏积分。每个项目可晋升一名主管，获得独立楼层、专属铭牌和多屏工作站。','coHint'))
+  const list=el('div')
+  body.append(list)
+  let token
+  paint=()=>{
+   const year=new Date().getFullYear()
+   const rows=weekRanks(book,all())
+   const stamp=JSON.stringify(rows.map(({t,score,done,failed,rework})=>[year,t.id,taskName(t),score,done,failed,rework,morale(t).label,book.chiefs[t.project.key],book.rewards[t.id]]))
+   if(stamp===token)return
+   token=stamp
+   list.replaceChildren()
+   if(!rows.length)list.append(el('p','暂无在线会话。','coHint'))
+   for(const [i,{t,eligible,score,review,done,failed,rework}] of rows.entries()){
+    const k=t.project.key,chief=book.chiefs[k]===t.id
+    const points=book.rewards[t.id]?.year===year?book.rewards[t.id].points:0
+    const row=line(el('strong',(eligible?(i+1)+'　':'')+taskName(t)+(chief?' · 主管':'')),
+     el('small',t.project.name+'　'+morale(t).label+'　'+(eligible?score+' 分':'未参评')+(review?' · 待复核':'')))
+    const valid=()=>{
+     if(board.get(t.id)?.project.key!==k||!board.connected())throw Error('会话已变化')
+    }
+    const tools=line(open(t),action('奖励 100 积分',()=>{
+     valid();book.rewards[t.id]={year,points:points+100};save();sync()
+    }))
+    if(t.number)tools.append(action(chief?'撤任':'晋升主管',()=>{
+     valid()
+     if(api.floor().startsWith('suite-'))throw Error('请先乘电梯返回总部再调整主管。')
+     if(!chief&&book.chiefs[k]&&board.get(book.chiefs[k])&&!confirm('替换本项目现任主管？'))return
+     if(chief){
+      delete book.chiefs[k]
+      if(book.roles[k]===t.id)delete book.roles[k]
+     }else book.roles[k]=book.chiefs[k]=t.id
+     save();sync()
+    }))
+    if(chief)tools.append(action('去主管办公室',()=>{
+     valid();const f=suites().find(f=>f.owner===t.id)
+     if(f&&api.floor()!==f.key){api.travel(f);dialog.close()}
+    },'ink'))
+    const card=block(row,el('p','完成 '+done+'　失败 '+failed+'　返工 '+rework+'　年度奖金 '+points+' 积分','coExcerpt'),tools)
+    card.dataset.member=t.id
+    list.append(card)
+   }
+  }
+ }
  function floors(){
-  const p=projects(),list=api.floors(p)
+  const list=suites()
   body.append(el('p','68F 为全员总部，每个项目另有独立楼层。到电梯内按 E 选层。装饰按楼层保存，切换楼层不会中断会话。','coHint'))
   for(const f of list){
-   const ts=board.all().filter(t=>!f.key||f.key===t.project.key)
+   const ts=board.all().filter(t=>f.owner?t.id===f.owner:!f.key||f.key===t.project.key)
    body.append(block(line(el('strong',f.num+'F　'+f.name),el('small',ts.length+' 人 · '+ts.filter(t=>t.busy).length+' 人工作中'),
     action(api.floor()===f.key?'当前楼层':'乘电梯',()=>{
      if(api.floor()===f.key)return
@@ -512,7 +599,7 @@ export function director(board,api){
   $('coTitle').textContent=pages[page]
   body.replaceChildren()
   if(!dialog.open){api.prepare();dialog.showModal()}
-  const actions={overview,lead:pipeline,chain:pipeline,handoff,watch,finance,radio,interview,cctv,decor,lift:floors,gallery,report:finance,phone}
+  const actions={overview,lead:pipeline,chain:pipeline,handoff,watch,team,finance,radio,interview,cctv,decor,lift:floors,gallery,report:finance,phone}
   actions[page]();paint();body.scrollTop=0
  }
  for(const [id,name] of Object.entries(pages)){
@@ -522,6 +609,7 @@ export function director(board,api){
  $('coRefresh').onclick=()=>show(page)
  $('coExit').onclick=()=>dialog.close()
  dialog.onclose=()=>{clean();clean=paint=()=>{};save()}
+ $('coRunning').onclick=()=>show('overview','')
  $('coOpen').onclick=$('coMenu').onclick=()=>show('overview',api.floor())
  $('coMobile').onclick=()=>show('phone',api.floor())
  return {show,sync,transfer(id){chosen=id;show('handoff',board.get(id)?.project.key)}}

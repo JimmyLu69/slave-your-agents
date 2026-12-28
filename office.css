@@ -142,6 +142,11 @@ footer{bottom:0;padding-block:62px 23px;background:linear-gradient(transparent,#
 #state strong{border-left:1px solid #ffffff42;padding-left:15px;font-size:14px;letter-spacing:.04em}
 #state kbd{color:#ede9e0}
 #state:hover{filter:none;background:#141515}
+#coRunning{pointer-events:auto;border:none;border-radius:6px;padding:0 12px;height:40px;background:#243b30;color:#efffec}
+#coBody [data-job]{border-top:1px solid var(--line);padding:16px 0}
+#coBody [data-job][data-state=running]{border-left:3px solid #508469;padding-left:14px}
+#coBody [data-step] p{font-size:13px;max-height:165px;overflow:auto}
+#coJobs summary{cursor:pointer;padding:8px 0}
 #tally{display:flex;align-items:center;gap:9px;font-weight:600;font-variant-numeric:tabular-nums}
 #tally:before,.health:before{content:'';width:6px;height:6px;border-radius:50%;background:#999}
 #state[data-online=true] #tally:before{background:#a4ceaa}

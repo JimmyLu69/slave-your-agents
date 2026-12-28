@@ -5,7 +5,8 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
  const load=(k,fallback)=>{try{return JSON.parse(localStorage.getItem(k))??fallback}catch{return fallback}}
  const floorIDs=load('office-levels',[])
  let current={key:'',num:68,name:'总部'},flight=null
- function floors(projects){
+ function floors(projects,leaders=[]){
+  projects=[...projects,...leaders]
   for(const p of projects)if(!floorIDs.includes(p.key))floorIDs.push(p.key)
   localStorage.setItem('office-levels',JSON.stringify(floorIDs))
   return [{key:'',num:68,name:'总部'},...projects.map(p=>({...p,num:69+floorIDs.indexOf(p.key)}))]
@@ -21,7 +22,11 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
   for(const d of doors)d.open=false
   setTimeout(()=>{
    current=f
-   board.scope(f.key)
+   suite.visible=!!f.owner
+   for(const {rect,w,d} of walls){
+    rect[2]=suite.visible?w:0;rect[3]=suite.visible?d:0
+   }
+   board.scope(f.project||f.key,f.owner)
    install()
    updateSigns(f)
    curtain.textContent='到达　'+f.num+'F　'+f.name
@@ -30,6 +35,37 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
   },780)
  }
  // Physical pieces have the same collision rectangles on the map and in the navigation grid.
+ const suite=new T.Group(),walls=[]
+ suite.visible=false;scene.add(suite)
+ const glass=new T.MeshStandardMaterial({color:0x80b3b4,opacity:.19,transparent:true,depthWrite:false})
+ for(const [x,z,w,d] of [[-1.18,-1.3,.026,3.2],[1.18,-1.3,.026,3.2],[0,-2.9,2.36,.026],[-.995,.3,.37,.026],[.995,.3,.37,.026]]){
+  const rect=[x,z,0,0,2.74]
+  limits.push(rect);walls.push({rect,w:w/2+.24,d:d/2+.24})
+  box(x,1.37,z,w,2.74,d,glass,0,suite)
+  for(const h of [.05,1.01,2.7])box(x,h,z,w+.012,h===1.01?.014:.08,d+.012,h===1.01?0xc7ac78:0x253638,0,suite)
+  for(const s of [-.5,.5])box(x+w*s,1.37,z+d*s,.036,2.74,.036,0x253638,0,suite)
+ }
+ box(0,2.69,.3,1.65,.1,.054,0x253638,0,suite)
+ box(0,1.607,-2.507,1.27,.413,.05,0x162424,.014,suite)
+ const canvas=document.createElement('canvas')
+ canvas.width=1200;canvas.height=364
+ const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace
+ const display=new T.Mesh(new T.PlaneGeometry(1.236,.383),new T.MeshBasicMaterial({map}))
+ display.position.set(0,1.607,-2.48);suite.add(display)
+ let signature=''
+ function dashboard(t,name){
+  if(!suite.visible||current.owner!==t.id)return
+  const team=board.all().filter(x=>x.project.key===t.project.key)
+  const stamp=[name,t.project.key,t.status,t.round,team.length,team.filter(x=>x.busy).length,t.current].join('|')
+  if(stamp===signature)return
+  signature=stamp
+  const g=canvas.getContext('2d')
+  g.fillStyle='#142424';g.fillRect(0,0,1200,364)
+  g.fillStyle='#e3c89e';g.font='bold 39px Manrope, Microsoft YaHei';g.fillText('主管   /   '+name+'      ·      '+t.project.name,48,73,1104)
+  g.fillStyle='#f7f4ed';g.font='62px Microsoft YaHei';g.fillText(team.filter(x=>x.busy).length+' / '+team.length+' 工作中      '+t.status,48,187,1104)
+  g.fillStyle='#95cebd';g.font='36px Microsoft YaHei';g.fillText(t.current||t.provider,48,302,1104)
+  map.needsUpdate=true
+ }
  const stock=[]
  function piece(name,x,z,w,d,h){
   const obj=new T.Group();scene.add(obj)
@@ -200,5 +236,5 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
   return ()=>{capture=null;target.dispose()}
  }
  install()
- return {floors,travel,floor:()=>current.key,camera,update:ms=>capture?.(ms),decorate,layout:()=>layout}
+ return {floors,travel,dashboard,floor:()=>current.key,camera,update:ms=>capture?.(ms),decorate,layout:()=>layout}
 }

@@ -20,6 +20,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
  send({id,result:{thread:{id:'test'},turn:{id:String(current)}}})
  if(method==='turn/interrupt')return complete('interrupted')
  if(!s)return
+ if(s.includes('OFFLINE_PIPELINE_')){
+  const reply=s.startsWith('你是主管。')?'["OFFLINE_PIPELINE_OK"]':'OFFLINE_PIPELINE_OK'
+  return setTimeout(()=>{
+   send({method:'item/completed',params:{item:{type:'agentMessage',text:reply}}})
+   complete('completed')
+  },s.includes('职责是审查')?12500:1300)
+ }
  if(s==='approval-check'){
   const turn={threadId:'test',turnId:String(current)}
   send({method:'turn/started',params:turn})

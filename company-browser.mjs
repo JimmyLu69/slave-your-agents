@@ -35,7 +35,7 @@ try{
  p.setDefaultTimeout(22000)
  await p.route('**/room.js',async r=>{
   const res=await r.fetch()
-  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={staff,drink,cam,activate,spots,roomPaint,bounce,get floor(){return building},get board(){return taskBoard},get ops(){return company}};taskBoard=taskPanel(data=>{')})
+  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={staff,drink,cam,drawRig,faceDoor(){yaw=Math.PI;pitch=-.06},activate,spots,roomPaint,bounce,get floor(){return building},get board(){return taskBoard},get ops(){return company}};taskBoard=taskPanel(data=>{')})
  })
  const ready=()=>p.waitForFunction(()=>window.qa&&qa.ops&&qa.board.connected()&&qa.board.projects().length===2,null,{timeout:85000})
  await p.goto('http://127.0.0.1:'+port+'/')
@@ -80,7 +80,7 @@ try{
  for(const box of await p.locator('#coBody input[type=checkbox]').all())await box.check()
  await p.fill('#coGoal','不要操作文件或使用工具。分配给每位员工的任务均为仅用文字回复 TEAM_OK，审核只需回答 REVIEW_OK。')
  await button('授权主管分工')
- await wait(()=>!document.querySelector('#coBody').innerText.includes('停止后续派发'))
+ await wait(()=>document.querySelector('#coBody [data-job][data-state=ended]'))
  await photo('lead')
  assert((await txt()).includes('主管验收'),(await txt()).slice(-420))
  assert.equal(await p.evaluate(()=>qa.board.all().filter(t=>t.answer?.includes('TEAM_OK')).length)>=2,true)
@@ -91,9 +91,9 @@ try{
  await p.selectOption('#coTester',ids[0])
  await p.fill('#coGoal','不使用工具，不读写文件。只回复 CHAIN_OK 加上本环节的名称。')
  await button('开始接力')
- await wait(()=>!document.querySelector('#coBody').innerText.includes('停止后续派发'))
+ await wait(()=>document.querySelector('#coBody [data-job][data-state=ended]'))
  await photo('chain')
- assert.equal(await p.locator('#coBody .coBlock').count(),3,(await txt()).slice(-310))
+ assert.equal(await p.locator('#coBody [data-step]').count(),3,(await txt()).slice(-310))
  const chain=await p.evaluate(ids=>ids.map(id=>qa.board.get(id).messages.findLast(m=>m.role==='user').text),[pair[1],ids[0]])
  assert(chain.every(text=>text.split('上一环节').at(-1).includes('CHAIN_OK')))
  step('04 review and test received actual upstream answers')
@@ -174,6 +174,60 @@ try{
  assert.equal(await p.evaluate(()=>qa.floor.layout()['墙面']),'2')
  step('15 lift, floor isolation, return to headquarters')
  await begin()
+ await tab('team')
+ assert((await txt()).includes('待复核'))
+ const member=p.locator('[data-member="'+pair[0]+'"]')
+ await member.getByText('奖励 100 积分').click()
+ await member.getByText('晋升主管').click()
+ assert((await member.innerText()).includes('年度奖金 100 积分'))
+ await photo('team')
+ await member.getByText('去主管办公室').click()
+ await wait(()=>qa.floor.floor().startsWith('suite-')&&!document.querySelector('#liftTrip').open)
+ assert(await p.evaluate(id=>qa.board.lead()===id&&!qa.staff.team.length&&qa.board.all().length===4,pair[0]))
+ await p.evaluate(()=>qa.cam.position.set(.1,1.64,1.6))
+ await photo('suite')
+ step('08 / 10 weekly scores, bonus, promotion and private floor')
+ await begin();await tab('lift')
+ await p.locator('#coBody .coBlock').filter({hasText:'总部'}).getByRole('button').click()
+ await wait(()=>!qa.floor.floor()&&!document.querySelector('#liftTrip').open)
+ {
+  const lead=await p.evaluate(()=>{
+   qa.drink.reportQueue.length=0
+   qa.drink.reporter=null
+   qa.cam.position.set(16.85,1.58,-16.51);qa.faceDoor()
+   return qa.board.lead()
+  })
+  if(live){
+   await p.evaluate(id=>qa.board.send('rework',id,'禁止使用工具和读写文件，只回复 REVISION_OK'),lead)
+   await reply(lead,'REVISION_OK')
+   await p.evaluate(id=>{
+    qa.drink.reportQueue.length=0;qa.drink.reporter=null
+    return qa.board.send('rework',id,'禁止使用工具和读写文件，只回复 DOOR_OK')
+   },lead)
+   await p.waitForFunction(()=>qa.drawRig.actor.userData.morale?.label==='沮丧')
+   await reply(lead,'DOOR_OK')
+   await p.waitForFunction(()=>qa.drawRig.actor.userData.morale?.label==='轻松')
+   step('09 rework and recovery on a real employee')
+  }else await p.evaluate(id=>qa.board.send('steer',id,'approval-check'),lead)
+  try{
+   await p.waitForFunction(id=>qa.drink.knocking===id&&qa.drink.arrival,lead,{timeout:95000})
+  }catch(e){
+   console.log(await p.evaluate(()=>({queue:qa.drink.reportQueue,knocking:qa.drink.knocking,reporter:qa.drink.reporter,lead:qa.board.lead(),trip:qa.drink.trip,at:qa.drink.lead,others:qa.staff.team.map(m=>m.at),cam:qa.cam.position,phase:qa.drink.workPhase})))
+   throw e
+  }
+  await p.waitForTimeout(480)
+  await photo('knock')
+  await p.keyboard.press('e')
+  await p.waitForSelector('#ops[open]')
+  if(live)assert((await p.innerText('#opsDetail')).includes('DOOR_OK'))
+  else{
+   await p.locator('#opsDetail').getByText('允许一次',{exact:true}).click()
+   await reply(lead,'decision accept')
+  }
+  await p.keyboard.press('Escape')
+  step(live?'07 real employee knocked and delivered at office door':'07 approval requested, employee reached executive door, E routed to real UI decision')
+ }
+ await begin()
  await tab('gallery')
  await p.selectOption('#coArtist',live?ids[0]:pair[0])
  if(!live){
@@ -221,7 +275,7 @@ try{
  await wait(()=>qa.board.all().length===1&&qa.board.all()[0].answer?.includes('ARCHIVE_OK'))
  assert.deepEqual(errors,[])
  step('06 server restart, restore saved employee to a fresh session')
- console.log(live?'Live Codex: all 14 checks passed':'Offline office: all 14 checks passed')
+ console.log(live?'Live Codex operations passed':'Offline office operations passed')
 }catch(e){
  if(p&&!p.isClosed()){
   console.log(await p.evaluate(()=>[document.querySelector('#coTitle')?.innerText,document.querySelector('#coStatus')?.innerText,document.querySelector('dialog[open]')?.id,window.qa?.board?.all().map(t=>[t.hireName,t.status,t.round])]).catch(()=>{}))

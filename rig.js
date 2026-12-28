@@ -463,9 +463,26 @@ function rollSeat(chair,target,dt){
  }
  chair.position.z=r.seat
 }
+function knockPose(actor,j,t){
+ const start=actor.userData.knock
+ if(!start)return
+ const age=(performance.now()-start)*.001
+ if(age>=1.6)return
+ const weight=smooth(age,0,.32)*(1-smooth(age,1.13,1.6))
+ const bone=k=>j['Right'+k],hand=bone('Hand'),shoulder=pos(bone('Arm'))
+ const tap=.5+.5*Math.cos((age-.42)*Math.PI*2/.285)
+ const target=new V(shoulder.x,shoulder.y+.014,-14.49-.118*tap)
+ reachArm(bone,pos(hand).lerp(target,weight),new V(1,-1,0))
+ const dir=pos(bone('HandMiddle1')).sub(pos(hand)).normalize().lerp(new V(0,.21,-1),weight)
+ aim(hand,bone('HandMiddle1'),dir.normalize())
+ fingers(j,'Right',.15+.91*weight,t)
+}
 function deskPose(actor,j,stage,t,dt,cam){
  const p=actor.userData.deskPose??={clock:t}
  if(actor.userData.physics)stage=null
+ p.tension=T.MathUtils.damp(p.tension||0,actor.userData.morale?.tension||0,3,dt)
+ j.Neck.rotateX(.055*p.tension)
+ j.Spine1.rotateX(.047*p.tension)
  p.stage=stage
  for(const k of poseKeys){
   const on=stage===k||(stage==='review'&&k==='image')||(stage==='terminal'&&k==='test')
@@ -1485,8 +1502,8 @@ function spectator(group,shapes,face,id,f,hair,number){
  const phase=t+id*1.751
  if(near)head.userData.sway?.(t)
  const eye=gaze.update(t,pose,talking,head,near?cam:null)
- frown.value=.54*(pose?.error||0)+.21*(pose?.think||0)-eye.lift*.29+.052*eye.blink
- motion.set(near?eye.blink:0,.78+.087*Math.sin(phase*.69)+.34*eye.lift*(talking?1:.46),eye.yaw,eye.pitch)
+ frown.value=.27*(pose?.tension||0)+.54*(pose?.error||0)+.21*(pose?.think||0)-eye.lift*.29+.052*eye.blink
+ motion.set(near?eye.blink:0,.78-.1*(pose?.tension||0)+.087*Math.sin(phase*.69)+.34*eye.lift*(talking?1:.46),eye.yaw,eye.pitch)
  optics.set(eye.vergence,eye.pupil,-1.64+eye.yaw*.93,1.18+eye.pitch*.73)
  }
  return {mesh:head,point:lip}
@@ -1852,7 +1869,16 @@ function staffFloor(scene,desks,library,limits,resources){
  }
  // Approach a clear tile in front of the observer. Keep the existing aisle
  // graph, chair transfer and collision handling for the whole walk.
- function approachReport(from,eye,yaw,actor){
+ function approachReport(from,eye,yaw,actor,knock){
+  if(knock){
+   for(const x of [16.75,17,17.25,17.5]){
+    const goal=new V(x,0,-14.25)
+    if(!grid[tile(goal)])continue
+    const path=route(from,goal,team.filter(n=>n!==actor).map(n=>n.at))||route(from,goal)
+    if(path)return {path,goal}
+   }
+   return
+  }
   const avoid=team.filter(n=>n!==actor).map(n=>n.at)
   if(actor&&drink.lead)avoid.push(drink.lead)
   for(const offset of [0,.55,-.55,1.1,-1.1,1.57,-1.57,2.2,-2.2,Math.PI]){
@@ -1870,10 +1896,10 @@ function staffFloor(scene,desks,library,limits,resources){
    if(path)return {path,goal}
   }
  }
- function report(m,eye,yaw){
+ function report(m,eye,yaw,knock){
   if(m.waitForSeat||m.destination||m.use||m.phase==='in'||m.phase==='return')return false
   if(m.phase==='work')selectSide(m)
-  const dest=approachReport(['work','out'].includes(m.phase)?m.home:m.at,eye,yaw,m)
+  const dest=approachReport(['work','out'].includes(m.phase)?m.home:m.at,eye,yaw,m,knock)
   if(!dest)return false
   release(m)
   if(m.phase==='work'){m.phase='out';m.age=0}
@@ -2310,7 +2336,7 @@ function staffFloor(scene,desks,library,limits,resources){
  }
  }
  }else if(!to&&m.visiting){
-  angle=Math.atan2(cam.position.x-at.x,cam.position.z-at.z)
+  angle=drink.knocking===m.live?Math.PI:Math.atan2(cam.position.x-at.x,cam.position.z-at.z)
   m.activity='等待汇报'
  }else if(!to&&m.phase==='return'){m.phase='in';m.age=0}
  else if(!to&&m.place){
@@ -2431,6 +2457,7 @@ function staffFloor(scene,desks,library,limits,resources){
  }
  if(stepping)locomotion(actor,j,m.legs,walk,activity?.height||0)
  brace(actor,j,dt,typing,sit>.5,local)
+ knockPose(actor,j,time)
  poseForearms(j)
  }
  }
@@ -2447,7 +2474,7 @@ function staffFloor(scene,desks,library,limits,resources){
   m.waitForSeat=team.find(n=>n!==m&&n.live&&n.d===d&&!n.joining&&['work','in','out'].includes(n.phase))
   bindSeat(m,d);m.at.copy(m.seat);m.angle=m.sign===1?Math.PI:0
  }
- return {team,work,rest,update,depart,exits,rebuild,places,relocate,detach,join,report,dismiss,approachReport}
+ return {team,work,rest,update,depart,exits,rebuild,places,relocate,detach,join,report,dismiss,approachReport,route}
 }
 
 // Single scene pass with depth-aware background defocus. Allocate lazily and
@@ -2557,7 +2584,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  drink.lead=at
  const switchTo=name=>{phase=name;age=0}
  const pedestrian={}
- let recalled=false,holdDesk=0
+ let recalled=false,holdDesk=0,blockedTime=0
  const recall=()=>{
  recalled=true;offDuty=false;holdDesk=6
  if(phase==='rise'){age=1.65-age;phase='sit'}
@@ -2578,9 +2605,9 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  }
  const blend=x=>T.MathUtils.smoothstep(x,0,1)
  const lerp=T.MathUtils.lerp
- function report(eye,angle){
+ function report(eye,angle,knock){
   if(phase!=='desk')return false
-  const dest=staff.approachReport(new V(1,0,-.86),eye,angle)
+  const dest=staff.approachReport(new V(1,0,-.86),eye,angle,null,knock)
   if(!dest)return false
   trips['汇报']=[[1,-.86],...dest.path.map(p=>[p.x,p.z])]
   cmd('汇报')
@@ -2596,7 +2623,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  if(!conference)age+=dt
  if(phase==='desk'){recalled=false;holdDesk=Math.max(0,holdDesk-dt)}
  if(alex.visible&&!conference&&!busy&&!holdDesk&&phase==='desk'&&age>2&&drink.connected&&!(drink.action?.type==='rest'&&drink.action.x===-1.3)){cmd('休息');offDuty=true}
- if(!conference&&busy&&phase!=='desk'&&phase!=='back'&&phase!=='sit'&&(trip!=='汇报'||drink.workPhase!=='report'))recall()
+ if(!conference&&busy&&phase!=='desk'&&phase!=='back'&&phase!=='sit'&&(trip!=='汇报'||!drink.reporter))recall()
  let sit=0,w=0,sip=0,heading=Math.PI,rolling=1,lean=0,withdraw=1
  const route=trips[trip]
  if(phase==='desk'){sit=1;rolling=0;withdraw=0}
@@ -2622,7 +2649,23 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  const next=at.clone().addScaledVector(way,length/dist)
  const closing=p=>Math.hypot(next.x-p.x,next.z-p.z)<.57&&Math.hypot(next.x-p.x,next.z-p.z)<Math.hypot(at.x-p.x,at.z-p.z)
  if(!closing(cam.position)&&!staff.team.some(m=>closing(m.at))){
- at.copy(next);w=length
+ at.copy(next);w=length;blockedTime=0
+ }else if(trip==='汇报'&&(blockedTime+=dt)>.38){
+  blockedTime=0
+  // Replan around a colleague who stepped into the aisle after the initial route.
+  // Keep the traversed prefix so recall can still retrace it without crossing desks.
+  const [x,z]=go?route.at(-1):[1,-.86]
+  const path=staff.route(at,new V(x,0,z),[cam.position,...staff.team.map(m=>m.at)])
+  if(path?.length){
+   const points=path.map(p=>[p.x,p.z])
+   if(go){
+    route.splice(index,route.length-index,[at.x,at.z],...points)
+    index++
+   }else{
+    route.splice(0,route.length,...points.reverse())
+    index=route.length-1
+   }
+  }
  }
  }
  if(dist<.004){
@@ -2632,7 +2675,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  }
  }else if(phase==='pause'){
  if(trip==='汇报'){
- heading=Math.atan2(cam.position.x-at.x,cam.position.z-at.z)
+ heading=drink.knocking?Math.PI:Math.atan2(cam.position.x-at.x,cam.position.z-at.z)
  if(!drink.reporter||recalled){index=route.length-2;switchTo('back')}
  }else if(trip==='休息'){
  if(offDuty)age=Math.min(8,age)
@@ -2711,6 +2754,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  }
  if(walk.weight)locomotion(alex,b,legs,walk,0)
  brace(alex,b,dt,phase==='desk',sit>.5,local)
+ knockPose(alex,b,t)
  poseForearms(b)
  for(const m of machines){
  if(m.time>0){

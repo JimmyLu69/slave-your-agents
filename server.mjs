@@ -5,6 +5,7 @@ import {playWall} from './play-wall.mjs'
 import {media} from './media.mjs'
 import {directory} from './activity.mjs'
 import {office} from './sessions.mjs'
+import {workflows} from './workflow.mjs'
 import {externalSessions} from './external.mjs'
 import http from 'node:http'
 import {spawn} from 'node:child_process'
@@ -41,7 +42,7 @@ function write(r,data){
 }
 // Coalesce token bursts separately for each conversation.
 function publish(delta){
- const key=delta.task?.id||delta.removed||delta.workspace.project.key
+ const key=delta.task?.id||delta.removed||delta.flow?.id||delta.workspace.project.key
  pending.set(key,delta)
  timer??=setTimeout(()=>{
   timer=null
@@ -55,6 +56,7 @@ for(const path of [cwd,...process.argv.filter(a=>a.startsWith('--project=')).map
  if(!projects.some(p=>p.key===project.key))projects.push({...project,cwd:path})
 }
 const manager=office(projects,available,publish)
+const flows=workflows(manager,flow=>publish({flow}))
 const live=externalSessions(cwd,available,manager.has)
 const discover=()=>live.list()
 function shutdown(){live.dispose();manager.dispose();process.exit(0)}
@@ -120,7 +122,7 @@ http.createServer((req,r)=>{
   }
   if(p==='/events'){
    r.writeHead(200,{'Content-Type':'text/event-stream'})
-   clients.add(r);r.on('close',()=>clients.delete(r));write(r,manager.snapshot());return
+   clients.add(r);r.on('close',()=>clients.delete(r));write(r,{...manager.snapshot(),flows:flows.list()});return
   }
   if(Object.hasOwn(modules,p)){
    r.setHeader('Content-Type','text/javascript')
@@ -154,6 +156,11 @@ http.createServer((req,r)=>{
   if(body.length>16000)return end(413,'指令过长')
   const fields=p.split('/'),action=fields[1],id=fields[2],arg=fields[3]
   Promise.resolve().then(async()=>{
+   if(p==='/workflow/start'||p==='/workflow/stop'){
+    const data=JSON.parse(body)
+    const job=p.endsWith('/start')?flows.start(data):flows.stop(data.id)
+    return JSON.stringify(flows.list().find(j=>j.id===job))
+   }
    if(fields.length!==4)throw Error('请指定会话和轮次')
    if(action==='hire'){
     const {name,model,task}=JSON.parse(body)

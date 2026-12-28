@@ -47,7 +47,22 @@ function iconFor(node,provider){
 export function taskPanel(change,seatName){
  const picker=$('#deskAgent'),workspace=$('#workspace'),input=$('aside textarea'),rows=$('#taskRows')
  const owned=new Map(),external=new Map(),projects=new Map(),drafts=new Map(),pending=new Set()
- const past=new Map(),hidden=new Set(),observed=new Map()
+ const past=new Map(),hidden=new Set(),observed=new Map(),jobs=new Map()
+ function remember(job){
+  const before=jobs.get(job.id)
+  if(before&&(!before.running||before.updatedAt>job.updatedAt))return
+  jobs.set(job.id,job)
+  const history=[...jobs.values()].filter(j=>!j.running).sort((a,b)=>b.endedAt-a.endedAt)
+  for(const j of history.slice(24))jobs.delete(j.id)
+ }
+ async function workflow(action,payload){
+  if(!online)throw Error('办公室服务未连接')
+  const r=await fetch('/workflow/'+action,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)})
+  if(!r.ok)throw Error(await r.text()||'后台请求失败')
+  const job=await r.json()
+  remember(job);sync()
+  return job.id
+ }
  const store='office-detached-v1'
  try{for(const id of JSON.parse(localStorage.getItem(store)||'[]'))hidden.add(id)}catch{}
  const record=t=>{
@@ -304,12 +319,12 @@ export function taskPanel(change,seatName){
   }
   if(ids.length>3)inbox.append(element('small','','另有 '+(ids.length-3)+' 条提醒'))
  }
- let floorKey=''
+ let floorKey='',suiteOwner=''
  function sync(snapshot=false){
   for(const t of all())record(t)
   const notices=history.update(all(),performance.now())
   const home=projects.get(floorKey)||projects.values().next().value
-  const here=all().filter(t=>!floorKey||t.project.key===floorKey)
+  const here=all().filter(t=>suiteOwner?t.id===suiteOwner:!floorKey||t.project.key===floorKey)
   const tasks=here.filter(t=>t.number)
   const local=tasks.filter(t=>t.project.key===home?.project.key)
   const current=local.find(t=>t.id===lead)||local.find(active)||local.at(-1)
@@ -433,6 +448,7 @@ export function taskPanel(change,seatName){
    if(!packet.tasks){render();return}
   }
   if(packet.tasks){
+   jobs.clear();for(const job of packet.flows||[])remember(job)
    projects.clear();owned.clear();past.clear()
    for(const d of packet.departures||[])past.set(d.id,d)
    for(const t of packet.tasks)owned.set(t.id,t)
@@ -446,6 +462,7 @@ export function taskPanel(change,seatName){
    if(!selected&&!input.value&&packet.tasks.length)select((packet.tasks.find(active)||packet.tasks.at(-1)).id)
    scan()
   }
+  if(packet.flow)remember(packet.flow)
   if(packet.workspace)projects.set(packet.workspace.project.key,packet.workspace)
   if(packet.task)owned.set(packet.task.id,packet.task)
   if(packet.removed){
@@ -464,7 +481,8 @@ export function taskPanel(change,seatName){
  events.onerror=()=>{online=false;sync()}
  setInterval(()=>{if(!scanning)scan()},3000)
  render()
- return {redraw:render,select,project,get,send,all,hire,detach,record,scope(key){floorKey=key;sync()},
+ return {redraw:render,select,project,get,send,all,hire,detach,record,workflow,
+  jobs:()=>[...jobs.values()].sort((a,b)=>Number(b.running)-Number(a.running)||b.startedAt-a.startedAt),scope(key,owner){floorKey=key;suiteOwner=owner;sync()},
   sources:()=>providers,departures:()=>[...past.values()].sort((a,b)=>b.endedAt-a.endedAt),
   detached:()=>[...external.values()].filter(t=>hidden.has(t.id)),lead:()=>lead,projects:()=>[...projects.values()].map(w=>w.project),
   selected:()=>selected,who,connected:()=>online,workspace:key=>projects.get(key)}
@@ -689,7 +707,7 @@ export function management(board,tools,scene){
  $('#openOps').onclick=()=>open('issues')
  $('#openOps').addEventListener('approval',e=>{
   open('issues')
-  selected=board.get(e.detail)?.approvals?.[0]?.key
+  selected=issues(board.all()).find(r=>r.id===e.detail)?.key
   render()
  })
  scope.onchange=()=>{selected='';signature='';render()}

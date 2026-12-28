@@ -47,7 +47,7 @@ def payload():
         room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js rig.js task-panel.js personnel.js company.js director.js premises.js firearms.js
         acp-bridge.mjs acp.mjs activity.mjs codex-link.mjs conversation.mjs desktop-codex.mjs
         editor-links.mjs external.mjs live-claude.mjs live-opencode.mjs live.mjs local-links.mjs
-        local-socket.mjs media.mjs outputs.mjs play-wall.mjs providers.mjs server.mjs sessions.mjs
+        local-socket.mjs media.mjs outputs.mjs play-wall.mjs providers.mjs server.mjs sessions.mjs workflow.mjs
         shared-codex.mjs work-records.mjs work-signals.mjs'''.split()
     assets = '''driver.glb driver.jpg driverBrow.jpg driverEye.jpg driverHair.jpg driverIris.jpg driverNormal.jpg
         herringbone_parquetDiffuse.jpg herringbone_parquetnor_gl.jpg left.glb right.glb manhattan.jpg motion.json
@@ -84,8 +84,8 @@ def build(platform,cache,files):
         with zipfile.ZipFile(archive,'w') as z:
             if mac:
                 info=dict(CFBundleIdentifier='io.github.jimmylu69.slave-your-agents',CFBundleName='Slave Your Agents',
-                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='1',
-                          CFBundleShortVersionString='1.0',LSMinimumSystemVersion='13.5',LSUIElement=True)
+                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='2',
+                          CFBundleShortVersionString='1.1.0',LSMinimumSystemVersion='13.5',LSUIElement=True)
                 put(z,base+'Info.plist',plistlib.dumps(info))
                 put(z,base+'MacOS/Office',(ROOT/'packaging/mac-launch').read_bytes().replace(b'\r\n',b'\n'),True)
             for name,content in files.items():

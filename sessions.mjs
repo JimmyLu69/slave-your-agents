@@ -300,16 +300,17 @@ export function office(projects,available,emit){
     lastRecall=Date.now()
     text='继续干活'
    }else if(action!=='steer'||!text)throw Error('请填写追加指令')
-   if(!running){start(text);return}
+   const nudge=()=>{if(action==='continue')state.metrics.nudges=(state.metrics.nudges||0)+1}
+   if(!running){nudge();start(text);return}
    if(provider!=='Codex'){
     if(queue.length>=12)throw Error('待执行指令已满')
-    queue.push(text);publish('\n已排队 · '+text+'\n');return
+    nudge();queue.push(text);publish('\n已排队 · '+text+'\n');return
    }
    if(!turn)throw Error('正在连接 Codex')
    writing=true
    try{
     await rpc.call('turn/steer',{threadId:thread,expectedTurnId:turn,input:input(text)})
-    if(state.round===round){state.adjustments++;state.current=text.slice(0,100);message('user',text);publish('↳ '+text+'\n')}
+    if(state.round===round){nudge();state.adjustments++;state.current=text.slice(0,100);message('user',text);publish('↳ '+text+'\n')}
    }finally{writing=false}
   }
   tasks.set(id,{state,control,dispose(){disposed=true;queue.length=0;ctrl?.abort();acp?.close();rpc?.close()}})
@@ -324,6 +325,7 @@ export function office(projects,available,emit){
    if(!task)throw Error('会话已关闭')
    return task.control(action,text,round)
   },
+  get:id=>tasks.get(id)?.state,
   has:id=>tasks.has(id),
   dispose(){for(const task of tasks.values())task.dispose()}
  }
