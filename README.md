@@ -21,6 +21,8 @@
 
 ## 安装包与接入诊断
 
+[下载 Windows 和 macOS 安装包](https://github.com/JimmyLu69/slave-your-agents/releases/latest) · [源码启动](#启动)
+
 安装包内置 Node 和应用依赖，首次启动无需安装 npm。浏览器需支持 WebGL 2。发布构建未经代码签名和公证，系统可能阻止启动。请核对来源及 SHA256SUMS.txt，或按下方步骤从源码运行。
 
 - Windows x64 双击 Setup.exe，安装到当前用户的 LocalAppData 下，开始菜单里会添加「Slave Your Agents」。关闭服务控制台即可停止。卸载时关闭服务，删除对应的 Programs/Slave Your Agents 和开始菜单快捷方式即可。工作区单独保存在 LocalAppData/Slave Your Agents/studio。
@@ -55,6 +57,8 @@ node launch.mjs
 ### 给安装 Agent 的提示词
 
 > 请把 https://github.com/JimmyLu69/slave-your-agents 克隆到一个新的本地目录，先阅读 README.md 和 package.json。检查 Node.js 版本至少为 20，确认 npm 可用。在仓库中运行 node launch.mjs，保持服务运行并打开它打印的本机地址。若 4322 被占用，在当前进程设置 SYA_PORT 为一个空闲端口再启动。核对办公室能加载、Tab 工作台和 G 会议室可用，报告检测到的 Agent 和本机地址。首次用默认 studio，不覆盖已有项目、不读取或输出密钥、不自动派单，也不要修改已有 Agent 的权限或登录状态。
+
+安装回归测试可在有 Microsoft Edge 的新克隆中运行 `npm run test:install`。该测试会调用原始启动器安装锁定依赖，关闭外部会话扫描，检查端口冲突、指定端口、默认工作区、首次 Tab 选项和游戏墙。它不派发任务，测试结束后会停止自己的服务。
 
 ## 同时管理多个真实会话
 
