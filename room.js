@@ -187,7 +187,7 @@ function daylight(){
  hemi.intensity=2.03+day*.37
  hemi.groundColor.set(0xffead9).lerp(new T.Color(0xf0eeed),day)
  hemi.color.set(0xfff3eb).lerp(new T.Color(0xecf5ff),day)
- $('#clock').textContent='本机时间  /  '+localClock.format(now)+'  ·  '+(alt<-.12?'夜间':alt<.18?Math.sin(hour)<0?'晨曦':'黄昏':'白天')
+ $('#clock').textContent=localClock.format(now)+'  ·  '+(alt<-.12?'夜间':alt<.18?Math.sin(hour)<0?'晨曦':'黄昏':'白天')
 }
 daylight();setInterval(daylight,1000)
 const ledges=[],limits=[],spots=[],desks=[],chair=new T.Group()
@@ -3529,7 +3529,8 @@ $('#graphics').onclick=()=>{
  resize()
 }
 const unlock=()=>{if(document.pointerLockElement===canvas)document.exitPointerLock()}
-const uiActive=()=>!drawer.hidden||!tour.hidden||drink.stationView||drink.action||document.querySelector('dialog[open]')
+const popups=[$('#officeMore'),$('#keysHelp')]
+const uiActive=()=>!drawer.hidden||popups.some(p=>p.open)||!tour.hidden||drink.stationView||drink.action||document.querySelector('dialog[open]')
 let freeMouse=false
 function captureAim(){
  if(!canvas.requestPointerLock){freeMouse=true;return}
@@ -3568,6 +3569,7 @@ function openExecutive(row){
  if(row&&taskBoard.get(row.id)?.project.key===row.key)taskBoard.select(row.id)
 }
 function openPanel(show){
+ if(show)closeMenus()
  if(atDesk())drink.action.openOnArrival=false
  if(show){
  unlock();closeCase()
@@ -3583,7 +3585,17 @@ drawer.addEventListener('keydown',e=>{
  executive.tap=performance.now()
  drink.action.desk.stroke++
 })
-$('#state').onclick=$('#manage').onclick=$('#prompt').onclick=()=>openPanel(true)
+$('#state').onclick=()=>openPanel(true)
+function closeMenus(except){
+ for(const popup of popups)if(popup!==except)popup.open=false
+}
+document.addEventListener('pointerdown',e=>closeMenus(e.target.closest('.pop')))
+for(const popup of popups)popup.addEventListener('toggle',()=>{
+ if(popup.open){closeMenus(popup);unlock();keys.clear()}
+})
+$('#officeMore').addEventListener('click',e=>{
+ if(e.target.closest('button')&&!e.target.closest('#graphics'))closeMenus()
+},true)
 $('#close').onclick=()=>openPanel(false)
 // Inspect the real batched chassis without teleporting the player or changing the collision camera.
 const caseLens=cam.clone(),caseBar=$('#caseBar'),presets=[[-.075,.125,52],[-1.53,.105,47],[-.88,.19,51]]
@@ -3636,7 +3648,18 @@ onkeydown=e=>{
  if($('#review').open)return reviews.keydown(e)
  if(projectDialog.open||$('#playback').open)return
  if($('#projectsPanel').open)return
- if(e.code==='KeyJ'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&drawer.hidden&&$('#officeReports')?.offsetHeight){
+ if(drawer.hidden&&tour.hidden&&!drink.stationView&&!document.querySelector('dialog[open]')){
+  if(e.key==='?'&&!e.repeat){
+   e.preventDefault()
+   $('#keysHelp').open=!$('#keysHelp').open
+   return
+  }
+  if(popups.some(p=>p.open)&&e.key!=='Shift'){
+   closeMenus()
+   if(e.key==='Escape')return
+  }
+ }
+ if(e.code==='KeyJ'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&drawer.hidden&&tour.hidden&&$('#officeReports .reportOpen')&&getComputedStyle($('#officeReports')).visibility==='visible'){
   $('#officeReports .reportOpen')?.click()
   return
  }
@@ -3978,7 +4001,8 @@ function leaveMeeting(){
  meeting=null;resetHeight();keys.clear();cam.position.copy(origin);yaw=heading;pitch=tilt
  if(!free(origin.x,origin.z,true))reset()
  document.body.classList.remove('gathered')
- for(const b of document.querySelectorAll('[data-meeting]'))b.textContent='全员会议　G'
+ for(const b of document.querySelectorAll('[data-meeting] span'))b.textContent='全员会议'
+ $('#guide [data-meeting]').title='全员会议 G'
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=!drink.hasLead
  say('散会 · 返回办公室')
 }
@@ -3993,7 +4017,8 @@ function toggleMeeting(){
  tickMeeting(performance.now())
  resetHeight();cam.position.set(suiteX,1.58,meeting.count>5?5.54:3.56);yaw=0;pitch=.03
  document.body.classList.add('gathered')
- for(const b of document.querySelectorAll('[data-meeting]'))b.textContent='散会返回　G'
+ for(const b of document.querySelectorAll('[data-meeting] span'))b.textContent='散会返回'
+ $('#guide [data-meeting]').title='散会返回 G'
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=true
  say('全员会议 · '+meeting.count+' 人　原会话继续运行')
 }
@@ -4134,22 +4159,22 @@ function replan(){
  if($('#projectsPanel').open)showProjects()
 }
 function refreshSeats(){
- $('#syncNote').textContent=syncStatus+'　·　Tab 管理会话，E 查看员工'
+ $('#syncNote').textContent=syncStatus
  for(const b of $('#projectRows').children)b.refresh()
 }
 function showProjects(){
- $('#syncNote').textContent=syncStatus+'　·　Tab 管理会话，E 查看员工'
+ $('#syncNote').textContent=syncStatus
  const rows=groups.filter(g=>g.lead||g.members.length).map(({zone,project,members,lead})=>{
  const button=document.createElement('button')
  const seats=members
  const title=document.createElement('strong'),sub=document.createElement('span'),details=document.createElement('div')
  button.refresh=()=>{
  const parts=seats.map(m=>m.provider+' '+m.name+' · '+m.liveStatus)
- if(lead)parts.unshift((state.provider||'Codex')+' Alex · '+(busy?'工作中':'待命'))
+ if(lead)parts.unshift((state.provider||'Codex')+' Alex · ' +phaseName(state))
 
 
  title.textContent='0'+(zone+1)+'　'+project.name
- sub.textContent=(seats.length+Number(lead))+' 个真实会话'
+ sub.textContent=(seats.length+Number(lead))+' 个会话'
  details.textContent=parts.join('　')||'暂无会话'
  }
  button.refresh()
@@ -4172,7 +4197,7 @@ function showProjects(){
  }
  return button
  })
- $('#projectRows').replaceChildren(...rows)
+ $('#projectRows').replaceChildren(...(rows.length?rows:['暂时没有分配工位的项目']))
 }
 $('#projects').onclick=()=>{
  keys.clear();drag=pressed=false;openPanel(false);tour.hidden=true
@@ -4207,9 +4232,8 @@ function applyActivity(data){
   if(m.atWork)staff.work(m,m.liveTitle||m.project.name+' · 本机任务')
   else staff.rest(m,true)
  }
- const total=staff.team.filter(m=>m.live&&m.onDuty).length
  const linked=staff.team.filter(m=>m.live).length
- syncStatus='本机同步 · '+(total+Number(busy))+' 个运行中会话'+(linked<data.agents.length?'，另有 '+(data.agents.length-linked)+' 个等待空位':'')
+ syncStatus='本机同步 · '+(staff.team.filter(m=>m.onDuty&&!['出错','等待确认','多个来源'].includes(m.liveStatus)).length+Number(busy&&!['wait','conflict'].includes(state.behavior)))+' 个会话工作中'+(linked<data.agents.length?'，另有 '+(data.agents.length-linked)+' 个等待空位':'')
  previousActivity=token
  if($('#projectsPanel').open)showProjects()
 }
@@ -4352,23 +4376,51 @@ function interact(){
  }else say(target.name+'  ·  暂未连接服务')
 }
 $('#prompt').onclick=interact
-const tour=$('#tour')
+const tour=$('#tour'),routeButtons=[]
+const compass=$('#bearing'),locationName=$('#location'),meetingSize=$('#staffCount')
+let lastBearing,positionUpdate=0
+function locationIndex(){
+ const {x,z}=cam.position
+ if(x>14.52&&z< -14.75)return 31
+ if(z< -17.4)return 5
+ if(z< -4.67&&z> -9.1)return 30
+ if(z<1)return Math.max(0,Math.min(4,Math.round(x/10)+2))
+ if(z<5)return x>13&&x<16?19:Math.abs(x+5.8)<=2?6:x< -16?18:-1
+ return x< -8?7:x<1?8:x<11.4?9:10
+}
+function locationLabel(id){
+ return id===-2?'全员会议室':id<0?'接待区':id<5?'办公区  0'+(id+1):routes[id][0]
+}
+function updateLocation(ms){
+ if(ms<positionUpdate)return
+ positionUpdate=ms+80
+ const heading=Math.round(yaw*180/Math.PI)
+ if(heading!==lastBearing){compass.setAttribute('transform','rotate('+heading+' 22 22)');lastBearing=heading}
+ const label=meeting?'全员会议室':locationLabel(locationIndex())
+ if(label!==locationName.textContent)locationName.textContent=label
+ const total=meeting?meeting.count+' 人参会':''
+ if(meetingSize.textContent!==total)meetingSize.textContent=total
+}
 $('#hideMap').onclick=()=>tour.hidden=true
 $('#map').onclick=()=>{
  focusMirror(false)
  endAction()
- tour.hidden=!tour.hidden;keys.clear()
+ unlock();closeMenus();tour.hidden=!tour.hidden;keys.clear()
  refreshMap()
 }
 function refreshMap(){
- const {x,z}=cam.position
- const here=x>14.52&&z< -14.75?31:z< -4.67&&z> -9.1?30:x>13&&x<16&&z>=1&&z<5?19:z< -17.4?5:z<1?Math.max(0,Math.min(4,Math.round(x/10)+2)):z<5?6:x< -8?7:x<1?8:x<11.4?9:10
+ const here=meeting?-2:locationIndex()
+ $('#youAreHere').textContent='当前位置　'+locationLabel(here)
  for(const [zone,name] of zones.entries()){
- const n=staff.team.filter(m=>m.reserved.zone===zone&&m.onDuty).length+Number(zone===2&&busy&&drink.hasLead)
- const seats=pods.filter(p=>p.zone===zone&&p.active).length*6
- tour.querySelectorAll('button')[zone].textContent=name+'\n'+(seats?'在岗 '+n+' / '+seats:'按需启用')
+  const n=staff.team.filter(m=>m.reserved.zone===zone&&m.onDuty&&!['wait','conflict'].includes(m.behavior)).length+Number(zone===2&&busy&&drink.hasLead&&!['wait','conflict'].includes(drink.workPhase))
+  const seats=pods.filter(p=>p.zone===zone&&p.active).length*6
+  const b=routeButtons[zone]
+  b.querySelector('strong').textContent=name
+  b.title=name
+  b.querySelector('small').textContent=seats?n+' / '+seats+' 工作中':'未启用'
+  b.classList.toggle('occupied',!!seats)
  }
- ;[...tour.querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('here',i===here&&(i===19||!(z>=1&&z<5&&Math.abs(x+5.8)>2))))
+ routeButtons.forEach((button,i)=>button.classList.toggle('here',i===here))
 }
 const routes=[...zones.map((name,i)=>[name+'\n'+(i===2?'主区 · 12 席':'12 席'),(i-2)*10+1.15,.29,.38,-.069]),
  ['曼哈顿天际线',1.43,-19.45,-.098,.08],['咖啡机 · 饮水机',-5.83,2.84,Math.PI,-.26],
@@ -4381,7 +4433,23 @@ routes.push(['老板办公室',18.58,-17.11,-.628,-.125])
 for(const [name,x,z,y,angle] of routes){
  const btn=document.createElement('button');btn.textContent=name
  btn.onclick=()=>{leaveMeeting();tour.hidden=true;openPanel(false);if(!free(x,z,true))return say('通道被占用，稍后再试');resetHeight();cam.position.set(x,1.58,z);yaw=y;pitch=angle}
- tour.append(btn)
+ routeButtons.push(btn)
+}
+for(let i=0;i<zones.length;i++){
+ const button=routeButtons[i]
+ button.replaceChildren(document.createElement('strong'),document.createElement('small'))
+ button.dataset.index='0'+(i+1)
+ $('#islands').append(button)
+}
+// Keep navigation order separate from route IDs shared by seats and game walls.
+for(const [label,ids] of [
+ ['总部',[30,31,5,15,19]],['生活',[6,7,8,29,9]],['设施',[21,18,11,12,22,23]],
+ ['卫浴',[10,16,17,13,14,20]],['游戏墙',[24,25,26,27,28]]
+]){
+ const column=document.createElement('div'),heading=document.createElement('strong')
+ heading.textContent=label
+ column.append(heading,...ids.map(i=>routeButtons[i]))
+ $('#destinations').append(column)
 }
 for(const btn of document.querySelectorAll('[data-trip]'))btn.onclick=()=>{
  if(machines.some(m=>m.occupant&&m.name===btn.dataset.trip))return say('设备正在使用')
@@ -5382,8 +5450,7 @@ function frame(ms){
  if(distance<best){best=distance;caseDesk=d}
  }
  }
- const count=staff.team.filter(m=>m.onDuty&&!['wait','conflict'].includes(m.behavior)).length+Number(busy&&drink.hasLead&&!['wait','conflict'].includes(drink.workPhase))
- $('#staffCount').textContent=meeting?meeting.count+' 人参会':count+' / '+(staff.team.length+Number(drink.hasLead))+' 工作中'
+ updateLocation(ms)
  if(drink.air||drink.crawl||drink.jumpFrame!=null)target=null
  if(drink.action)target={name:({executive:'管理所有 Agent',toilet:'起身',lift:'放回哑铃',run:'停止跑步',rest:'起身',wash:'关水',flush:'结束冲水',eat:'离座'})[drink.action.type]}
  $('#prompt').hidden=!drawer.hidden||!target||!tour.hidden||drink.action?.type==='run'
@@ -5502,7 +5569,10 @@ taskBoard=taskPanel(data=>{
  if(data.local)applyActivity({local:data.local,agents:data.agents})
  if(connected!==online)updateExecutive()
  if(fixed.provider!==(state.provider||'Codex'))markDesk(fixed,null,state.project||localProject)
- $('#state').textContent=online?'Agent 工作台　'+data.count+' / '+data.total+(data.issues?' 工作中 · '+data.issues+' 需关注':data.count?' 工作中':' 待命')+'　 Tab':'工作台 · 连接中断'
+ $('#tally').textContent=online?data.count+' / '+data.total+' 工作中':'连接中断'
+ $('#state').dataset.online=String(online)
+ $('#attention').hidden=!online||!data.issues
+ $('#attention').textContent=data.issues?data.issues+' 需关注':''
  for(const m of staff.team)if(m.live){
   const task=taskBoard.get(m.live)
   if(!task)continue
@@ -5579,7 +5649,7 @@ function createReview(){
  updateScreens()
  archiveScreen(catalog(fixed.projectKey))
  if(!state.log&&!state.image&&!state.source&&!state.answer)paintOutputs()
- const buttons=tour.querySelectorAll('button')
+ const buttons=routeButtons
  for(const w of walls3D){
  const i=w.studio,p=wallProject(i),linked=!!binding(p.key)
  const photo=catalog(p.key).find(r=>r.url)

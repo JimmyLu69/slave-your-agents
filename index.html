@@ -1,317 +1,44 @@
 <!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Slave Your Agents</title>
-<style>
-@font-face{font-family:Fraunces;src:url('/fraunces.woff2') format('woff2');font-weight:100 900;font-display:swap}
-@font-face{font-family:Manrope;src:url('/manrope.woff2') format('woff2');font-weight:200 800;font-display:swap}
-
-#officeReports{position:fixed;top:109px;right:2.4%;width:min(307px,40vw);display:grid;gap:7px;z-index:2}
-#officeReports>div{display:flex;border-left:3px solid var(--tint);border-radius:8px;overflow:hidden;box-shadow:0 6px 24px #11282024;background:#162725ee;--tint:#9ce1b5}
-#officeReports .wait{--tint:#ffd28e}
-#officeReports .error{--tint:#ffad99}
-#officeReports button{background:none;color:#faf7ed;border:0;min-width:0;padding:11px;font:500 12px Manrope,"Microsoft YaHei";text-align:left}
-#officeReports button:hover{background:#fff1}
-#officeReports .reportOpen{flex:1}
-#officeReports b{font:700 13px/18px Manrope,'Microsoft YaHei',sans-serif;letter-spacing:0;color:var(--tint);float:left;margin-right:10px}
-#officeReports :is(span,strong){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#officeReports span{clear:both;color:#d8ded9;margin-top:5px}
-#officeReports strong{line-height:18px}
-@media(max-width:660px){#officeReports{top:130px;width:min(285px,84vw)}}
-#officeReports .reportDismiss{font-size:18px}
-#officeReports small{justify-self:end;padding:5px 9px;background:#162725de;border-radius:6px}
-body:has(aside:not([hidden]),dialog[open],#tour:not([hidden])) #officeReports,body.sighting #officeReports,body.caseView #officeReports{display:none}
-#employeeLabels>div.wait b,#employeeLabels>div.wait>div+div{color:#ffcf83}
-#employeeLabels>div.error b,#employeeLabels>div.error>div+div{color:#ffad99}
-#employeeLabels>div.report b,#employeeLabels>div.report>div+div{color:#9ce1b5}
-#employeeLabels{position:fixed;inset:0;pointer-events:none;overflow:hidden;font:500 12px/17px Manrope,"Microsoft YaHei",sans-serif}
-#employeeLabels>div{position:absolute;top:0;left:0;background:rgba(26,29,31,.87);border:1px solid #fff3;border-radius:7px;padding:5px 9px;box-shadow:0 3px 8px #10151024;white-space:nowrap}
-#employeeLabels>div::after{content:"";position:absolute;bottom:-5px;left:calc(50% - 4px);border:4px solid transparent;border-top-color:#222628;border-bottom:0}
-#employeeLabels>div>div:first-child{display:flex;align-items:center;gap:7px}
-#employeeLabels b{font:750 13px/17px Manrope,sans-serif;color:#dfbd91;letter-spacing:.45px;font-variant-numeric:tabular-nums}
-#employeeLabels .active b{color:#a9dbc0}
-#employeeLabels strong{font-weight:700;max-width:46%;overflow:hidden;text-overflow:ellipsis}
-#employeeLabels span,#employeeLabels>div>div+div{overflow:hidden;text-overflow:ellipsis}
-#employeeLabels span{color:#e2dbce;margin-left:auto;font-size:11px;letter-spacing:.25px}
-#employeeLabels>div>div+div{color:#f3f2ef;margin-top:2px}
-#employeeLabels .focus{border-color:#e3d2b6b3;background:#191b1df2}
-#employeeLabels .far{font-size:11px;opacity:.88;padding:3px 6px}
-#employeeLabels .far>div+div{font-size:11px;color:#e1dfdc}
-*{box-sizing:border-box}body{margin:0;background:#211f1b;color:#fff;font:14px Manrope,"Microsoft YaHei","Microsoft YaHei";overflow:hidden}canvas{display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
-header,footer,#prompt,aside{position:fixed}header,footer{left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:24px 3%;pointer-events:none}
-header{top:0;background:linear-gradient(#12110fb0,transparent)}footer{bottom:0;background:linear-gradient(transparent,#12110fc1);font-size:13px}
-b{font:500 26px Fraunces,Georgia,serif;letter-spacing:-.9px}small{font:500 12px Manrope,"Microsoft YaHei";letter-spacing:.7px;color:#e3ded3}button,kbd,#state,textarea{font:inherit;color:inherit;border:1px solid #ffffff35;border-radius:7px;background:#25231fe8;padding:10px 15px}
-button{pointer-events:auto;cursor:pointer}button:hover{filter:brightness(1.35);border-color:white}button:disabled{opacity:.45;cursor:default}
-kbd{padding:4px 7px;border-radius:5px;font:600 12px Manrope,"Microsoft YaHei"}#state{color:#ede4d4}#prompt{bottom:14%;left:50%;transform:translateX(-50%);box-shadow:0 6px 30px #282622ce;white-space:nowrap;padding:14px 21px}#prompt kbd,.primary{background:#eee2c9;color:#211f1b;font-weight:bold}
-aside{right:14px;top:14px;bottom:14px;width:min(480px,calc(100% - 28px));padding:22px;background:#292824fc;border:1px solid #ffffff30;border-radius:12px;box-shadow:0 12px 60px #0006;overflow:auto}
-aside:not([hidden]){display:flex;flex-direction:column;gap:14px}h2{margin:0}#close{float:right}textarea{width:100%;resize:vertical;min-height:94px;outline-color:#e3ded3}#path{color:#e3ded3;overflow-wrap:anywhere;font:13px monospace}pre{flex:1;overflow:auto;background:#191918;color:#e3ded3;border-radius:7px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:145px;font:13px/1.65 Consolas,monospace;margin:0}#error{color:#ffae93}button.active{color:#e3ded3;border-color:#e3ded3}
-@media(max-width:680px){footer span,header small{display:none}}
-#clock{font:600 13px Manrope,"Microsoft YaHei";background:#282622ce;padding:10px;border-radius:8px}
-#guide{position:fixed;left:3%;top:86px;display:flex;gap:6px;flex-wrap:wrap;max-width:95%}
-#guide button{font-size:12px;padding:8px 11px;background:#282622ce}
-#note{position:fixed;top:132px;left:3%;padding:7px 12px;background:#282622ce;border-radius:8px;font-size:12px}
-#tour{position:fixed;left:3%;top:130px;background:#282622ce;border-radius:14px;padding:12px;width:min(355px,92vw);max-height:60vh;overflow:auto;z-index:3}
-#tour button{width:100%;margin:3px 0;text-align:left}
-#prompt{bottom:16%}#prompt[hidden],#note:empty{display:none}
-@media(max-width:720px){#clock{font-size:10px}header{padding-top:14px}#guide{top:68px}#state{padding:7px}}
-#viewer{background:#24221f;color:white;max-width:85vw;max-height:88vh;border:1px solid #e3ded3;border-radius:15px}#viewer::backdrop{background:#100f0ecc}#result{max-width:78vw;max-height:59vh}#content:empty{display:none}#output{overflow-wrap:anywhere;color:#e3ded3}
-#tour{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(780px,94vw);max-height:85vh;background:#262420fa;border:1px solid #7a6e59;box-shadow:0 22px 80px #0007;padding:21px}
-#tour:not([hidden]){display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:7px}
-#tour button{font-size:13px;grid-column:span 4;grid-row:3;white-space:pre-line;line-height:1.9;text-align:center;background:#36342f;padding:9px 0;border-radius:7px;margin:0}
-#tour button:hover{background:#5b5345}
-#tour button:nth-of-type(6){grid-area:2/1/3/-1;color:#e3ded3;background:linear-gradient(120deg,#554e41,#413d36);border-top:2px solid #e3ded3}
-#tour button:nth-of-type(7){grid-area:5/1/6/10;color:#e3ded3;background:#5b4738}
-#tour button:nth-of-type(n+8){grid-row:6;grid-column:span 5;min-height:79px;background:#43433b}
-#tour strong,#tour span{grid-column:1/-1;letter-spacing:1px}
-#tour strong{grid-row:1;padding:5px 0 12px}
-#tour span{grid-row:4;color:#e3ded3;text-align:center;padding:9px;font-size:12px}
-#tour em{grid-area:5/10/6/-1;text-align:center;align-self:center;color:#e3ded3;font-style:normal}
-#tour i{float:right;color:#e3ded3;font:12px Manrope,"Microsoft YaHei";cursor:pointer}
-#tour .here{outline:2px solid #e8bc77}
-#tour .here:after{content:'  •';color:#e8bc77}
-@media(max-width:650px){#tour{padding:10px;gap:3px}#tour button{font-size:10px;overflow-wrap:anywhere}}
-header{padding:18px 2.4% 40px;text-shadow:0 1px 4px #1117}
-#clock,#state{background:none;border:none;padding:0}
-#clock{margin-left:auto;margin-right:24px;font-variant-numeric:tabular-nums;letter-spacing:.3px}
-#guide{left:2.4%;top:62px;gap:0;background:#201f1cda;border-radius:8px;padding:4px;box-shadow:0 3px 14px #0002}
-#guide button{background:none;border:none;color:#f4f0e9;border-radius:5px;padding:7px 12px;font-size:13px}
-#guide button:hover{background:#ffffff28}
-#guide #map{background:#ede6d8;color:#29251f;font-weight:600}
-#note{left:2.4%;top:112px}
-#prompt{background:#22211ee8;border:1px solid #fff2;padding:12px 18px}
-#prompt kbd{background:#f4f0e7}
-#manage{background:#24221edd;white-space:nowrap}
-#staffCount{white-space:nowrap}
-@media(min-width:681px) and (max-width:1130px){footer span:first-child{font-size:11px;line-height:2.1}footer kbd{font-size:11px;padding:2px 4px}footer #manage{padding:8px}}
-#tour,#viewer,aside{box-shadow:0 20px 60px #0005}
-@media(max-width:625px){b{font-size:17px}#clock{margin:0 4px;font-size:10px}#state{font-size:11px}#guide button{font-size:12px;padding:6px 7px}}
-#tour button:nth-of-type(n+12){grid-column:span 4;grid-row:7;min-height:35px;background:#544c40}
-#tour button:nth-of-type(n+17){grid-row:8;grid-column:span 6}
-#tour button:nth-of-type(19){grid-column:span 8}
-#tour button:nth-of-type(n+20){grid-row:9;grid-column:span 6}
-#tour button:nth-of-type(n+20){grid-column:span 4}
-#tour button:is(:nth-of-type(1),:nth-of-type(5)){transform:translateY(-9px)}
-#tour button:is(:nth-of-type(2),:nth-of-type(4)){transform:translateY(-4px)}
-body.examining :is(header,footer,#ammo,#note,#guide,#prompt){visibility:hidden}
-body.examining canvas{cursor:none}
-body.examining:after{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 39%,#0b0e151f 77%,#04070d59)}
-body.sighting :is(header,footer,#note,#guide,#prompt){visibility:hidden}
-body.sighting:after{content:"";position:fixed;inset:0;background:radial-gradient(ellipse at center,transparent 44%,#0d10133d 85%,#070b1066);pointer-events:none}
-#confirmed{position:fixed;pointer-events:none;width:32px;height:32px;transform:translate(-50%,-50%) rotate(45deg);filter:drop-shadow(0 1px 2px #150800)}
-#confirmed:before,#confirmed:after{position:absolute;content:"";width:100%;height:2px;top:15px;background:linear-gradient(90deg,#fff6ec 24%,transparent 24% 76%,#fff6ec 76%)}
-#confirmed:after{transform:rotate(90deg)}
-#reticle{position:fixed;left:50%;top:50%;pointer-events:none;width:9px;height:9px;border:2px solid white;transform:translate(-50%,-50%);border-radius:100%;box-shadow:0 0 3px #0009}
-#colleague{width:min(430px,92vw);background:#282823;color:#f7f2e7;border:1px solid #827a69;border-radius:18px;padding:26px}
-#colleague::backdrop{background:#0c101447}
-#colleague h2{margin:10px 0}
-#colleague p{color:#dac7a5}
-#colleague pre{white-space:pre-wrap;max-height:25vh;overflow:auto}
-#colleague textarea{box-sizing:border-box;margin-bottom:14px}
-#dismissStaff{float:right}
-#staffCount{padding:0 8px;font-size:12px;color:#e7dbc5}
-#tour button:nth-of-type(n+25){grid-row:10;grid-column:span 4;background:#244051}
-#tour button:nth-of-type(-n+5){transform:none;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere}
-#tour button:nth-of-type(6){grid-column:1/15}
-#tour button:nth-of-type(32){grid-area:2/15/3/-1;background:#6c5539;color:#ffefd9;border-top:2px solid #e1c396}
-#tour button:nth-of-type(30){grid-area:11/1/12/11}
-#tour button:nth-of-type(31){grid-area:11/11/12/-1}
-#projectsPanel{width:min(630px,90vw);background:#192432;color:#f4f5f8;padding:25px;border:1px solid #405066;border-radius:16px;max-height:78vh}
-#projectsPanel::backdrop{background:#08101ca6}
-#projectsPanel h2{margin:0 0 8px;font-size:22px}
-#projectsPanel small,#syncNote{font-size:13px;color:#b7c7d7}
-#leaveProjects{float:right}
-#projectRows button{width:100%;text-align:left;padding:13px;margin:4px 0;background:#26374a;white-space:pre-line;color:white;line-height:1.7;overflow-wrap:anywhere}
-#projectRows strong{font:600 16px Manrope,"Microsoft YaHei"}
-#projectRows span{float:right;font-size:12px;color:#bdd0e4}
-#projectRows div{font-size:13px;color:#c9d7e6;margin-top:5px}
-#projectRows button:hover{background:#364e66}
-#assignment:not([hidden]){display:flex;gap:10px;margin-bottom:12px}
-#assignment label{font-size:13px;flex:1;min-width:0}
-#assignment input,#assignment select{display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:9px;border-radius:6px;border:1px solid #756f64;color:white;background:#36342f}
-#review,#playback{border:1px solid #444b50;color:#ecefed;background:#191d20;padding:0;width:min(1200px,95vw);border-radius:14px;max-height:94vh;box-shadow:0 26px 100px #0009}
-#review::backdrop,#playback::backdrop{background:#070b10cc;backdrop-filter:blur(7px)}
-#review .bar,#playback .bar{display:flex;align-items:center;gap:10px;padding:13px 18px;flex-wrap:wrap}
-#review .bar strong,#playback .bar strong{flex:1;overflow-wrap:anywhere}
-#review button,#playback button{background:#32383c;padding:8px 13px;font-size:13px}
-#review .accent{background:#c4e6d5;color:#162821;font-weight:600}
-#review main{display:grid;grid-template-columns:minmax(0,1fr) 305px;border-block:1px solid #393e40}
-#portfolio{background:#0b0e10;display:grid;grid-template-rows:minmax(0,1fr) auto;height:min(65vh,660px);min-width:0}
-#review img{width:100%;height:100%;object-fit:contain;min-height:0;cursor:zoom-in}
-#imageArea{position:relative;min-height:0;overflow:hidden;touch-action:none;user-select:none}
-#imageArea img.zoom{cursor:grab}
-#imageArea img.zoom:active{cursor:grabbing}
-#imageTools{position:absolute;bottom:12px;right:12px;background:#14191eea;border:1px solid #ffffff30;display:flex;align-items:center;padding:3px;gap:3px;border-radius:10px}
-#review #imageTools button{padding:5px 9px;background:transparent;border:0}
-#review #imageTools button:hover{background:#455263}
-#zoomReset{min-width:65px;font-variant-numeric:tabular-nums}
-#reportBody{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.75 Consolas,'Microsoft YaHei';overflow:auto;background:#f6f3eb;color:#272723;padding:5%}
-#reviewInfo{padding:20px;display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere;overflow:auto;max-height:min(65vh,660px)}
-#reviewInfo h2{font-size:24px;line-height:1.3}
-#reviewInfo small,#fileMeta,#review small{color:#a7b4b6}
-#fileMeta{background:#13171a;padding:14px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px}
-#fileTitle{font-size:14px;flex:1;color:white;overflow-wrap:anywhere}
-#review p{margin:0;line-height:1.7;white-space:pre-line}
-#review select,#review input{font:inherit;color:#e3e9eb;background:#101416;border:1px solid #424c53;border-radius:6px;width:100%;padding:9px}
-#review details{border-top:1px solid #393e40;padding-top:12px}
-#review summary{cursor:pointer}
-#review details>*{margin-bottom:9px}
-#reviewMessage{color:#f2c695;font-size:13px}
-#playback{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;background:#101416;overflow:hidden}
-#playback[open]{display:flex;flex-direction:column}
-#playback .bar{padding:5px 12px;font-size:13px}
-#playback iframe{width:100%;flex:1;min-height:0;border:0;display:block}
-#playback #exitBuild{background:#d4f4e9;color:#182721}
-@media(max-width:800px){#review main{grid-template-columns:1fr}#portfolio{height:45vh}#reviewInfo{max-height:none}#review .bar{padding:9px}}
-body.caseView :is(header,footer,#note,#guide,#prompt){display:none}
-#caseBar:not([hidden]){position:fixed;bottom:3vh;left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center;padding:8px;border:1px solid #ffffff35;border-radius:13px;background:#11191deb;box-shadow:0 12px 44px #0d171b66}
-#caseBar span{padding:0 10px;font-size:13px;color:#c9d5d7}
-#caseBar button{padding:8px 12px;font-size:13px;background:#2b353a}
-#caseBar button[aria-pressed=true]{background:#e5eee9;color:#152723}
-#caseBar button:last-child{border-color:#acbeba}
-#beltPanel:not([hidden]){position:fixed;bottom:max(76px,11vh);left:50%;transform:translateX(-50%);width:min(388px,94vw);padding:15px 18px;background:#191b19f5;border:1px solid #fff3;border-radius:16px;box-shadow:0 6px 28px #100e0b52;z-index:2;font-variant-numeric:tabular-nums}
-#beltPanel div{display:flex;align-items:center;gap:8px}
-#beltPanel strong{font-size:27px;font-weight:600;color:#f4eedf;line-height:1}
-#beltPanel small{font-size:12px;color:#d1cabb;letter-spacing:0}
-#beltInfo{margin-left:auto}
-#beltPanel button{padding:7px 10px;min-width:36px;background:#373a36;border:1px solid #fff1}
-#beltPanel button[aria-pressed=true]{background:#e8e0cf;color:#27241d}
-#beltPanel input{flex:1;min-width:0;accent-color:#e9d3a2;cursor:pointer}
-#beltPanel div:nth-child(2){margin:12px 0}
-#beltPanel div:nth-child(2) button{font-size:20px;line-height:1}
-#beltPanel div:last-child button{flex:1;font-size:12px;white-space:nowrap;padding:8px 4px}
-#beltPanel #beltStop{color:#ffc9bc;background:#65382d}
-#ammo{position:fixed;pointer-events:none;bottom:74px;right:3vw;color:white;text-shadow:0 2px 5px #121312;background:linear-gradient(110deg,#14141460,#131517c4);border-radius:5px;padding:5px 12px 8px;font-variant-numeric:tabular-nums}
-#ammo b{font-size:26px;margin-right:10px}
-#ammo small{letter-spacing:1px}
-#ammo.low b{color:#ffb084}
-#ammo:after{content:'';display:block;height:2px;background:linear-gradient(90deg,#fff var(--level),#ffffff32 var(--level))}
-
-.atDesk .boardTop h2::before{content:"老板办公室　/　";color:#85683f;font-size:14px}
-body:not(.atDesk) #deskLight{display:none}
-.atDesk #standUp{color:#754e25;border-color:#dfceb8;background:#fcf6ed}
-.atDesk #standUp:hover{background:#f3e6d6}
-.atDesk :is(#guide,#reticle,#note,footer>span:first-child){display:none}
-.atDesk footer::before{content:"V　视角　　L　台灯　　Tab　工作台　　Esc　起身";color:white;text-shadow:0 1px 3px #111}
-.atDesk #prompt{bottom:10%}
-@media(max-width:940px){.atDesk .boardTop h2::before{content:none}.atDesk .boardTop{flex-wrap:wrap}}
-#guide [data-meeting]{background:#23614d;color:#fff}
-.gathered #styleDesk,.gathered #vinylOpen{display:none}
-@media(max-width:660px){.boardTop [data-meeting]{display:none}}
-</style>
+<link rel="stylesheet" href="/office.css">
 <div id="ammo" hidden><b></b><small></small></div>
-<header><div><b>Slave Your Agents</b></div><span id="clock"></span><button id="state" title="打开 Agent 工作台 · Tab">连接中</button></header>
-<style>
-#vinyl{width:min(405px,82vw);border:1px solid #ffffff20;border-radius:20px;background:#202021;color:#fffaf0;padding:26px;box-shadow:0 24px 90px #0006}
-#vinyl::backdrop{background:#1119235e}
-#vinyl button,#vinyl select{background:#343437;border:1px solid #ffffff18;color:inherit;border-radius:9px;padding:10px 14px;font:inherit;cursor:pointer}
-#vinyl button:disabled{opacity:.42;cursor:default}
-#vinyl .rack{display:flex;align-items:center;gap:9px;margin:15px 0}
-#vinyl :is(select,input){flex:1;max-width:100%;accent-color:#d9c39c}
-#vinyl .record{flex:none;width:90px;height:90px;border-radius:50%;background:radial-gradient(circle,#e2d8bf 0 2px,#a45238 2px 16px,transparent 17px),conic-gradient(transparent,#ffffff27,transparent 31%,transparent 54%,#ffffff23,transparent 90%),repeating-radial-gradient(#0d0d0d 0 1px,#202020 1px 2px);box-shadow:0 4px 12px #0005}
-#vinyl strong{font-size:19px;overflow-wrap:anywhere}#vinyl output{display:block;color:#e7cfaa;font-size:13px}
-#vinyl .controls button{flex:1}#vinyl #vinylToggle{background:#e4d7bb;color:#211e1b}
-#vinyl small{display:block;font-size:12px;line-height:1.7}#vinyl label{display:flex;gap:14px}
-body:has(#deskStyles[open])>:not(canvas,style,script,#deskStyles){visibility:hidden!important}
-#deskAgent{background:#363733;border:1px solid #fff3;color:#fff;padding:10px;border-radius:7px;font:inherit}
-#agentInfo{line-height:1.6;letter-spacing:0;color:#d9d6c7}
-#deskStyles{position:fixed;inset:auto 0 18px;margin:0 auto;background:#f8f6f1;color:#292925;border:1px solid #fff9;border-radius:17px;width:min(740px,96vw);max-height:50vh;padding:16px 20px;box-shadow:0 14px 44px #140d0940}
-#deskStyles::backdrop{background:linear-gradient(transparent 45%,#19171155)}
-#deskStyles .row{display:flex;gap:9px;align-items:center}
-#deskStyles .row strong{font-size:17px;margin-right:auto;white-space:nowrap}
-#deskStyles select,#deskStyles button{font:inherit;color:inherit;border:1px solid #dcd8d1;background:transparent;padding:7px 12px;border-radius:8px}
-#deskStyles select{min-width:0;width:min(294px,51vw);text-overflow:ellipsis;cursor:pointer}
-#deskStyles button:hover{background:#eae7e1;filter:none}
-#deskSamples{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:13px 0}
-#deskSamples button{position:relative;padding:7px 4px 9px;font-weight:650;line-height:1.45}
-#deskSamples button[aria-pressed=true]{border-color:#2b5045;box-shadow:inset 0 0 0 1px #2b5045;background:#e7eee8}
-#deskSamples button[aria-pressed=true]::after{content:'✓';position:absolute;right:8px;top:7px;font-size:12px;color:#244d3f}
-#deskSamples i{display:block;margin:4px auto 6px;width:48px;height:12px;border-radius:3px;background:var(--tone);box-shadow:0 3px var(--edge)}
-#deskStyles small{font-size:12px;color:#69665f;letter-spacing:0}
-#deskSamples small{display:block;font-size:11px}
-#deskCaption{margin-right:auto}
-#deskStyles #saveDesk{background:#24483c;border-color:#24483c;color:white;padding-inline:21px}
-#deskStyles #saveDesk:hover{background:#335f51}
-@media(max-width:600px),(max-height:620px){#deskStyles{padding:10px;bottom:6px}#deskSamples{gap:4px;margin:7px 0}#deskSamples small,#deskCaption{display:none}#deskSamples i{width:28px}#deskStyles #resetDesk{margin-right:auto}#deskStyles button,#deskStyles select{font-size:12px;padding:6px}}
-
-#state{background:#152923eb;padding:9px 14px;border:1px solid #ffffff30;border-radius:9px;font-weight:600;box-shadow:0 4px 16px #0002;color:#fff}
-#state:hover{background:#205443}
-aside:not([hidden]){display:grid;grid-template-rows:auto minmax(0,1fr);inset:0;margin:auto;width:min(1050px,96vw);height:min(796px,93vh);gap:0;padding:0;overflow:hidden;box-shadow:0 28px 90px #101f2055,0 0 0 100vmax #0c171958;border:1px solid #fff9;border-radius:18px;background:#fdfdfa;color:#1e302d;z-index:15;text-shadow:none}
-aside[hidden],aside [hidden],#error:empty,#receipt:empty{display:none!important}
-aside.full:not([hidden]){width:98vw;height:97vh}
-aside :is(button,input,textarea,select){color:inherit;font:inherit}
-aside small,#agentInfo{font-size:12px;letter-spacing:0;color:#667571;line-height:1.55}
-aside button{padding:8px 12px;font-size:13px;background:#fff;border:1px solid #dce2dc;border-radius:8px;font-weight:600;transition:background .12s}
-aside button:hover{filter:none;background:#e7eee9;border-color:#c7d5cb}
-aside button:focus-visible,aside input:focus-visible{outline:2px solid #448c75;outline-offset:1px}
-aside .primary{background:#194e40;color:#fff;border-color:#194e40}
-aside .primary:hover{background:#236550}
-.boardTop,.boardActions,.agentLine,.taskMeta,#taskTabs,#dispatch,#filters{display:flex;align-items:center;gap:8px}
-.boardTop{padding:17px 21px;border-bottom:1px solid #dfe5df;gap:12px}
-.boardTop h2{font-size:19px;letter-spacing:.1px}
-.boardTop svg{width:28px;height:28px}
-#newTask{margin-left:auto}
-#close,#expandBoard{background:transparent;border:0;padding:4px 8px;font:22px/1.2 Manrope}
-#expandBoard{font-size:18px}
-#close:hover,#expandBoard:hover{background:#e8eeea}
-#boardBody{display:grid;grid-template-columns:34% minmax(0,1fr);min-height:0}
-#agentList,#taskDetail{min-height:0;min-width:0;display:flex;flex-direction:column}
-#agentList{background:#f2f4ef;border-right:1px solid #dfe5df;padding:17px 12px 0}
-#filters{gap:4px;margin:0 2px 12px}
-#filters button{padding:7px 6px;flex:1;border:0;background:none;white-space:nowrap;color:#54645e;font-size:12px}
-#filters button[aria-pressed=true]{background:#244f42;color:white}
-#filters button:hover:not([aria-pressed=true]){background:#e3e9e2}
-#agentSearch{background:#fff;border-radius:9px;padding:10px 12px;border:1px solid #dce2d9;font-size:13px;margin:0 2px 7px}
-#taskRows{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:0 2px 18px;scrollbar-color:#c5d0c8 transparent}
-#taskRows small{display:block;color:#586b62;padding:15px 6px 8px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#taskRows button{display:block;width:100%;text-align:left;background:transparent;border:1px solid transparent;padding:12px;border-radius:11px;margin-bottom:4px}
-#taskRows button:hover{background:#e7ece6}
-#taskRows button[aria-pressed=true]{background:white;border-color:#a9c4b6;box-shadow:0 2px 4px #1449340d}
-.agentLine{font-size:14px;line-height:1.3}
-.agentLine strong,.taskMeta>span:first-child,#path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.agentIcon{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:9px;background:#dbede5;color:#1f694e;font:700 14px Manrope}
-.agentIcon[data-provider=Claude]{background:#f4e3d8;color:#a45833}
-.agentIcon[data-provider=Gemini],.agentIcon[data-provider=DeepSeek]{background:#e1e7f3;color:#395ba1}
-.health{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none;color:#717d77;font-size:12px;font-weight:550}
-.health:before{content:'';width:7px;height:7px;background:#98a79f;border-radius:50%}
-.running .health{color:#187052}.running .health:before{background:#2d9b71;box-shadow:0 0 0 3px #20956718}
-.problem .health{color:#a5582f}.problem .health:before{background:#cf753a}
-.taskAbstract{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin:8px 0 9px;color:#384641;font-size:13px;font-weight:500;line-height:1.55}
-.taskMeta{justify-content:space-between;font-size:11px;font-weight:500;color:#6f7974}
-.taskMeta time{white-space:nowrap}
-#taskDetail{padding:20px 23px 18px;gap:12px;overflow:auto}
-#taskTitle{font-size:18px;line-height:1.5}
-#taskHeading{display:flex;gap:12px;align-items:center}
-#taskHeading .agentIcon{height:40px;width:40px;font-size:18px;border-radius:12px}
-#taskHeading>div{min-width:0;flex:1}
-#path{color:#6b7771;font:12px/1.6 Manrope,Microsoft YaHei;margin:2px 0 0}
-#taskTabs{border-bottom:1px solid #e1e7e0;gap:17px;flex-wrap:wrap}
-#taskTabs button{border:0;border-radius:0;border-bottom:2px solid transparent;background:none;color:#78827d;padding:8px 0}
-#taskTabs button.active,#taskTabs button:hover{color:#205944;border-color:#205944}
-#inspectAlex{margin-left:auto}
-#taskDetail pre{min-height:120px;font:14px/1.72 Manrope,Microsoft YaHei;scrollbar-width:thin;background:transparent;color:#283a33;border-radius:0;padding:3px 8px 4px 0;margin:0;overscroll-behavior:contain}
-#taskDetail pre.code{font:13px/1.7 Consolas,monospace;background:#1a2c28;color:#e8f1eb;padding:16px;border-radius:10px}
-.bubble{display:block;margin-bottom:19px;white-space:pre-wrap;overflow-wrap:anywhere}
-.bubble:last-child{margin-bottom:0}
-.bubble small{display:block;margin:0 0 6px;color:#537365;font-weight:600}
-.bubble.user{text-align:right}
-.bubble.user>span{display:inline-block;text-align:left;max-width:92%;border-radius:14px 14px 3px 14px;background:#e6f1e9;padding:10px 14px}
-.bubble img{display:block;max-width:92%;max-height:218px;border-radius:10px;cursor:zoom-in;margin:8px 0;object-fit:contain}
-.bubble.user img{margin-left:auto}
-#dispatch{align-items:flex-start;flex-wrap:wrap;gap:12px}
-#dispatch label{flex:1;min-width:125px;color:#66756e;font-size:13px}
-#dispatch select{width:100%;background:#fff;color:#253a33;padding:10px 7px;border:1px solid #d5e1d9;border-radius:7px;margin-top:6px;font-size:14px}
-#output{color:#285a48;background:#eef3ed;border:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
-#composer{flex:none;border:1px solid #cddad1;background:white;border-radius:13px;padding:10px 11px;box-shadow:0 2px 5px #253f3408}
-#composer:focus-within{border-color:#77a98f;box-shadow:0 0 0 3px #43836310}
-aside textarea{min-height:67px;max-height:25vh;flex:none;resize:vertical;background:transparent;border:0;outline:none;font:14px/1.55 Manrope,Microsoft YaHei;padding:3px}
-.boardActions{flex-wrap:wrap;gap:6px}
-#stop{color:#aa523e}#run,#steer{margin-left:auto}
-#error{color:#ac4d31;font-size:13px}#receipt{color:#22664f;font-size:12px}
-#agentInfo{display:block}
-#emptyTask{flex:1;display:grid;place-content:center;color:#7a8880;text-align:center;font-size:14px;line-height:2}
-@media(max-width:850px){#boardBody{grid-template-columns:310px minmax(0,1fr)}#taskDetail{padding:14px}#taskTabs{gap:9px}}
-@media(max-width:700px){#boardBody{display:flex;flex-direction:column;overflow:auto}#agentList{height:32vh;flex:none;padding:6px 10px 0}#filters{margin:0 0 4px}#agentSearch{margin-bottom:0;padding:7px}#taskDetail{flex:1;min-height:385px}.boardTop{padding:10px;gap:4px}.boardTop h2{font-size:15px}.boardTop svg,#expandBoard{display:none}#taskCount{font-size:10px}#taskDetail pre{min-height:130px}aside textarea{min-height:45px}.boardActions button{padding:7px}#taskRows small{padding-top:6px}}
-#guide [data-meeting]{background:#23614d;color:#fff}
-.gathered #styleDesk,.gathered #vinylOpen{display:none}
-@media(max-width:660px){.boardTop [data-meeting]{display:none}}
-</style>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+ <symbol id="brand" viewBox="0 0 34 32"><path fill="currentColor" d="M1 29V14l7-3v18zm10 0V8l8-4v25zm11 0V13l7 3v13z"/><path fill="#f18a51" d="M22 3h7v7h-7z"/></symbol>
+ <symbol id="i-map" viewBox="0 0 24 24"><path d="m2 5 7-2 6 2 7-2v16l-7 2-6-2-7 2zM9 3v16M15 5v16"/></symbol>
+ <symbol id="i-seat" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="13" rx="1.5"/><path d="M8 21h8m-4-5v5M7 12h3V8H7zm7 0h3"/></symbol>
+ <symbol id="i-team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2c0-6 14-6 14 0v2M16 4.3a4 4 0 0 1 0 7.4M18 15c3 .7 4 2 4 4v2"/></symbol>
+ <symbol id="i-files" viewBox="0 0 24 24"><path d="M2 7V4h8l2 3h10v13H2zm0 3h20"/></symbol>
+ <symbol id="i-desk" viewBox="0 0 24 24"><path d="M2 9h20v4H2zm2 4v8m16-8v8m-8-8v4h8M6 9V4h7v5"/></symbol>
+ <symbol id="i-more" viewBox="0 0 24 24"><path stroke-width="3.4" d="M5 12h.1m6.9 0h.1m6.9 0h.1"/></symbol>
+ <symbol id="i-keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.1M9.6 9h.1M14.3 9h.1M19 9h.1M5 12h.1M9.6 12h.1M14.3 12h.1M19 12h.1M8 15.3h8"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+ <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+ <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+ <symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 3h10v12H2z"/></symbol>
+ <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+ <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+ <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+ <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 16l18-8M16 3 8 21M3 8l18 8"/></symbol>
+ <symbol id="i-code" viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m8 0h6" stroke-width="2.3"/></symbol>
+ <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10q5-5 10 0t10 0M2 15q5-5 10 0t10 0"/></symbol>
+ <symbol id="i-orbit" viewBox="0 0 24 24"><path d="M2 19 12 4l10 15M6 19l6-9 6 9"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+<symbol id="city" viewBox="0 0 480 100" fill="none" stroke="currentColor" stroke-width=".85" aria-hidden="true">
+<defs>
+ <pattern id="grille" width="5" height="6" patternUnits="userSpaceOnUse"><path d="M1 0v3m2-3v3" stroke-width=".7"/></pattern>
+ <pattern id="ribs" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M1 0v3" stroke-width=".65"/></pattern>
+</defs>
+<path opacity=".3" d="M0 96h480M12 90h433M222 2v98M407 21v77M82 71h326M31 82h431"/>
+<path stroke="none" fill="url(#ribs)" opacity=".6" d="M55 93V72h20V59h16v34m54 0V46h13v47m51 0V35h7V21h11v14h7v58m85 0V57h17v36m65 0V41h12v52"/>
+<path stroke="none" fill="url(#grille)" d="M110 92V48h16v44m41 0V60h21v32m66 0V46h21v46m77 0V35h21v57m52 0V60h17v32"/>
+<path d="M8 93h25V79h14v9h8V72h20V59h16v24h11V59h7V48h4v-5h10v5h4v27h8V61h9V46h4v-9h6v9h5v36h8V59h21v11h10v17h8V56h3V35h4v-6h3v-8h4v-7h3v7h4v8h3v6h4v21h3v24h8V66h9V46h20v38h6V56h8V41h12v22h11v17h8V56h5V44h8v12h5v24h9V60h6V34h21v39h8V58h11v29h8V40h3v-8h3V22h2v10h3v8h3v38h10V59h18v23h11V71h11v22h10M222 14V3M149 36v-7m143 12V28m75 6v-6M214 85V46m5 39V34m5 51V34m5 51V46"/>
+<path d="M36 91h41V79h8v12h38V81h30v10h33V76h17v15h28V79h9v12h27V71h21v20h38V79h43V68h12v23h52M12 94h459"/>
+</symbol>
+</defs></svg>
+<header>
+<div id="identity"><svg class="brand" aria-hidden="true"><use href="#brand"/></svg><b>Slave Your Agents</b></div>
+<button id="state" title="打开工作台 · Tab"><span id="tally">连接中</span><span id="attention" hidden></span><strong>工作台</strong><kbd>Tab</kbd></button>
+</header>
 <dialog id="deskStyles" aria-label="办公桌款式">
  <div class="row"><strong>办公桌</strong><select id="deskStaff" aria-label="选择员工"></select></div>
  <div id="deskSamples" role="group" aria-label="桌型预览"></div>
@@ -325,49 +52,79 @@ aside textarea{min-height:67px;max-height:25vh;flex:none;resize:vertical;backgro
 <label>应用音量<input id="appGain" type="range" min="0" max="100" disabled><span id="gainText">—</span></label>
 <br><output id="mediaStatus" aria-live="polite"></output><small>请先在本机播放器中打开歌曲。音量仅控制该应用在默认输出设备上的音频会话。</small>
 </dialog>
-<footer><span><kbd>W A S D</kbd> 移动　<kbd>Shift</kbd> 奔跑　<kbd>C</kbd> 蹲　<kbd>Space</kbd> 跳 / 持械使用　<kbd>V</kbd> 视角　<kbd>N</kbd> 工号　<kbd>H</kbd> <span id="watchKey">看手</span>　 单击捕获鼠标 · Esc 释放　 <kbd>R</kbd> <span id="resetKey">归位</span></span><span id="staffCount"></span><button id="manage">工位管理　 Tab</button></footer>
+<footer>
+<div id="place"><svg aria-hidden="true" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="currentColor" stroke-opacity=".65"/><path d="M22 2v4m0 32v4M2 22h4m32 0h4" stroke="currentColor"/><g id="bearing"><path fill="#ff925e" d="M22 7 16.5 24 22 21 27.5 24Z"/><path fill="currentColor" d="M22 37 16.5 24 22 21 27.5 24Z"/></g></svg>
+<div><strong id="location">曼哈顿总部</strong><small><svg aria-hidden="true" class="ico"><use href="#i-time"/></svg><span id="clock" title="本机时间"></span></small></div></div>
+<span id="staffCount"></span>
+<details id="keysHelp" class="pop"><summary><svg aria-hidden="true" class="ico"><use href="#i-keys"/></svg>操作指南<kbd>?</kbd></summary>
+<div class="menu">
+<strong>键鼠操作</strong>
+<div><kbd>W A S D</kbd>移动</div><div><kbd>Shift</kbd>奔跑</div><div><kbd>C</kbd>蹲下</div><div><kbd>Space</kbd>跳跃 / 持械使用</div>
+<div><kbd>E</kbd>互动</div><div><kbd>V</kbd>切换视角</div><div><kbd>N</kbd>员工标识</div><div><kbd>H</kbd><span id="watchKey">看手</span></div><div><kbd>R</kbd><span id="resetKey">归位</span></div>
+<div><kbd>J</kbd>查看提醒</div><div><kbd>Tab</kbd>工作台</div><div><kbd>Esc</kbd>释放鼠标</div>
+<small>单击场景后，移动鼠标转动视角。</small></div></details>
+</footer>
 <section id="beltPanel" aria-label="跑步机调速" hidden>
 <div><strong id="beltSpeed">6.0</strong><small>km/h</small><small id="beltTarget"></small><small id="beltInfo"></small></div>
 <div><button id="beltSlower" aria-label="减速">−</button><input type="range" id="beltRange" aria-label="目标速度（公里每小时）" min="2" max="18" step="0.5" value="6"><button id="beltFaster" aria-label="加速">+</button></div>
 <div><button data-pace="5">步行 5</button><button data-pace="9">慢跑 9</button><button data-pace="14">快跑 14</button><button id="beltStop">结束 E</button></div>
 </section>
-<button id="prompt"><kbd>E</kbd>　与 Alex 对话</button>
-<div id="guide"><button id="vinylOpen">黑胶</button><button id="graphics" title="点击切换画质">画质 · 中</button><button id="map">楼层导航　M</button><button data-meeting>全员会议　G</button><button id="projects">项目席位</button><button id="styleDesk">办公桌　B</button><button id="inspect">查验成果　I</button><button hidden data-trip="咖啡">Alex 喝咖啡</button><button hidden data-trip="饮水">饮水</button><button hidden data-trip="休息">休息</button></div>
-<div id="note">正在加载曼哈顿总部…</div><div id="tour" hidden><strong>曼哈顿总部　/　项目工作区 · 最多 60 席<i id="hideMap">关闭　×</i></strong><span>六人一组 · 随项目自动扩容　/　点击前往</span><em>接待区　/　东侧电梯厅</em></div>
+<button id="prompt" hidden><kbd>E</kbd>　与 Alex 对话</button>
+<nav id="guide" aria-label="办公室">
+<button id="map" title="楼层导航 M"><svg aria-hidden="true" class="ico"><use href="#i-map"/></svg>楼层<kbd>M</kbd></button>
+<button id="projects" title="项目席位"><svg aria-hidden="true" class="ico"><use href="#i-seat"/></svg>席位</button>
+<button data-meeting title="全员会议 G"><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg><span>全员会议</span><kbd>G</kbd></button>
+<button id="inspect" title="查验成果 I"><svg aria-hidden="true" class="ico"><use href="#i-files"/></svg>成果<kbd>I</kbd></button>
+<details class="pop" id="officeMore"><summary title="更多操作" aria-label="更多操作"><svg aria-hidden="true" class="ico"><use href="#i-more"/></svg></summary>
+<div class="menu">
+<button id="styleDesk">办公桌样式<kbd>B</kbd></button>
+<button id="vinylOpen">黑胶唱片机</button><button id="graphics" title="点击切换画质">画质 · 中</button>
+<button hidden data-trip="咖啡">请 Alex 喝咖啡</button><button hidden data-trip="饮水">让 Alex 去饮水</button><button hidden data-trip="休息">让 Alex 休息</button>
+</div></details>
+</nav>
+<div id="note">正在加载曼哈顿总部…</div>
+<section id="tour" hidden aria-label="楼层导航">
+<div class="floorTitle"><div><small>MANHATTAN &nbsp; / &nbsp; 68 F</small><h2>楼层导航</h2></div><svg class="skyline" viewBox="0 0 480 100" aria-hidden="true"><use href="#city"/></svg><button id="hideMap" aria-label="关闭导航"><svg aria-hidden="true" class="ico"><use href="#i-close"/></svg></button></div>
+<div id="floorPlan"><div class="floorCaption">项目工位 <span>每组六席，按项目增减</span></div>
+<div id="islands"></div><div id="destinations"></div>
+<div class="mapKey"><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg><span id="youAreHere"></span><span>点击地点前往</span><kbd>Esc</kbd>关闭</div></div>
+</section>
 <section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
 <div id="officeReports" aria-live="polite"></div>
 <div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
 <div class="boardTop">
-<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#194e40"/><path d="M8 10h6v12H8zm10 0h6v5h-6zm0 9h6v3h-6z" fill="#e5f3e9"/></svg>
-<h2>Agent 工作台</h2><small id="taskCount" aria-live="polite"></small>
-<button data-meeting>全员会议　G</button><button id="newTask" class="primary">＋ 新任务</button><button id="deskLight" aria-pressed="true">关台灯</button><button id="standUp" hidden>起身</button><button id="expandBoard" aria-label="展开工作台" title="展开工作台">⛶</button><button id="close" aria-label="关闭面板">×</button></div>
+<svg class="brand" aria-hidden="true"><use href="#brand"/></svg><h2>工作台</h2><small id="taskCount" aria-live="polite"></small>
+<button data-meeting><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg><span>全员会议</span><kbd>G</kbd></button>
+<button id="deskLight" aria-pressed="true">关台灯</button><button id="standUp" hidden>起身</button>
+<button id="newTask" class="primary"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg>新任务</button>
+<button id="expandBoard" aria-label="展开工作台" title="展开工作台"><svg aria-hidden="true" class="ico"><use href="#i-expand"/></svg></button><button id="close" aria-label="关闭面板" title="关闭 · Esc"><svg aria-hidden="true" class="ico"><use href="#i-close"/></svg></button></div>
 <div id="boardBody">
 <div id="agentList">
+<label id="agentQuery"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input type="search" id="agentSearch" placeholder="搜索项目、员工或消息" aria-label="搜索会话"></label>
 <div id="filters" role="group" aria-label="筛选会话">
 <button data-status="all" aria-pressed="true">全部</button><button data-status="work">工作中</button><button data-status="idle">空闲</button><button data-status="issue">需关注</button></div>
-<input type="search" id="agentSearch" placeholder="搜索项目、Agent 或会话内容" aria-label="搜索会话">
 <div id="taskRows" aria-label="按项目分组的会话"></div></div>
 <div id="taskDetail">
-<div id="taskHeading"><span class="agentIcon" id="taskIcon"></span><div><strong id="taskTitle"></strong><div id="path"></div></div><button id="closeTask">关闭会话</button></div>
+<div id="taskHeading"><span class="agentIcon" id="taskIcon"></span><div><div class="titleLine"><strong id="taskTitle"></strong><span id="taskPhase" class="health"></span></div><div id="path"></div></div><button id="closeTask">关闭会话</button></div>
 <div id="dispatch">
 <label>工作目录<select id="workspace"></select></label>
 <label>本机 Agent<select id="deskAgent"><option>Codex</option><option>Claude</option><option>Antigravity</option><option value="DeepSeek">DS · DeepSeek</option></select></label>
 </div>
-<div id="taskTabs"><button class="active" id="messages">会话</button><button id="log">运行日志</button><button id="diff">项目改动</button><button id="inspectAlex">项目成果 ↗</button></div>
+<div id="taskTabs"><button class="active" id="messages">会话</button><button id="log">运行日志</button><button id="diff">项目改动</button><button id="inspectAlex">项目成果</button></div>
 <pre aria-label="最近的会话内容"></pre>
-<div id="emptyTask">选择工作目录和 Agent，输入任务开始工作。<br>可并行派发多个任务，每个会话独立收发消息。</div>
+<div id="emptyTask"><svg viewBox="0 0 480 100" aria-hidden="true"><use href="#city"/></svg><span>选好项目和 Agent 后，在下方写下任务。</span></div>
 <button hidden id="output"></button>
 <small id="agentInfo"></small><div id="receipt" role="status"></div><div id="error" role="alert"></div>
 <div id="composer">
 <textarea maxlength="16000" rows="3" aria-label="任务指令"></textarea>
 <div class="boardActions">
-<button id="stop">中断</button><button id="openDesktop" hidden>打开原会话</button><button id="urge">督促干活</button>
-<button id="resume">继续</button><button id="run" class="primary">派发任务</button><button id="steer" class="primary">发送消息</button>
+<button id="stop">中断</button><button id="openDesktop" hidden>打开原会话</button><button id="urge" title="填入催办内容，不会自动发送">督促干活</button>
+<button id="resume">继续</button><small class="sendHint">Ctrl ↵</small><button id="run" class="primary">派发任务</button><button id="steer" class="primary">发送消息</button>
 </div></div></div></div></aside>
 <dialog id="projectsPanel">
-<button id="leaveProjects">关闭　×</button><h2>项目席位</h2>
+<button id="leaveProjects" aria-label="关闭"><svg aria-hidden="true" class="ico"><use href="#i-close"/></svg></button><h2>项目席位</h2>
 <p id="syncNote"></p><div id="projectRows"></div>
-<small>点击项目前往工位，走到真实员工身旁按 E 管理会话。</small>
+<small>点击项目到达工位，靠近员工按 E 打开会话。</small>
 </dialog>
 <dialog id="viewer"><button id="dismiss">关闭</button><img id="result" hidden><pre id="content"></pre></dialog>
 <dialog id="review" aria-label="项目成果">

@@ -33,6 +33,17 @@ export function workHistory(){
  }
  return {update,dismiss:id=>alerts.delete(id)}
 }
+function iconFor(node,provider){
+ const id=({Codex:'code',DeepSeek:'wave',Claude:'spark',Antigravity:'orbit'})[provider]||(provider?'code':'plus')
+ if(node.dataset.symbol===id)return
+ node.dataset.symbol=id
+ const ns='http://www.w3.org/2000/svg'
+ const svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use')
+ svg.setAttribute('class','ico')
+ svg.setAttribute('aria-hidden','true')
+ use.setAttribute('href','#i-'+id)
+ svg.append(use);node.replaceChildren(svg)
+}
 export function taskPanel(change,seatName){
  const picker=$('#deskAgent'),workspace=$('#workspace'),input=$('aside textarea'),rows=$('#taskRows')
  const owned=new Map(),external=new Map(),projects=new Map(),drafts=new Map(),pending=new Set()
@@ -80,40 +91,41 @@ export function taskPanel(change,seatName){
    b.textContent=({all:'全部',work:'工作中',idle:'空闲',issue:'需关注'})[key]+' '+counts[key]
    b.setAttribute('aria-pressed',String(key===filter))
   }
-  $('#taskCount').textContent=!online?'服务离线':syncProblem?'外部会话同步失败':items.length+' 个真实会话 · '+items.filter(active).length+' 工作中'
+  $('#taskCount').textContent=!online?'服务离线':syncProblem?'外部会话同步失败':items.length+' 个会话　'+counts.work+' 工作中'+(counts.issue?'　'+counts.issue+' 需关注':'')
   const entries=[]
   for(const [key,tasks] of groups){
    const p=tasks[0].project
    const duplicate=[...groups.values()].filter(ts=>ts[0].project.name===p.name).length>1
-   entries.push([null,p.name+(duplicate?' · '+key.slice(0,5):'')+'　'+tasks.filter(active).length+' / '+tasks.length,p.cwd])
+   entries.push([null,p.name+(duplicate?' · '+key.slice(0,5):''),p.cwd,tasks.length])
    for(const t of tasks){
     const seat=who(t)
-    const tag=[seat,mode(t),t.ref].filter(Boolean).join(' · ')
-    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),phaseName(t)+(t.queued?' +'+t.queued:''),active(t),tag,shortTime(t.updatedAt||t.startedAt),group(t)])
+    const tag=[t.provider,mode(t),t.ref].filter(Boolean).join(' · ')
+    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),phaseName(t)+(t.queued?' +'+t.queued:''),tag,shortTime(t.updatedAt||t.startedAt),group(t),seat])
    }
   }
   const token=JSON.stringify(entries)+String(!!items.length)
   if(lastRows!==token){
    const top=rows.scrollTop
    lastRows=token
-   rows.replaceChildren(...entries.map(([id,title,detail,status,busy,tag,time,kind])=>{
+   rows.replaceChildren(...entries.map(([id,title,detail,status,tag,time,kind,seat])=>{
     if(!id){
-     const label=element('small','',title)
+     const label=element('small','projectTitle','')
+     label.append(element('span','',title),element('em','',status))
      label.title=detail||title
      return label
     }
-    const b=element('button',busy?'running':'')
+    const b=element('button',kind==='work'?'running':'')
     b.dataset.task=id;b.classList.toggle('problem',kind==='issue')
-    const line=element('span','agentLine'),icon=element('span','agentIcon',title[0])
-    icon.dataset.provider=title
-    line.append(icon,element('strong','',title),element('span','health',status))
+    const line=element('span','agentLine'),icon=element('span','agentIcon','')
+    iconFor(icon,title)
+    line.append(icon,element('strong','',seat||title),element('span','health',status))
     const meta=element('span','taskMeta')
     meta.append(element('span','',tag),element('time','',time))
     b.append(line,element('span','taskAbstract',detail),meta)
     b.title=detail;b.onclick=()=>select(id)
     return b
    }))
-   if(!entries.length)rows.append(element('small','',items.length?'没有匹配的会话':'未发现真实会话，点击「新任务」开始。'))
+   if(!entries.length)rows.append(element('small','',items.length?'没有匹配的会话':'暂无会话'))
    rows.scrollTop=top
   }
   for(const b of rows.querySelectorAll('button'))b.setAttribute('aria-pressed',String(selected===b.dataset.task))
@@ -142,7 +154,9 @@ export function taskPanel(change,seatName){
   else out.replaceChildren(...messages.map(m=>{
    const user=m.role==='user'
    const line=element('span','bubble '+(user?'user':'assistant'))
-   line.append(element('small','',(user?'你':task.provider)+'　'+shortTime(m.at)))
+   const byline=element('small','',user?'你':task.provider)
+   byline.append(element('time','',shortTime(m.at)))
+   line.append(byline)
    if(m.text)line.append(element('span','',m.text))
    if(m.image){
     const img=element('img')
@@ -188,13 +202,20 @@ export function taskPanel(change,seatName){
   $('#resume').disabled=disabled
   $('#closeTask').hidden=!task?.number||busy
   $('#closeTask').disabled=disabled
-  input.hidden=$('#urge').hidden=readOnly||!!task?.stopOnly
-  input.placeholder=newTask?'输入新任务。可并行派发给多名 Agent。':working&&queued?'当前轮结束后，按顺序处理补充要求。':'补充当前会话的要求，或点继续发送「继续干活」。'
-  const label=task?[who(task),task.provider,mode(task),phaseName(task)].filter(Boolean).join('  ·  '):newTask?'派发新任务':'此会话已离线'
-  $('#taskTitle').textContent=label
-  $('#taskIcon').textContent=task?.provider?.[0]||'+'
-  $('#taskIcon').dataset.provider=name
-  const path=task?[task.project.name,task.model!==name?task.model:null,task.ref,shortTime(task.updatedAt)?'更新于 '+shortTime(task.updatedAt):''].filter(Boolean).join('  /  '):project()?.cwd
+  input.hidden=readOnly||!!task?.stopOnly
+  $('#urge').hidden=input.hidden||newTask
+  input.placeholder=readOnly?'':newTask?'写下要交给 '+name+' 的任务…':working&&queued?'追加指令，将在本轮结束后发送…':'给 '+(who(task)||name)+' 发消息…'
+  $('#taskTitle').textContent=task?who(task)||task.provider:newTask?'新任务':'会话已离线'
+  const phase=$('#taskPhase')
+  phase.hidden=!task
+  phase.textContent=task?phaseName(task):''
+  phase.dataset.kind=task?group(task):''
+  iconFor($('#taskIcon'),task?.provider)
+  $('#taskIcon').hidden=!task&&!newTask
+  $('#emptyTask span').textContent=newTask?'选择项目和 Agent，在下方写下任务。':'请从左侧选择其他会话。'
+  $('.sendHint').hidden=input.hidden
+  $('.sendHint').textContent=(/Mac/.test(navigator.platform)?'⌘':'Ctrl')+' ↵'
+  const path=task?[task.project.name,task.provider,task.model!==name?task.model:null,mode(task),task.ref].filter(Boolean).join('  /  '):newTask?project()?.cwd:''
   $('#path').textContent=path||''
   $('#path').title=task?.project.cwd||path||''
   $('#composer').hidden=readOnly
@@ -204,14 +225,14 @@ export function taskPanel(change,seatName){
    if(i>=0)note.label=task.messages.slice(i+1).some(m=>m.role==='assistant')?'收到回复 · '+shortTime(task.messages.at(-1).at):'原会话已收到 · '+shortTime(task.messages[i].at)
   }
   $('#receipt').textContent=note?.label||''
-  $('#agentInfo').textContent=readOnly?'仅同步本机状态，原客户端未提供控制连接。':
+  $('#agentInfo').textContent=!task&&!newTask?'':readOnly?'只读会话，请在原客户端操作。':
    task?.desktopStop?'追加指令会排队。中断只针对当前轮次，收到中断记录后才会更新状态。':
    queueOnly&&task.desktop&&busy?'桌面端未开放中断接口。可排队追加，或打开原会话手动停止。':
    queueOnly?'发送到原线程的队列。若原客户端已关闭，需在 Codex 中重新打开该会话。':
    background?(task.canSteer===false?'请在原客户端处理权限确认。':'使用 Claude Code 后台会话。追加或继续会先停止原进程，再用同一会话 ID 接续，回复在 Claude 中。'):
    task?.mode==='editor'?'通过 ACP 操作编辑器的原会话。执行中追加会排队，中断会清空待执行指令。':
    task?.mode==='opencode'?'向本机 OpenCode 服务的原会话发送请求，执行进度和回复见原客户端。':
-   task?.control?'通过本机 Codex 控制连接操作原会话。显示最近可用的会话消息。':
+   task?.control?'消息会直接发到原 Codex 会话。':
    !available?'未检测到 '+name+'，请检查本机 CLI 或 API 配置。':
    ({Codex:'可在执行中追加指令，中断后可继续。',Claude:'使用本机 Claude 会话，执行中追加的指令将排队。',Antigravity:'使用本机 agy，按会话 ID 继续。没有 ID 时使用近期记录。',DeepSeek:'仅向 DeepSeek 发送此会话文字，按账户计费，无文件操作。'})[name]||'通过本机 ACP 会话执行。运行中追加将排队，需额外授权的工具请求会被取消。'
   transcript(task)
@@ -228,7 +249,7 @@ export function taskPanel(change,seatName){
    const headline=(who(task)||task.provider)+' · '+task.project.name
    const last=task.messages?.at(-1)
    const detail=phase==='done'?task.answer||(last?.role==='assistant'&&last.text)||'查看本轮产出':
-    phase==='wait'?'请在原客户端确认请求':'查看会话与错误信息'
+    phase==='wait'?'请在原客户端确认':'查看会话与错误信息'
    return [id,phase,headline,detail.replace(/\s+/g,' ').slice(0,98)]
   })
   const token=JSON.stringify([items,ids.length])
@@ -244,11 +265,12 @@ export function taskPanel(change,seatName){
     $('#state').click();select(id)
     history.dismiss(id);sync()
    }
+   if(!inbox.childElementCount)open.append(element('kbd','','J'))
    close.setAttribute('aria-label','收起提醒')
    close.onclick=()=>{history.dismiss(id);sync()}
    card.append(open,close);inbox.append(card)
   }
-  if(ids.length)inbox.append(element('small','','J  查看首条'+(ids.length>3?'　另有 '+(ids.length-3)+' 条提醒':'')))
+  if(ids.length>3)inbox.append(element('small','','另有 '+(ids.length-3)+' 条提醒'))
  }
  function sync(){
   const notices=history.update(all(),performance.now())

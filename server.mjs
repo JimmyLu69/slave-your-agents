@@ -16,9 +16,9 @@ const port=Number(process.env.SYA_PORT||4322), host='127.0.0.1:'+port, url='http
 if(!process.argv.some(a=>a.startsWith('--project=')))mkdirSync('studio',{recursive:true})
 const cwd=realpathSync(resolve(process.argv.find(a=>a.startsWith('--project='))?.slice(10)||'studio'))
 const game=playWall(cwd,url)
-const files={'/':'index.html','/room.js':'room.js','/three.module.js':'node_modules/three/build/three.module.js','/three.core.js':'node_modules/three/build/three.core.js'}
+const files={'/':'index.html','/office.css':'office.css','/room.js':'room.js','/three.module.js':'node_modules/three/build/three.module.js','/three.core.js':'node_modules/three/build/three.core.js'}
 const modules={'/Reflector.js':'objects/Reflector.js','/GLTFLoader.js':'loaders/GLTFLoader.js','/utils/BufferGeometryUtils.js':'utils/BufferGeometryUtils.js','/SkeletonUtils.js':'utils/SkeletonUtils.js'}
-const types={wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
+const types={css:'text/css;charset=utf-8',wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
 for(const f of ["herringbone_parquetDiffuse.jpg","herringbone_parquetnor_gl.jpg","terrazzo_tilesDiffuse.jpg","terrazzo_tilesnor_gl.jpg","white_oak_veneerDiffuse.jpg","white_oak_veneernor_gl.jpg","manhattan.jpg","view9.jpg","view117.jpg","view28.jpg","view81.jpg","view70.jpg","view119.jpg","left.glb","right.glb","motion.json"])files['/assets/'+f]='assets/'+f
 files['/wardrobe.js']='wardrobe.js'
 for(const f of ['driver.glb', 'driver.jpg', 'driverBrow.jpg', 'driverEye.jpg', 'driverHair.jpg', 'driverIris.jpg', 'driverNormal.jpg', 'office-wardrobe.bin', 'office-people.bin'])files['/assets/'+f]='assets/'+f
@@ -116,7 +116,7 @@ http.createServer((req,r)=>{
   }
   if(!Object.hasOwn(files,p))return end(404)
   if(p.endsWith('.woff2')){r.setHeader('Content-Type','font/woff2');return end(200,readFileSync(files[p]))}
-  if(p.startsWith('/assets/')){
+  if(p.startsWith('/assets/')||p==='/office.css'){
    r.setHeader('Content-Type',types[p.split('.').pop()])
    return end(200,readFileSync(files[p]))
   }

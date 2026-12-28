@@ -31,6 +31,27 @@ try{
  const ready=()=>p.waitForFunction(()=>window.qa&&document.querySelector('#workspace').options.length===2,null,{timeout:60000})
  await ready()
  assert(await p.evaluate(()=>qa.staff.team.length===0&&!qa.drawRig.actor.visible&&qa.pool.every(m=>!m.actor.visible)))
+ // The route directory is grouped for reading. Each original destination
+ // must still be reachable after the display order changes.
+ await p.click('#officeMore summary')
+ await p.waitForSelector('#graphics')
+ await p.click('#styleDesk')
+ await p.waitForSelector('#deskStyles[open]')
+ await p.click('#cancelDesk')
+ assert(await p.isHidden('#graphics'))
+ await p.keyboard.press('Shift+Slash')
+ await p.waitForSelector('#keysHelp .menu')
+ await p.keyboard.press('Escape')
+ await p.click('#map')
+ assert(await p.evaluate(()=>document.querySelectorAll('#floorPlan button').length===qa.routes.length))
+ assert.equal(await p.locator('#islands button').count(),5)
+ await p.click('#hideMap')
+ await p.keyboard.press('Tab')
+ await p.click('#expandBoard')
+ assert(await p.isVisible('aside.full'))
+ await p.click('#expandBoard')
+ await p.click('#close')
+ console.log('PASS: HUD, keyboard guide, all navigation entries and workbench expansion')
  // Every map landing is walkable. Check the real map and E binding together.
  assert.deepEqual(await p.evaluate(()=>qa.routes.filter(([,x,z])=>!qa.free(x,z,true)).map(r=>r[0])),[])
  const sitAtDesk=async()=>{
