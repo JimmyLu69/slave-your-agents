@@ -1,4 +1,5 @@
 import {frameGovernor,hiddenByWall} from './performance.js'
+import {personnel} from './personnel.js'
 import {taskPanel,phaseName,management} from './task-panel.js'
 import {officeWorld,vinylDeck,fractures,projectTools,monitorText} from './studio-tools.js'
 import {mergeGeometries} from './utils/BufferGeometryUtils.js'
@@ -2071,6 +2072,7 @@ function desk(x,profile,i,reverse){
  const mat=frame?dark:main?(j===0?work:j===1?screen:historyPanel):j===0?monitor:panel(384,216,()=>{})
  if(!frame&&!main&&j!==0)auxiliary.push([j,mat])
  const o=mesh(geo,mat,xx,yy,zz);o.rotation.y=angle;o.translateZ(frame?-.009:0)
+ if(!frame&&j===0)d.mainDisplay=o
  if(frame)o.material.side=T.DoubleSide
  }
  if(!wide)box(xx,yy,zz-.022,width,height,.026,dark,.01).rotation.y=angle
@@ -3600,7 +3602,7 @@ const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots
  note.textContent='模型载入失败，请检查本地文件并刷新'
  throw err
 })
-let yaw,pitch,drag,busy=false,state={},online=false,taskBoard
+let yaw,pitch,drag,busy=false,state={},online=false,taskBoard,peopleUI
 const keys=new Set(),drawer=$('aside'),canvas=renderer.domElement
 const recordPlayer=vinylDeck({scene,mesh,box,station,keys})
 function setQuality(next){
@@ -3619,7 +3621,7 @@ $('#graphics').onclick=()=>{
 document.addEventListener('visibilitychange',()=>governor.reset())
 const unlock=()=>{if(document.pointerLockElement===canvas)document.exitPointerLock()}
 const popups=[$('#officeMore'),$('#keysHelp')]
-const uiActive=()=>!drawer.hidden||popups.some(p=>p.open)||!tour.hidden||drink.stationView||drink.action&&!seatReady()||document.querySelector('dialog[open]')
+const uiActive=()=>!!exitShot||!drawer.hidden||popups.some(p=>p.open)||!tour.hidden||drink.stationView||drink.action&&!seatReady()||document.querySelector('dialog[open]')
 let freeMouse=false
 function captureAim(){
  if(!canvas.requestPointerLock){freeMouse=true;return}
@@ -3742,6 +3744,16 @@ onkeydown=e=>{
  if(projectDialog.open||$('#playback').open)return
  if($('#projectsPanel').open)return
  if(drawer.hidden&&tour.hidden&&!drink.stationView&&!document.querySelector('dialog[open]')){
+  if(exitShot){if(e.key==='Escape')exitShot=null;return}
+  if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+   if(e.code==='KeyK'){peopleUI?.open();return}
+   if(drink.patrol&&e.code==='KeyY'){openPanel(true);taskBoard.select(drink.patrol);return}
+   if(drink.patrol&&e.code==='KeyU'){
+    const list=taskBoard.all(),i=list.findIndex(t=>t.id===drink.patrol)
+    for(let j=1;j<list.length;j++)if(!visitWorker(list[(i+j)%list.length].id))return
+    return say('暂无其他可巡视工位')
+   }
+  }
   if(e.key==='?'&&!e.repeat){
    e.preventDefault()
    $('#keysHelp').open=!$('#keysHelp').open
@@ -3871,7 +3883,7 @@ function capturePointer(e){
  try{canvas.setPointerCapture(e.pointerId)}catch(err){if(!['InvalidStateError','NotFoundError'].includes(err.name))throw err}
 }
 canvas.onpointerdown=e=>{
- if(transit)return
+ if(transit||exitShot)return
  if(e.button===0&&!uiActive()&&!drink.gear&&target?.desk&&target.screenId){
   const d=target.desk,r=canvas.getBoundingClientRect(),ray=new T.Raycaster()
   ray.setFromCamera(document.pointerLockElement===canvas?{x:0,y:0}:{x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},cam)
@@ -5462,6 +5474,7 @@ function previewDesk(){
 }
 // Deliver one result at a time. Walking is optional: reports remain available
 // after seat changes, blocked routes, renewed work or leaving the room.
+drink.liftDoors=liftDoors
 drink.reportQueue=[]
 let visit=null,nextVisit=0
 function visitors(ms){
@@ -5606,6 +5619,7 @@ function frame(ms){
  const machine=machines.filter(m=>range(m)<1.84&&p.z<3.93)
  .sort((a,b)=>Math.abs(p.x-a.x-.72*Math.sin(yaw))-Math.abs(p.x-b.x-.72*Math.sin(yaw)))[0]
  const deskX=desks.find(d=>d.pod.active&&Math.abs(d.x-p.x)<1.02&&Math.abs(p.z-d.z)<2.75&&(d.reverse?p.z<d.z-.29:p.z>d.z+.29))
+ patrolDesk(deskX,ms)
  if(drink.kind)drink.held+=dt
  if(drink.elapsed>0&&(drink.elapsed+=dt)>1.86){say('喝完了 · '+drink.kind);drink.kind='';drink.elapsed=0}
  target=drink.kind?{name:drink.elapsed?'饮用中…':'喝下'+(drink.kind==='饮水'?'水':'咖啡')}:machine?{name:machine.vessel.broken?'更换杯子并启动'+machine.name+'机':machine.time?'正在出杯…':machine.ready?'拿起'+(machine.name==='饮水'?'水':'咖啡'):'启动'+machine.name+'机',machine}:p.z> -1.98&&Math.hypot(p.x,p.z+1.5)<2.86?{name:'Alex'}:deskX!=null?{name:zones[deskX.zone]}:null
@@ -5655,7 +5669,12 @@ function frame(ms){
  }
  drink.inspect=keys.has('KeyH')&&!drink.third
  updateSight(dt)
- drink.camera=drink.stationView?caseCamera(dt):drink.scopeView?null:thirdView()
+ drink.camera=departureCamera()||(drink.stationView?caseCamera(dt):drink.scopeView?null:thirdView())
+ drink.departureView=drink.camera===exitCam
+ if(drink.departureView){
+  $('#prompt').hidden=true;reticle.hidden=true
+  $('#note').textContent='离职交接中　·　Esc 返回'
+ }
  roomVisibility(drink.camera||cam)
  hardware.update(drink.camera||cam,dt)
  if(ms>=nextShadow){
@@ -5671,6 +5690,8 @@ function frame(ms){
  badges.draw();reviews.afterFrame();requestAnimationFrame(frame)
 }
 const reviews=createReview()
+let inspected=null,patrolStamp='',exitShot=null
+const exitCam=new T.PerspectiveCamera(55,1,.05,170)
 frame(0)
 let shown='',preview=null
 // Three different surfaces: terminal, proof viewer, and the project archive.
@@ -5781,6 +5802,7 @@ taskBoard=taskPanel(data=>{
  toolsUI.refresh()
  managerUI.sync(data.snapshot)
  world?.sync()
+ peopleUI?.sync()
  if($('#welcome').open)window.dispatchEvent(new Event('office-sessions'))
  if(last.terminal!==state.terminal||last.patch!==state.patch||last.display!==state.display)return paintOutputs()
  if(connected!==online||last.id!==state.id||last.behavior!==state.behavior||last.stream!==state.stream||last.messages?.at(-1)?.text!==state.messages?.at(-1)?.text||last.status!==state.status||last.log!==state.log||last.revision!==state.revision||last.answer!==state.answer||last.image?.url!==state.image?.url)paintOutputs()
@@ -5800,6 +5822,103 @@ const managerUI=management(taskBoard,toolsUI,{
  },
  notify(id){if(!drink.reportQueue.includes(id))drink.reportQueue.push(id)}
 })
+// Inspect work without sending a turn or changing the worker's reported status.
+const patrolScreen=panel(768,432,()=>{})
+function visitWorker(id){
+ if(meeting)return '请先结束会议再巡视。'
+ const d=id===taskBoard.lead()?fixed:staff.team.find(m=>m.live===id)?.reserved
+ if(!d?.pod.active)return '这名员工暂时没有工位。'
+ const s=d.reverse?-1:1
+ for(const back of [1.89,2.2,1.65,2.48])for(const dx of [.79,-.79,.93,-.93]){
+  const x=d.x+dx*s,z=d.z+s*back
+  if(!free(x,z,true))continue
+  exitShot=null;openPanel(false);endAction();resetHeight();tour.hidden=true
+  cam.position.set(x,1.58,z);yaw=Math.atan2(x-d.x,z-d.z);pitch=-.23
+  return
+ }
+ return '工位旁没有可用的落脚点。'
+}
+function patrolDesk(d,ms){
+ if(!d&&!drink.patrol)return
+ const visible=d&&drawer.hidden&&tour.hidden&&!meeting&&!drink.action&&!drink.stationView&&!drink.scopeView&&!exitShot&&!document.querySelector('dialog[open]')
+ const id=visible&&d&&(d.real?taskBoard?.lead():d.occupant?.live)
+ const t=id&&taskBoard.get(id),hud=$('#patrol')
+ if(inspected&&(drink.patrol!==id||inspected.screen!==d?.mainDisplay||!t||ms>inspected.until)){
+  inspected.screen.material=inspected.original
+  inspected=null
+ }
+ hud.hidden=!t
+ if(!t){drink.patrol=null;patrolStamp='';return}
+ if(drink.patrol!==id){
+  drink.patrol=id
+  const actor=d.real?drawRig.actor:d.occupant.actor
+  actor.userData.patrolUntil=ms+1100
+  const screen=d.mainDisplay
+  inspected={screen,original:screen.material,until:ms+2550}
+  screen.material=patrolScreen
+ }
+ const work=t.current||t.title||t.messages?.findLast(m=>m.role==='user')?.text||'等待任务'
+ const latest=t.stream||t.answer||t.messages?.at(-1)?.text||t.log||''
+ const name=(taskBoard.who(t)||t.provider)+'  /  '+t.project.name
+ const status=[t.number?'#'+t.number:t.ref,t.provider,online?phaseName(t):'离线',t.usage?.total!=null?t.usage.total.toLocaleString()+' Token':''].filter(Boolean).join('   ·   ')
+ const stamp=JSON.stringify([id,name,status,work.slice(0,160),latest.slice(-180)])
+ if(stamp===patrolStamp)return
+ patrolStamp=stamp
+ $('#patrolName').textContent=name
+ $('#patrolStatus').textContent=status
+ $('#patrolWork').textContent=work.slice(0,160)
+ $('#patrolKeys').textContent='Y  查看会话　  U  下一位　  K  绩效考核'
+ if(!inspected)return
+ const g=patrolScreen.map.image.getContext('2d')
+ g.fillStyle='#192527';g.fillRect(0,0,768,432)
+ g.fillStyle='#c3e7c1';g.font='bold 25px sans-serif';g.fillText(status,34,55,700)
+ g.fillStyle='#fff';g.font='bold 33px sans-serif';g.fillText(name,34,115,700)
+ g.font='26px sans-serif'
+ g.fillText(work.slice(0,34),34,175,700)
+ g.fillStyle='#adc6c9';g.fillRect(34,204,698,2)
+ const lines=latest.slice(-135).match(/.{1,29}/gu)||[]
+ lines.slice(-4).forEach((line,i)=>g.fillText(line,34,254+i*42,700))
+ patrolScreen.map.needsUpdate=true
+}
+window.addEventListener('office-depart',({detail:id})=>{
+ const member=staff.team.find(m=>m.live===id)
+ if(!member&&taskBoard.lead()!==id)return
+ if(!meeting)drawRig.depart(id,member)
+})
+function departureCamera(){
+ if(!exitShot)return null
+ const leaving=staff.exits.find(e=>e.id===exitShot.id)
+ if(!leaving){
+  if(exitShot.started||performance.now()>exitShot.timeout)exitShot=null
+  return null
+ }
+ exitShot.started=true
+ const p=leaving.body.position
+ exitCam.aspect=cam.aspect;exitCam.updateProjectionMatrix()
+ if(p.z>1.1&&Math.abs(p.x-14.5)<2)exitCam.position.set(13.72,1.57,.42)
+ else{
+  const a=leaving.body.rotation.y
+  for(const off of [.8,-.8,1.5,-1.5,2.6,-2.6,0]){
+   const x=p.x+Math.sin(a+off)*2.32,z=p.z+Math.cos(a+off)*2.32
+   exitCam.position.set(x,2.15,z)
+   if(free(x,z,true))break
+  }
+ }
+ exitCam.lookAt(p.x,1.06,p.z)
+ return exitCam
+}
+peopleUI=personnel(taskBoard,{
+ prepare(){closeMenus();keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ show(id){openPanel(true);taskBoard.select(id)},
+ visit:visitWorker,
+ follow(id){
+  openPanel(false)
+  if(!drink.action&&!meeting){
+   exitShot={id,timeout:performance.now()+8000}
+   say('离职交接中 · Esc 返回')
+  }else say('已提交离职申请')
+ }
+})
 world=officeWorld({
  scene,desks,chair,limits,board:taskBoard,screen:executive.dashboard,toolsUI,managerUI,say,
  prepare(){keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
@@ -5807,8 +5926,8 @@ world=officeWorld({
  weather(level){weatherLevel=level},
  audio(){audioStart();return {sound,noise}},
  people(){
-  const people=staff.team.map(m=>({id:m.live,m,actor:m.actor,d:m.reserved,name:m.profile.name}))
-  if(drink.hasLead&&taskBoard.lead())people.unshift({id:taskBoard.lead(),actor:drawRig.actor,d:fixed,name:'陈致远 · Alex'})
+  const people=staff.team.map(m=>({id:m.live,m,actor:m.actor,d:m.reserved,name:taskBoard.get(m.live)?.hireName||m.profile.name}))
+  if(drink.hasLead&&taskBoard.lead())people.unshift({id:taskBoard.lead(),actor:drawRig.actor,d:fixed,name:state.hireName||'陈致远 · Alex'})
   else drink.leadName=''
   return people
  },

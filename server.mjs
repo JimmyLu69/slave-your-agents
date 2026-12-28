@@ -24,6 +24,7 @@ files['/performance.js']='performance.js'
 files['/welcome.js']='welcome.js'
 files['/wardrobe.js']='wardrobe.js'
 for(const f of ['driver.glb', 'driver.jpg', 'driverBrow.jpg', 'driverEye.jpg', 'driverHair.jpg', 'driverIris.jpg', 'driverNormal.jpg', 'office-wardrobe.bin', 'office-people.bin'])files['/assets/'+f]='assets/'+f
+files['/personnel.js']='personnel.js'
 files['/task-panel.js']='task-panel.js'
 files['/studio-tools.js']='studio-tools.js'
 files['/hands.js']='hands.js'
@@ -154,6 +155,15 @@ http.createServer((req,r)=>{
   const fields=p.split('/'),action=fields[1],id=fields[2],arg=fields[3]
   Promise.resolve().then(async()=>{
    if(fields.length!==4)throw Error('请指定会话和轮次')
+   if(action==='hire'){
+    const {name,model,task}=JSON.parse(body)
+    return manager.create(id,arg,task,{name,model})
+   }
+   if(action==='dismiss'||action==='rework'){
+    if(!manager.has(id))throw Error('只能操作办公室创建的会话')
+    await manager.control(id,action,body.trim(),Number(arg))
+    return id
+   }
    if(action==='run'){
     if(!body.trim())throw Error('请填写任务')
     return manager.create(id,arg,body.trim())

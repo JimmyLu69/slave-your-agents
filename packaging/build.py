@@ -44,7 +44,7 @@ def runtime(platform, cache):
 def payload():
     # Do not ship working directories, .env, local previews or optional private assets.
     files = '''index.html office.css package.json LICENSE SCENE-CREDITS.md media.ps1
-        room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js rig.js task-panel.js firearms.js
+        room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js rig.js task-panel.js personnel.js firearms.js
         acp-bridge.mjs acp.mjs activity.mjs codex-link.mjs conversation.mjs desktop-codex.mjs
         editor-links.mjs external.mjs live-claude.mjs live-opencode.mjs live.mjs local-links.mjs
         local-socket.mjs media.mjs outputs.mjs play-wall.mjs providers.mjs server.mjs sessions.mjs

@@ -671,3 +671,40 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
 #goBoard:disabled{opacity:.48}
 
 #welcome .liveTip{color:#89411f;font-size:13px}
+
+/* Personnel register */
+#people{height:min(735px,93dvh);width:min(1180px,96vw)}
+#people .studioBar strong{margin-right:16px}
+#hrRoster{display:flex;flex-direction:column;gap:16px}
+#people h2,#hrDecision h2{font:600 23px/1.4 var(--sans);margin:0 auto 0 0;letter-spacing:-.03em}
+.hrLine{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+#hrSummary,.hrPair{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+#hrSummary{padding:16px 0;border-block:1px solid var(--line)}
+#hrSummary>div+div{border-left:1px solid var(--line);padding-left:18px}
+#hrSummary strong{display:block;font:500 27px/1.36 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+#hrScroll{overflow:auto;flex:1}
+#hrScroll table{width:100%;border-collapse:collapse;text-align:right;font:500 14px/1.55 var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+#hrScroll :is(td,th){border-bottom:1px solid var(--line);padding:11px 7px}
+#hrScroll th{position:sticky;top:0;background:var(--paper);font-size:12px;color:var(--muted)}
+#hrScroll :is(td,th):nth-child(-n+3){text-align:left;max-width:172px;overflow:hidden;text-overflow:ellipsis}
+#hrScroll td small{display:block;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+#hrScroll button{padding:6px 9px;margin-left:4px;font-size:12px}
+#hrScroll .hrRemove,#hrMessage{color:#9b4129}
+#hrMessage:not(:empty){padding:10px 25px 16px}
+#hrEmpty{position:absolute;top:57%;left:50%;transform:translateX(-50%);color:var(--muted)}
+#hireForm{margin:10px auto;width:min(630px,100%);display:grid;gap:16px}
+.hrPair{grid-template-columns:1fr 1fr}
+#hireForm :is(input,select){display:block;width:100%;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;font:500 14px var(--sans);padding:10px;margin-top:6px}
+#hireForm p,#hrDecision p{font:500 14px/1.75 var(--sans);margin:0;white-space:pre-line;overflow-wrap:anywhere}
+#hirePath{overflow-wrap:anywhere}
+#hrDecision{height:auto;width:min(480px,93vw)}
+#hrDecision section{display:grid;gap:18px}
+#hrWarning{color:var(--muted)}
+#patrol{position:fixed;pointer-events:none;bottom:108px;right:var(--gutter);width:min(344px,44vw);padding:16px 19px;border-left:3px solid #c7e4c7;background:#181e1def;color:#fffef8;box-shadow:0 8px 28px #12181626;border-radius:4px;line-height:1.55}
+#patrolStatus,#patrol small{display:block;font-size:12px;color:#d0d7cf}
+#patrolName{display:block;font-size:17px;margin:6px 0}
+#patrolWork{font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;border-bottom:1px solid #fff2;padding-bottom:6px;margin-bottom:8px}
+#patrolName,#patrolStatus{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body:has(dialog[open],aside:not([hidden]),#tour:not([hidden])) #patrol{display:none}
+@media(max-width:1120px){.boardTop{flex-wrap:wrap;gap:4px}.boardTop button{padding:6px}}
+@media(max-width:720px){#hrSummary,.hrPair{grid-template-columns:1fr 1fr}#hrSummary>div:nth-child(3){border:0;padding:0}#hrSummary strong{font-size:20px}#people .studioBar{gap:3px}#people .studioBar button{padding:6px}#hrLegend{font-size:11px}}

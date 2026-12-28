@@ -78,7 +78,7 @@
 <button id="inspect" title="查验成果 I"><svg aria-hidden="true" class="ico"><use href="#i-files"/></svg>成果<kbd>I</kbd></button>
 <details class="pop" id="officeMore"><summary title="更多操作" aria-label="更多操作"><svg aria-hidden="true" class="ico"><use href="#i-more"/></svg></summary>
 <div class="menu">
-<button id="styleDesk">办公桌样式<kbd>B</kbd></button>
+<button id="staffOffice">招聘与考核<kbd>K</kbd></button><button id="styleDesk">办公桌样式<kbd>B</kbd></button>
 <button id="customStaff">员工与摆件</button>
 <button id="atmosphere">天气与声场</button>
 <button id="showWall">项目进度墙</button>
@@ -99,7 +99,7 @@
 <div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
 <div class="boardTop">
 <svg class="brand" aria-hidden="true"><use href="#brand"/></svg><h2>工作台</h2><small id="taskCount" aria-live="polite"></small>
-<button id="openPlan">任务看板</button><button id="openBrief">项目会议</button><button id="openOps">管理中心</button>
+<button id="openPeople">人事</button><button id="openPlan">任务看板</button><button id="openBrief">项目会议</button><button id="openOps">管理中心</button>
 <button data-meeting><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg><span>全员会议</span><kbd>G</kbd></button>
 <button id="deskLight" aria-pressed="true">关台灯</button><button id="standUp" hidden>起身</button>
 <button id="newTask" class="primary"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg>新任务</button>
@@ -132,6 +132,32 @@
 <p id="syncNote"></p><div id="projectRows"></div>
 <small>点击项目到达工位，靠近员工按 E 打开会话。</small>
 </dialog>
+<dialog id="people" class="studioDialog" aria-label="人事">
+<div class="studioBar"><strong>人事</strong><button data-hr="review">绩效考核</button><button data-hr="hire">招聘</button><button data-hr="history">离职记录</button><button class="exitStudio" aria-label="关闭人事">×</button></div>
+<section id="hrHire" hidden>
+<form id="hireForm">
+<small>01　/　新员工</small><h2>安排第一份工作</h2>
+<div class="hrPair"><label>姓名（可选）<input id="hireName" maxlength="16" placeholder="自动分配"></label><label>项目<select id="hireProject"></select></label></div>
+<div class="hrPair"><label>本机 Agent<select id="hireAgent"></select></label><label id="modelRow">Codex 模型（可选）<input id="hireModel" maxlength="64" pattern="[a-zA-Z0-9_.\-]+" placeholder="使用本机默认模型"></label></div>
+<label>首份任务<textarea required id="hireTask" maxlength="12000" rows="5" placeholder="写明交付内容、范围和验收条件"></textarea></label>
+<small id="hirePath"></small>
+<p>入职后立即创建真实会话并发送首份任务，可能消耗额度或更改项目文件。检测到工具不代表已经登录。</p>
+<button id="hireSend" class="ink">招聘并派发</button>
+</form></section>
+<section id="hrRoster">
+<div class="hrLine"><h2 id="hrHeadline"></h2><select id="hrProject" aria-label="按项目筛选员工"></select><select id="hrSort" aria-label="员工排序"><option value="default">默认顺序</option><option value="done">完成最多</option><option value="rework">返工最多</option><option value="token">Token 最多</option></select></div>
+<div id="hrSummary"></div>
+<div id="hrScroll"><table><thead><tr><th>员工 / 会话</th><th>项目</th><th>状态</th><th>完成</th><th>返工</th><th>出错</th><th>中断</th><th>Token</th><th>操作</th></tr></thead><tbody id="hrRows"></tbody></table></div>
+<p id="hrEmpty" hidden></p>
+<small id="hrLegend"></small>
+</section>
+<div id="hrMessage" role="status"></div>
+</dialog>
+<dialog id="hrDecision" class="studioDialog" aria-label="人事确认">
+<section><h2 id="hrTitle"></h2><p id="hrPerson"></p><p id="hrWarning"></p><textarea hidden id="hrRevision" rows="4" maxlength="10000" placeholder="说明要修改的地方和验收标准"></textarea>
+<div class="hrLine"><button id="hrCancel">取消</button><button id="hrConfirm" class="ink">确认</button></div></section>
+</dialog>
+<div id="patrol" hidden><div id="patrolStatus"></div><strong id="patrolName"></strong><div id="patrolWork"></div><small id="patrolKeys"></small></div>
 <dialog id="ops" class="studioDialog" aria-label="管理中心">
 <div class="studioBar"><button data-ops="issues">审批中心</button><button data-ops="usage">用量统计</button><button data-ops="deliveries">交付汇报</button><button class="exitStudio" aria-label="关闭管理中心">×</button></div>
 <div class="opsFilters"><select aria-label="筛选项目" id="opsProject"></select><span id="opsSummary"></span></div>

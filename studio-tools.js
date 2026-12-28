@@ -295,7 +295,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
     actions.append(btn('编辑 / 分配',()=>edit(c)))
    }else{
     if(t)actions.append(btn('会话',()=>viewSession(t.id)),btn('屏幕',()=>watchDesk(t.id)))
-    if(c.lane===2)actions.append(btn('验收',()=>track(c,t),'accept'),btn('返工',()=>edit(create(c.text,c.owner))))
+    if(c.lane===2)actions.append(btn('验收',()=>track(c,t),'accept'),btn('返工',()=>edit({...create(c.text,c.owner),reworkFor:c.owner})))
     if(c.lane===3)actions.append(btn('撤销验收',()=>{if(c.native)return remove(c.done);c.lane=2;save();draw()}))
     if(!c.native&&!c.pending){
      if(c.lane===1&&(!t||!running(t)))actions.append(btn('手动送审',()=>{c.lane=2;c.result='手动送审';save();draw()}))
@@ -354,7 +354,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   c.sent=Date.now();c.label=name(t);c.round=t.number?t.round+1:null
   c.lane=1;c.pending=true;draw()
   try{
-   await board.send('steer',t.id,c.text)
+   await board.send(c.reworkFor===t.id&&t.status==='已完成'?'rework':'steer',t.id,c.text)
   }catch(e){c.lane=0;throw e}
   finally{delete c.pending;save();reconcile();draw()}
  }
@@ -559,7 +559,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
  }
  return {open,refresh,watchDesk,reviewDelivery,accepted:t=>reviewedCard(t)?.lane===3,rework(t,text){
   key=t.project.key
-  edit(create(text,t.id))
+  edit({...create(text,t.id),reworkFor:t.id})
  }}
 }
 

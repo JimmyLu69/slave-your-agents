@@ -47,9 +47,39 @@ function iconFor(node,provider){
 export function taskPanel(change,seatName){
  const picker=$('#deskAgent'),workspace=$('#workspace'),input=$('aside textarea'),rows=$('#taskRows')
  const owned=new Map(),external=new Map(),projects=new Map(),drafts=new Map(),pending=new Set()
+ const past=new Map(),hidden=new Set(),observed=new Map()
+ const store='office-detached-v1'
+ try{for(const id of JSON.parse(localStorage.getItem(store)||'[]'))hidden.add(id)}catch{}
+ const record=t=>{
+  if(t.metrics)return t.metrics
+  if(!observed.has(t.id))observed.set(t.id,{done:0,stopped:0,failed:0,rework:0,seen:new Set()})
+  const data=observed.get(t.id)
+  const category=({'已完成':'done','出错':'failed','已停止':'stopped'})[t.status]
+  const turn=t.turnKey||t.delivery?.round||t.startedAt||t.version||t.messages?.findLast(m=>m.role==='user')?.at
+  if(category&&turn&&!data.seen.has(turn)){
+   data.seen.add(turn);data[category]++
+  }
+  return data
+ }
+ function detach(id,remove){
+  if(remove&&!external.has(id))throw Error('原会话已离线')
+  if(pending.has(id))throw Error('操作处理中')
+  if(remove){hidden.add(id);window.dispatchEvent(new CustomEvent('office-depart',{detail:id}))}
+  else hidden.delete(id)
+  try{localStorage.setItem(store,JSON.stringify([...hidden]))}catch{}
+  if(remove&&selected===id)select()
+  sync()
+ }
+ async function hire(project,provider,name,model,task){
+  if(!online||!projects.has(project)||!providers[provider])throw Error('请确认项目和本机 Agent 可用')
+  const r=await fetch('/hire/'+project+'/'+encodeURIComponent(provider),{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({name,model,task})})
+  const id=await r.text()
+  if(!r.ok)throw Error(id||'招聘失败')
+  return id
+ }
  let selected='',providers={},online=false,lead='',lastRows='',view='messages'
- const get=id=>owned.get(id)||external.get(id)
- const all=()=>[...owned.values(),...external.values()]
+ const get=id=>owned.get(id)||(!hidden.has(id)?external.get(id):undefined)
+ const all=()=>[...owned.values(),...[...external.values()].filter(t=>!hidden.has(t.id))]
  const project=()=>get(selected)?.project||projects.get(workspace.value)?.project
  function select(id=''){
   if(selected!==id){
@@ -66,7 +96,7 @@ export function taskPanel(change,seatName){
  let filter='all',firstScan=true,transcriptKey='',lastSelection='',syncProblem=false
  const group=t=>['等待确认','出错','多个来源'].includes(t.status)?'issue':active(t)?'work':'idle'
  const shortTime=at=>at?new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):''
- const who=t=>seatName(t.id)||(t.id===lead?'Alex':null)
+ const who=t=>seatName(t.id)||t.hireName||(t.id===lead?'Alex':null)
  const brief=t=>t.current||t.title||t.messages?.findLast(m=>m.text)?.text||t.answer||'此会话未提供正文'
  const mode=t=>t.number?'#'+t.number:t.mode==='editor'?'编辑器':t.desktopStop?'桌面':t.mode==='queue'?'队列':t.mode==='background'?'后台':t.control?'联动':'只读'
  const element=(name,cls,value)=>{
@@ -275,11 +305,12 @@ export function taskPanel(change,seatName){
   if(ids.length>3)inbox.append(element('small','','另有 '+(ids.length-3)+' 条提醒'))
  }
  function sync(snapshot=false){
+  for(const t of all())record(t)
   const notices=history.update(all(),performance.now())
   const home=projects.values().next().value
   const tasks=[...owned.values()]
   const local=tasks.filter(t=>t.project.key===home?.project.key)
-  const current=local.find(t=>t.id===lead&&active(t))||local.find(active)||local.at(-1)
+  const current=local.find(t=>t.id===lead)||local.find(active)||local.at(-1)
   // The centre seat belongs to a real session even when all jobs are external.
   const fallback=!current?(all().find(t=>t.id===lead)||all().find(active)||all()[0]):null
   lead=current?.id||fallback?.id||''
@@ -304,7 +335,7 @@ export function taskPanel(change,seatName){
    syncProblem=false
    external.clear()
    for(const a of data.agents)external.set(a.id,a)
-   if(firstScan&&!selected&&!input.value&&!owned.size&&data.agents.length)select((data.agents.find(active)||data.agents[0]).id)
+   if(firstScan&&!selected&&!input.value&&!owned.size&&all().length)select((all().find(active)||all()[0]).id)
    firstScan=false
    sync()
   }catch{
@@ -313,6 +344,8 @@ export function taskPanel(change,seatName){
  }
  async function send(action,id=selected,text=''){
   const task=get(id),create=action==='run'
+  const externalRevision=action==='rework'&&!task?.number
+  if(externalRevision)action='steer'
   if(!online||pending.has(id))throw Error('服务未连接或操作正在进行')
   if(!create&&(!task||!task.number&&!task.control))throw Error('此会话不可控制')
   let path=create?'/run/'+workspace.value+'/'+picker.value:'/'+action+'/'+id+'/'+(task.round||task.version)
@@ -333,6 +366,7 @@ export function taskPanel(change,seatName){
     throw Error(result||'操作失败')
    }
    if(action==='open')return result
+   if(externalRevision)record(task).rework++
    if(!create){
     if(action==='steer'||action==='continue')feedback.set(id,{at:sentAt,text:action==='continue'?'继续干活':text,label:task.mode==='queue'?'已入队 · 等待原会话接收':active(task)&&task.number&&task.provider!=='Codex'?'已排队 · 本轮结束后发送':'已发送 · '+shortTime(sentAt)})
     else feedback.delete(id)
@@ -397,7 +431,8 @@ export function taskPanel(change,seatName){
    if(!packet.tasks){render();return}
   }
   if(packet.tasks){
-   projects.clear();owned.clear()
+   projects.clear();owned.clear();past.clear()
+   for(const d of packet.departures||[])past.set(d.id,d)
    for(const t of packet.tasks)owned.set(t.id,t)
    for(const w of packet.workspaces)projects.set(w.project.key,w)
    const old=workspace.value
@@ -411,13 +446,24 @@ export function taskPanel(change,seatName){
   }
   if(packet.workspace)projects.set(packet.workspace.project.key,packet.workspace)
   if(packet.task)owned.set(packet.task.id,packet.task)
-  if(packet.removed){owned.delete(packet.removed);drafts.delete(packet.removed)}
+  if(packet.removed){
+   const d=packet.departure
+   if(d){
+    if(d.dismissed&&owned.has(d.id))window.dispatchEvent(new CustomEvent('office-depart',{detail:d.id}))
+    past.set(d.id,d)
+    if(past.size>120)past.delete([...past.values()].sort((a,b)=>a.endedAt-b.endedAt)[0].id)
+   }
+   owned.delete(packet.removed);drafts.delete(packet.removed)
+   if(selected===packet.removed)select()
+  }
   sync(!!packet.tasks)
  }
  events.onerror=()=>{online=false;sync()}
  setInterval(()=>{if(!scanning)scan()},3000)
  render()
- return {redraw:render,select,project,get,send,all,lead:()=>lead,projects:()=>[...projects.values()].map(w=>w.project),
+ return {redraw:render,select,project,get,send,all,hire,detach,record,
+  sources:()=>providers,departures:()=>[...past.values()].sort((a,b)=>b.endedAt-a.endedAt),
+  detached:()=>[...external.values()].filter(t=>hidden.has(t.id)),lead:()=>lead,projects:()=>[...projects.values()].map(w=>w.project),
   selected:()=>selected,who,connected:()=>online,workspace:key=>projects.get(key)}
 }
 
