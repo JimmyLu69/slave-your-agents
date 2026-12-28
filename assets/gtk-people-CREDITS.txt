@@ -1,0 +1,15 @@
+Office adaptation of GTK BaoshanPeople.apg by Project Apex. Selected head, eyebrow, eye and hair meshes. Converted coordinates, adapted proportions, materials and animation for Three.js.
+
+MakeHuman hm08 basemesh. Data Collection AB, Joel Palmius and Jonas
+Hauquier (2020). CC0 1.0. Head extracted and fitted to a helmet. Additional head and hand
+variants for people by the track in People.apg (Tools/make-paddock.py). Eyes,
+eyebrows, hood, colouring, helmet and materials by Project Apex.
+https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Infinite, 3D Head Scan by Lee Perry-Smith (www.triplegangers.com)
+https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith
+Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+GTK adapted local contours, displacement, albedo and specular samples onto
+the original character topology. No endorsement by the author is implied.

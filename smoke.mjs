@@ -21,6 +21,25 @@ try{
  await once(server.stdout,'data')
  assert.equal((await get('/')).status,200)
  assert.equal((await get('/.env')).status,404)
+ const wardrobe=await get('/assets/gtk-wardrobe.bin')
+ assert.equal(wardrobe.status,200)
+ const {joints,hands,shoes,outfits}=await new Response(wardrobe.body.pipeThrough(new DecompressionStream('gzip'))).json()
+ assert.equal(hands.length,2)
+ assert.equal(shoes.length,2)
+ assert.equal(outfits.length,3)
+ for(const g of [...hands,...shoes,...outfits]){
+  assert.equal(g.p.length,3*g.w.length)
+  assert.equal(g.b.length,2*g.w.length)
+  assert(g.i.every(k=>k>=0&&k<g.w.length))
+  assert(g.b.every(k=>k>=0&&k<joints.length))
+  assert(g.w.every(k=>k>=0&&k<=255))
+ }
+ assert(outfits.every(g=>g.w.length>10000))
+ for(const asset of ['driver.glb','gtk-people.bin','driverNormal.jpg']){
+  const response=await get('/assets/'+asset)
+  assert.equal(response.status,200)
+  await response.body.cancel()
+ }
  assert.equal((await post('/run','bad','https://example.org')).status,403)
  assert.equal((await post('/run/Unknown','bad')).status,409)
  await mkdir(join(dir,'play'))

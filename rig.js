@@ -1,6 +1,6 @@
-import {figure,portrait,dressPortrait} from './community.js'
+import {loadWardrobe,figure,skinTone} from './wardrobe.js'
 import {clone} from './SkeletonUtils.js'
-import {playerHands,weight,manicure,refineFingers} from './hands.js'
+import {playerHands,weight,manicure} from './hands.js'
 import * as T from './three.module.js'
 import {GLTFLoader} from './GLTFLoader.js'
 
@@ -29,7 +29,7 @@ function bones(root){
 // Solve seated thigh pitch once per rig using bind-pose footwear and shin length.
 // Offsets include the lowest shoe vertex and the tilt of the sole when seated.
 function deskLegs(actor,j,model,shift){
- const offset=({0:-.005,1:0,2:-.001,6:-.001,7:-.001,9:-.012,10:0,11:.009,13:-.006,14:0,15:-.004})[model]
+ const offset=.004
  const scale=actor.scale
  const left=pos(j.LeftUpLeg),knee=pos(j.LeftLeg),foot=pos(j.LeftFoot)
  const toe=pos(j.LeftToeBase).sub(foot).divide(scale)
@@ -39,11 +39,8 @@ function deskLegs(actor,j,model,shift){
  const drop=T.MathUtils.clamp(((left.y+shift)/scale.y-ankle-shin/Math.hypot(1,.07))/thigh,-.3,.44)
  // The same sole calibration applies when standing. Keep the pelvis at its
  // previously fitted seat height when the legs fold.
- const ground=({0:.011,1:.006,2:.006,6:.005,7:.005,9:.012,10:.007,11:-.001,13:.009,14:.008,15:.005})[model]
- const length=(thigh+shin)*scale.y
- // Shoe geometry measured in bind pose (ankle height, rear and front supports).
- const [sole,heel,tip]=({0:[130,-67,243],1:[126,-89,284],2:[126,-87,282],6:[127,-75,272],7:[127,-74,263],
- 9:[136,-79,208],10:[127,-36,217],11:[117,-77,231],13:[128,-94,210],14:[127,-63,251],15:[94,-66,235]})[model]||[127,-76,268]
+ const ground=.004,length=(thigh+shin)*scale.y
+ const [sole,heel,tip]=[82,-55,210]
  return {ground,sole:sole*.001,heel:heel*.001,tip:tip*.001,track:Math.abs(left.x)+.015,thigh:thigh*scale.y,shin:shin*scale.y,length,pitch:-drop*Math.sqrt((1+.075**2)/(1-drop*drop)),toe:toe.y/Math.hypot(toe.x,toe.z)}
 }
 // Rest the hand just outside the thigh. Leave a small, backward bend at
@@ -72,7 +69,7 @@ function fingers(b,side,amount,t){
  joint.quaternion.copy(rest).multiply(new Q().setFromAxisAngle(new V(0,0,1),sign*(amount+.055*Math.sin(t+i*2))))
  }}
 }
-// One normalized cycle = two steps. CMU clips sampled at 120 Hz have
+// One normalized cycle = two steps. GTK clips sampled at 120 Hz have
 // different left strikes, at frames 46/126 and 78/88. Rephase before mixing.
 const smooth=T.MathUtils.smoothstep, clamp=T.MathUtils.clamp, mix=T.MathUtils.lerp
 const rad=Math.PI/180,upAxis=new V(0,1,0)
@@ -663,6 +660,507 @@ function serveArm(actor,bone,cup,motion){
  }
  if(close>.6)matchGrip(actor,wrist,bone,cup)
 }
+// Shared geometry for eyeglass temples.
+const skullUnit=new T.SphereGeometry(1,28,20)
+// Shared strand texture. Staggered tips break up silhouettes without alpha sorting.
+const strandMap=(()=>{
+ const w=256,h=256,data=new Uint8Array(w*h*4)
+ for(let x=0;x<w;x++){
+ const k=Math.sin(x*783.41)*.5+.5
+ for(let y=0;y<h;y++){
+ const j=(y*w+x)*4,u=x/w,v=y/h
+ const value=98+117*k+24*Math.sin(x*.18+v*4)
+ data[j]=data[j+1]=data[j+2]=value
+ data[j+3]=255*T.MathUtils.smoothstep(Math.sin(Math.PI*u),.009,.59)*T.MathUtils.smoothstep(1-v,.006,.09+.32*k)
+ }
+ }
+ const map=new T.DataTexture(data,w,h)
+ map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipMapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true
+ return map
+})()
+// Median albedo sampled at the fingers of each source body, in sRGB.
+// Keep texture details by matching the diffuse gain to the portrait's linear skin color.
+function uniformPrints(library){
+ const word=document.createElement('canvas')
+ word.width=512;word.height=192
+ const ctx=word.getContext('2d')
+ ctx.font='590 178px Manrope'
+ ctx.fillStyle='white';ctx.textAlign='center'
+ const bounds=ctx.measureText('slave')
+ ctx.fillText('slave',256,96+(bounds.actualBoundingBoxAscent-bounds.actualBoundingBoxDescent)*.5,488)
+ const ink=new T.CanvasTexture(word);ink.anisotropy=4
+ return ink
+}
+function printGarment(o,id,ink){
+ const layout=new T.Vector4(.059,1.376,.083,[2,10,13].includes(id)?1:0)
+ // Coordinates are taken before skinning. The print deforms with the cloth
+ // and receives the garment's existing light, shadows, folds and occlusion.
+ o.material.onBeforeCompile=shader=>{
+ shader.uniforms.printMap={value:ink};shader.uniforms.printFit={value:layout}
+ shader.vertexShader='varying vec3 cloth;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n cloth=position;')
+ shader.fragmentShader='varying vec3 cloth; uniform vec4 printFit; uniform sampler2D printMap;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ #include <color_fragment>
+ bool back=cloth.z<0.;
+ float span=back?.117:printFit.z;
+ vec2 pt=vec2(back?-cloth.x:cloth.x-printFit.x,cloth.y-printFit.y-(back?.047:0.));
+ vec2 st=pt/vec2(span,.375*span)+.5;
+ float frontMask=smoothstep(.022,.060,abs(cloth.z));
+ float mask=texture2D(printMap,st).a*frontMask;
+ vec3 color=mix(vec3(.76,.735,.65),vec3(.022,.025,.032),printFit.w);
+ diffuseColor.rgb=mix(diffuseColor.rgb,color,mask*.94);
+ `)
+ }
+}
+// Original GTK spectator meshes, including three native detail levels. Each
+// geometry is decoded once, then shared between the whole team. See assets/gtk-people-CREDITS.txt.
+async function loadSpectators(){
+ const response=await fetch('/assets/gtk-people.bin')
+ if(!response.ok)throw Error('GTK crowd asset '+response.status)
+ const data=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ let offset=0
+ const view=new DataView(data)
+ const read=(type,count)=>{
+ const bytes=count*type.BYTES_PER_ELEMENT
+ const a=new type(data,offset,count);offset+=bytes;return a
+ }
+ const shapes=[]
+ for(let i=0;i<36;i++){
+ const count=view.getUint32(offset,true),size=view.getUint32(offset+4,true);offset+=8
+ const pos=read(Int16Array,count*3),normal=read(Int8Array,count*3),colors=read(Uint8Array,count*3)
+ const tags=read(Uint8Array,count);offset+=count // GTK roughness channel
+ const coords=new Float32Array(count*3),type=new Uint8Array(count)
+ for(let j=0;j<count;j++){
+ const k=j*3,x=normal[k]
+ coords[k]=pos[k+1]*.05;coords[k+1]=pos[k+2]*.05;coords[k+2]=pos[k]*.05
+ normal[k]=normal[k+1];normal[k+1]=normal[k+2];normal[k+2]=x
+ type[j]=i>=18?3:tags[j]
+ }
+ const mesh=new T.BufferGeometry()
+ mesh.setAttribute('position',new T.BufferAttribute(coords,3))
+ mesh.setAttribute('normal',new T.BufferAttribute(normal,3,true))
+ mesh.setAttribute('color',new T.BufferAttribute(colors,3,true))
+ mesh.setAttribute('part',new T.BufferAttribute(type,1))
+ mesh.setIndex(new T.BufferAttribute(read(Uint16Array,size),1))
+ mesh.computeBoundingSphere()
+ shapes.push(mesh)
+ }
+ if(offset!==data.byteLength)throw Error('GTK crowd data length mismatch')
+ return shapes
+}
+// Heights and nostril centers measured in millimetres on the six GTK meshes.
+const features=[
+ [74.7,11,47.2],[75,11.6,47.4],[72.6,9,44],
+ [67.6,11.5,41.4],[68.7,9,42.3],[64.6,9.5,36.5]
+]
+// A close-up mesh shared by everyone with this head. Split edges at the
+// midpoint with a curvature correction from the endpoint normals.
+// Shared edges use a single id and the correction is bounded at sharp creases.
+function refineFace(base,landmarks){
+ const {position:p,normal:n,part,color:c}=base.attributes
+ const [mouth,nx,ny]=landmarks
+ const indices=base.index.array,selected=new Uint8Array(p.count)
+ for(let i=0;i<p.count;i++){
+ const x=Math.abs(p.getX(i)),y=p.getY(i)
+ selected[i]=part.getX(i)===0&&p.getZ(i)>68&&(
+ (Math.abs(x-31)<19&&Math.abs(y)<10)||
+ (x<21&&Math.abs(y+ny)<10)||(x<27&&Math.abs(y+mouth)<12))
+ }
+ const edges=new Map(),pairs=[],tris=[]
+ function split(a,b){
+ if(!selected[a]&&!selected[b])return -1
+ const key=Math.min(a,b)*p.count+Math.max(a,b)
+ if(edges.has(key))return edges.get(key)
+ const id=p.count+pairs.length/2
+ pairs.push(a,b);edges.set(key,id);return id
+ }
+ for(let i=0;i<indices.length;i+=3){
+ const a=indices[i],b=indices[i+1],c=indices[i+2]
+ if(!selected[a]&&!selected[b]&&!selected[c]){tris.push(a,b,c);continue}
+ const ab=split(a,b),bc=split(b,c),ca=split(c,a)
+ if(ab<0)tris.push(c,ca,bc,a,b,bc,a,bc,ca)
+ else if(bc<0)tris.push(a,ab,ca,b,c,ca,b,ca,ab)
+ else if(ca<0)tris.push(b,bc,ab,c,a,ab,c,ab,bc)
+ else tris.push(a,ab,ca,b,bc,ab,c,ca,bc,ab,bc,ca)
+ }
+ const g=new T.BufferGeometry(),count=p.count+pairs.length/2
+ const P=new T.BufferAttribute(new Float32Array(count*3),3)
+ const N=new T.BufferAttribute(new Int8Array(count*3),3,true)
+ const C=new T.BufferAttribute(new Uint8Array(count*3),3,true)
+ const A=new T.BufferAttribute(new Uint8Array(count),1)
+ for(const [name,attr] of Object.entries({position:P,normal:N,color:C,part:A})){
+ attr.array.set(base.attributes[name].array);g.setAttribute(name,attr)
+ }
+ const u=new V(),v=new V(),na=new V(),nb=new V()
+ for(let j=0;j<pairs.length;j+=2){
+ const a=pairs[j],b=pairs[j+1],k=p.count+j/2
+ u.fromBufferAttribute(p,a);v.fromBufferAttribute(p,b).sub(u)
+ na.fromBufferAttribute(n,a);nb.fromBufferAttribute(n,b)
+ const bend=T.MathUtils.clamp((nb.dot(v)-na.dot(v))*.125,-.18,.18)
+ na.add(nb).normalize();u.addScaledVector(v,.5).addScaledVector(na,bend)
+ P.setXYZ(k,u.x,u.y,u.z);N.setXYZ(k,na.x,na.y,na.z)
+ C.setXYZ(k,(c.getX(a)+c.getX(b))*.5,(c.getY(a)+c.getY(b))*.5,(c.getZ(a)+c.getZ(b))*.5)
+ A.setX(k,part.getX(a))
+ }
+ // Local relief and derivatives for the nostril, philtrum, lip rolls and eyelid fold.
+ function sculpt(x,y){
+ const ax=Math.abs(x),d=ax-31,h=y+mouth
+ const eye=y-5.6+.026*d*d
+ const rim=h-.004*ax*ax
+ return -1.05*Math.exp(-(((ax-nx)/3.2)**2)-(((y+ny)/1.85)**2))
+ +.35*Math.exp(-(((ax-3.9)/1.7)**2)-(((h-11)/6)**2))
+ +Math.exp(-((ax/19)**4))*(.66*Math.exp(-(((rim+3.5)/2.9)**2))+.4*Math.exp(-(((rim-3)/2.6)**2))-.38*Math.exp(-((rim/1.15)**2)))
+ +Math.exp(-((d/13)**4))*(.44*Math.exp(-((eye/1.45)**2))-.34*Math.exp(-(((eye-2)/1.1)**2)))
+ }
+ for(let i=0;i<count;i++){
+ if(A.getX(i)||P.getZ(i)<66)continue
+ const x=P.getX(i),y=P.getY(i)
+ if(y>13||y< -93)continue
+ const z=sculpt(x,y)
+ if(Math.abs(z)<.0005)continue
+ P.setZ(i,P.getZ(i)+z)
+ na.fromBufferAttribute(N,i)
+ na.x-=na.z*(sculpt(x+.5,y)-sculpt(x-.5,y))
+ na.y-=na.z*(sculpt(x,y+.5)-sculpt(x,y-.5))
+ na.normalize();N.setXYZ(i,na.x,na.y,na.z)
+ }
+ g.setIndex(tris);g.computeBoundingSphere()
+ return g
+}
+function spectator(group,shapes,face,id,f,hair,number){
+ const index=(f?3:0)+number%3,skin=face
+ const width=1+.028*Math.sin(id*2.178),height=1+.021*Math.cos(id*3.193)
+ const shape=new T.Vector4(.032*Math.sin(id*3.71)+(f?.029:-.048),.026*Math.cos(id*1.42),.035*Math.cos(id*2.82),.02*Math.sin(id*1.54))
+ const motion=new T.Vector4()
+ const profile=new T.Vector4(...features[index],.5+.5*Math.sin(id*3.713))
+ const fit=new T.Vector4(f?1:0,index===1?1:0,[16.6,15.6,17.9,18,15.8,15.8][index],.5+.5*Math.cos(id*2.27))
+ const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.59,side:T.DoubleSide})
+ mat.onBeforeCompile=shader=>{
+ Object.assign(shader.uniforms,{fit:{value:fit},detailMap:{value:shapes.detailMap},eyeMap:{value:shapes.eyeMap},profile:{value:profile},shape:{value:shape},motion:{value:motion},skinColor:{value:skin},hairColor:{value:hair.color}})
+ shader.vertexShader='attribute float part; uniform vec4 shape, motion, profile, fit; varying vec3 restPoint; varying float region;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ #include <begin_vertex>
+ restPoint=position;region=part;
+ float flank=abs(position.x),h=position.y;
+ float cheek=exp(-pow(abs(h+25.)/26.,2.));
+ float front=smoothstep(37.,77.,position.z);
+ float lower=1.-smoothstep(-98.,-38.,h);
+ float eye=exp(-pow(abs(flank-31.)/21.,4.)-pow(abs(h)/11.,2.))*front;
+ transformed.x*=1.+shape.x*lower+shape.y*cheek+shape.w*front;
+ transformed.z+=front*((shape.z*88.-5.2)*exp(-pow(flank/19.,2.)-pow(abs(h+39.)/24.,2.)) + cheek*2.8);
+ // Move the entire orbital region together with its eyeballs and brows.
+ float orbit=front*exp(-pow(abs(h-1.)/30.,4.));
+ transformed.y-=orbit*(3.4+fit.x*.9);
+ transformed.z+=front*1.6*exp(-pow(flank/14.,2.)-pow(abs(h+20.)/20.,2.));
+ transformed.y+=shape.z*36.*lower;
+ transformed.y+=eye*(flank-31.)*(.061+shape.z);
+ transformed.y-=eye*h*(.116-.095*fit.x);
+ // Keep the GTK crown in proportion to the jaw and the fitted groom.
+ if(part<.5){
+ // Draw the lower scan seam into the upper throat, keeping the chin projection.
+ float inset=(1.-smoothstep(-128.,-94.,h))*(1.-smoothstep(36.,73.,position.z));
+ transformed.xz*=1.-.36*inset;
+ transformed.z-=17.*inset;
+ transformed.y-=motion.x*eye*(h+1.8);
+ transformed.z+=eye*motion.x*2.45;
+ float mouth=front*exp(-pow(abs(h+profile.x)/15.,2.)-pow(abs(flank-19.)/14.,2.));
+ transformed.y+=motion.y*mouth*4.5;
+ transformed.y+=front*exp(-pow(flank/14.,2.)-pow(abs(h+profile.x)/6.,2.))*.4;
+ transformed.x+=sign(position.x)*motion.y*mouth*4.6;
+ float jaw=smoothstep(-26.,45.,position.z)*exp(-pow(abs(h+79.)/32.,2.))*smoothstep(24.,55.,flank);
+ transformed.x+=sign(position.x)*jaw*(shape.z*46.-4.1*fit.y-1.55);
+ transformed.z+=front*exp(-pow(abs(h+58.)/19.,2.)-pow(abs(flank-26.)/16.,2.))*2.4;
+ transformed.x+=sign(position.x)*smoothstep(3.,25.,flank)*front*exp(-pow(abs(h+101.)/14.,2.))*fit.x*3.1;
+ transformed.z+=front*exp(-pow(flank/24.,2.)-pow(abs(h+100.)/17.,2.))*shape.y*58.;
+ transformed.y+=eye*(profile.w-.5)*h*.125;
+ }else if(part<1.5){
+ // Vary the arch, brow height and taper without displacing the eye socket.
+ float tail=smoothstep(22.,52.,flank);
+ float mid=fit.z-.0175*pow(abs(flank-31.),2.);
+ float arch=15.9+fit.x*1.2+profile.w*1.9-.009*pow(abs(flank-31.),2.)-tail*fit.w*1.2;
+ transformed.y+=arch-mid+(h-mid)*(.34-.27*fit.x);
+ transformed.z+=.57;
+ }else if(part<2.5){
+ transformed.z-=motion.x*4.;
+ transformed.x+=motion.z;
+ transformed.y+=motion.w;
+ }
+ `)
+ shader.fragmentShader='uniform vec3 skinColor,hairColor;uniform vec4 profile,fit;uniform sampler2D detailMap,eyeMap;varying float region;varying vec3 restPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ #include <color_fragment>
+ vec3 v=restPoint;float r=abs(v.x);float lipGloss=0.;
+ if(region<.5){
+ vec3 tint=clamp(diffuseColor.rgb*1.87,.16,1.14);
+ tint=mix(tint,vec3(.99),.38*smoothstep(.19,.75,tint.g));
+ float flush=exp(-pow(abs(r-39.)/19.,2.)-pow(abs(v.y+24.)/17.,2.))*smoothstep(30.,68.,v.z);
+ float fw=smoothstep(62.,86.,v.z);
+ float seam=v.y+profile.x-.0035*r*r;
+ float lip=exp(-pow(r/21.,4.)-pow(abs(seam)/6.9,2.))*fw;
+ lipGloss=lip;
+ float nostril=exp(-pow(abs(r-profile.y)/3.45,2.)-pow(abs(v.y+profile.z)/1.89,2.))*fw;
+ float archX=r-mix(30.8,33.3,step(17.,fit.z));
+ float rim=4.78-.029*archX*archX;
+ float lid=exp(-pow(abs(archX)/12.8,6.)-pow(abs(v.y-rim)/1.04,2.))*fw;
+ float crease=exp(-pow(abs(archX)/11.,4.)-pow(abs(v.y-rim-2.85)/.74,2.))*fw;
+ vec2 spot=floor(v.xy*2.+profile.w*97.);
+ float pore=fract(sin(dot(spot,vec2(41.13,16.71)))*1395.54);
+ float clarity=1.-smoothstep(.34,1.2,fwidth(v.y));
+ diffuseColor.rgb=tint*skinColor*(1.+clarity*.046*(pore-.5))*vec3(1.+.036*flush,1.-.018*flush,1.-.01*flush);
+ diffuseColor.rgb*=1.-.4*nostril-(.6+.17*fit.x)*lid-.14*crease;
+ diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.02,.62,.66),lip);
+ diffuseColor.rgb*=1.-lip*.34*exp(-pow(abs(seam)/1.15,2.));
+ float temple=smoothstep(46.,72.,r);
+ diffuseColor.rgb*=1.-.32*smoothstep(23.-temple*29.,69.-temple*31.,v.y);
+ diffuseColor.rgb*=1.-.14*temple;
+ diffuseColor.rgb*=1.-.16*smoothstep(8.,33.,-v.y)*smoothstep(68.,96.,-v.y);
+ diffuseColor.rgb=mix(diffuseColor.rgb,hairColor,smoothstep(73.,84.,v.y));
+ }else if(region<1.5){
+ float grain=.5+.5*sin(v.y*8.7+r*4.+3.*sin(v.y*.77+r*.16));
+ diffuseColor.rgb=hairColor*(.86+1.72*grain)+vec3(.013,.008,.007);
+ diffuseColor.rgb=mix(diffuseColor.rgb,skinColor,.067+.09*grain+.22*smoothstep(43.,54.,r)+.28*(1.-smoothstep(13.,20.,r)));
+ }else if(region<2.5){
+ vec2 q=vec2(r-30.35,v.y-.38);
+ float d=length(q)*.943;
+ vec3 pigment=texture2D(eyeMap,vec2(.5)+q*vec2(.079,-.079)).rgb;
+ vec3 iris=mix(vec3(.003,.002,.002),pigment*vec3(2.16,1.91,1.74)*(.72+profile.w*.49)+vec3(.008,.006,.006),smoothstep(1.98,2.39,d));
+ iris*=1.-.58*smoothstep(4.38,5.7,d);
+ vec3 white=min(vec3(.64,.592,.55),diffuseColor.rgb*2.04+vec3(.111));
+ diffuseColor.rgb=mix(iris,white,smoothstep(5.55,6.03,d))*(1.-.56*smoothstep(-1.,4.,q.y));
+ diffuseColor.rgb+=vec3(1.2,1.28,1.36)*(1.-smoothstep(.42,1.16,length(q-vec2(-1.73*sign(v.x),1.45))));
+ diffuseColor.rgb+=vec3(.27)*(1.-smoothstep(.05,.42,length(q-vec2(.69*sign(v.x),1.34))));
+ }else diffuseColor.rgb*=hairColor*2.2;
+ `).replace('#include <roughnessmap_fragment>',`
+ #include <roughnessmap_fragment>
+ if(region<.5)roughnessFactor-=.14*lipGloss;
+ if(region>1.5&&region<2.5)roughnessFactor=.24;
+ `).replace('#include <normal_fragment_maps>',`
+ #include <normal_fragment_maps>
+ // Reuse only the driver's relief map. Pigment comes from the GTK crowd mesh.
+ if(region<.5&&restPoint.z>25.){
+ vec2 skinUV=vec2(.5,.381)+vec2(restPoint.x,-restPoint.y)*vec2(.00386,.00286);
+ vec2 relief=texture2D(detailMap,skinUV).rg*2.-1.;
+ float facing=smoothstep(31.,80.,restPoint.z);
+ float center=1.-smoothstep(13.,30.,abs(restPoint.x));
+ float noseMouth=center*(1.-smoothstep(25.,46.,abs(restPoint.y+55.)));
+ float socket=1.-smoothstep(.58,1.15,length((abs(restPoint.xy)-vec2(31.,0.))/vec2(22.,19.)));
+ float strength=facing*(1.-max(noseMouth,socket));
+ // Follow the turning head, including in the bathroom mirror.
+ vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+ vec2 du=dFdx(skinUV),dv=dFdy(skinUV);
+ vec3 tangent=dx*dv.y-dy*du.y,bitangent=dy*du.x-dx*dv.x;
+ float s=inversesqrt(max(1.e-20,max(dot(tangent,tangent),dot(bitangent,bitangent))));
+ normal=normalize(normal+(tangent*relief.x+bitangent*relief.y)*s*.38*strength);
+ }
+ `)
+ }
+ const head=new T.Mesh(shapes[index*3+2],mat)
+ const roots=new T.Mesh(shapes[index*3+20],mat)
+ head.name='GTK / portrait '+index
+ head.scale.set(.000944*width,(f?.001031:.000981)*height,.000968)
+ head.position.set(0,.11,.004)
+ head.add(roots);group.add(head)
+ const lip=new V(0,-profile.x,0)
+ const v=head.geometry.attributes.position
+ for(let i=0;i<v.count;i++)if(Math.abs(v.getX(i))<4&&Math.abs(v.getY(i)-lip.y)<4)lip.z=Math.max(lip.z,v.getZ(i))
+ lip.z+=2;lip.y+=shape.z*27
+ let lod=2
+ const closeKey=36+index
+ head.userData.animate=(t,talking,distance)=>{
+ const near=distance<3.65+(lod>=2?.48:0)
+ const next=distance<1.44+(lod===3?.24:0)?3:near?2:distance<9+(lod===1?.55:0)?1:0
+ if(lod!==next){
+ lod=next
+ if(lod===3)shapes[closeKey]??=refineFace(shapes[index*3+2],features[index])
+ head.geometry=shapes[lod===3?closeKey:index*3+lod]
+ roots.geometry=shapes[index*3+18+Math.min(lod,2)]
+ }
+ const phase=t+id*1.751,cycle=phase%(3.34+.29*(id%7))
+ const closed=T.MathUtils.smoothstep(cycle,0,.072)*(1-T.MathUtils.smoothstep(cycle,.081,.204))
+ motion.set(near?closed:0,.82+.12*Math.sin(phase*.69)+(talking?.29:0),.56*Math.sin(phase*1.63),.21*Math.cos(phase*1.39))
+ }
+ return {mesh:head,point:lip}
+}
+function dressPortrait(actor,bank,model,profile,number){
+ const id=profile.id,f=profile.gender==='女',b=bones(actor)
+ printGarment(actor.getObjectByName('GTK_Outfit'),model,bank.userData.ink)
+ if(id>=30)number=(number*3+5)%(f?14:16)
+ actor.updateMatrixWorld(true)
+ const joint=b.Head,origin=pos(joint)
+ // Size the face from the standing skeleton. A wide jacket or a narrow waist
+ // should not stretch the skull, the glasses or the jaw along with it.
+ actor.userData.hemClearance=({10:.301,13:.281,6:.261,14:.25,15:.24})[model]??.236
+ const stature=origin.y+.194*actor.scale.y
+ const size=T.MathUtils.clamp(1+.56*(stature-1.77)+(f?-.018:0),.91,1.05)
+ const group=new T.Group()
+ actor.userData.portrait=group
+ group.name='portrait_'+id
+ group.quaternion.copy(joint.getWorldQuaternion(new Q()).invert())
+ joint.add(group)
+ const complexion=skinTone(model)
+ const skin=new T.MeshStandardMaterial({color:complexion,roughness:.76})
+ const hair=new T.MeshStandardMaterial({color:[0x211a17,0x1d1918,0x382822,0x161419,0x352321,0x211f23,0x261f1d,0x352a25,0x544d47,0x383431,0x55504e,0x35312f,0x201e1b,0x30211d,0x201f21,0x342a23][number],roughness:.72,side:T.DoubleSide})
+ function form(x,y,z,w,h,d,mat=hair,rz=0){
+ const o=new T.Mesh(skullUnit,mat);o.position.set(x,y,z);o.scale.set(w,h,d);o.rotation.z=rz;group.add(o);return o
+ }
+ const radius=f?.074:.079
+ actor.userData.lip=spectator(group,bank.userData.shapes,complexion,id,f,hair,number)
+ // Blend a tapered collar into the original animated neck.
+ const throat=[[.068,-.149],[.069,-.138],[.068,-.128],[.066,-.117],[.0605,-.099],[.055,-.085],[.051,-.068],[.0495,-.048],[.049,-.031],[.049,-.016],[.052,.002],[.054,.028],[.048,.046]]
+ const neckShape=new T.LatheGeometry(throat.map(([r,h])=>new T.Vector2(r*(f?.89:.98),h)),36)
+ const np=neckShape.attributes.position,nc=new Float32Array(np.count*3)
+ for(let i=0;i<np.count;i++){
+ const x=np.getX(i),y=np.getY(i),z=np.getZ(i)
+ const tendon=Math.exp(-(((Math.abs(x)-.025-.33*y)/.007)**2))
+ const throatRise=Math.exp(-((x/.013)**2)-(((y+.032)/.013)**2))
+ const shadow=.93-.26*smooth(y,-.062,.015)-.08*(1-smooth(y,-.134,-.072))-.029*tendon
+ const base=1-T.MathUtils.smoothstep(y,-.087,-.018)
+ const radiusScale=1-.21*base
+ np.setXYZ(i,x*(1-.117*base),y,z*.925*radiusScale-.006-.011*base+.0013*tendon+(f?.001:.004)*throatRise-(model===15?.027:0)*base)
+ nc.fill(shadow,i*3,i*3+3)
+ }
+ neckShape.setAttribute('color',new T.BufferAttribute(nc,3));neckShape.computeVertexNormals()
+ // LatheGeometry duplicates the front meridian. Share its shading normal.
+ const normals=neckShape.attributes.normal
+ for(let i=0;i<throat.length;i++){
+ const j=np.count-throat.length+i
+ const avg=new V().fromBufferAttribute(normals,i).add(new V().fromBufferAttribute(normals,j)).normalize()
+ for(const k of [i,j])normals.setXYZ(k,avg.x,avg.y,avg.z)
+ }
+ const throatMat=skin.clone();throatMat.vertexColors=true
+ const neck=new T.Mesh(neckShape,throatMat);group.add(neck)
+ // Each strip follows a comb line, with width measured across the scalp.
+ const {sin,cos,PI}=Math
+ const pts=[],indices=[],uv=[],colors=[]
+ let seed=937+id
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ function strip(path,width,tone){
+ const base=pts.length/3,curve=new T.CatmullRomCurve3(path.map(p=>new V(...p)))
+ let across
+ for(let n=0;n<=16;n++){
+ const t=n/16,p=curve.getPoint(t),d=curve.getTangent(t)
+ if(!across)across=new V().crossVectors(d,new V(p.x,p.y-.092,p.z)).normalize()
+ across.addScaledVector(d,-across.dot(d)).normalize()
+ const normal=new V().crossVectors(across,d)
+ const w=width*(.63+.4*sin(PI*t))*(1-.97*T.MathUtils.smoothstep(t,.5,1))
+ for(let i=0;i<3;i++){
+ const v=p.clone().addScaledVector(across,(i-1)*w).addScaledVector(normal,i===1?w*.14:0)
+ pts.push(v.x,v.y,v.z);uv.push(i*.5,t)
+ const c=tone*(.55+.63*sin(t*PI))
+ colors.push(c,c,c)
+ const k=base+3*n+i
+ if(i&&n)indices.push(k-4,k-3,k,k,k-1,k-4)
+ }
+ }
+ }
+ const part=(f?[.18,-.26,.04,.42,-.15,.46,.32,-.36,.1,-.25,.29,-.34,.14,-.12]:[-.36,.28,-.19,.16,.37,-.29,.36,-.33,.15,.37,-.32,.34,.05,-.5,.24,-.24])[number]
+ const length=f?[.245,.123,.189,.062,.156,.021,.224,.093,.045,.169,.013,.077,.203,.109][number]:0
+ const short=!f&&[1,4,8,10,14].includes(number)
+ const lift=short?.002:.006+.002*(number%4)
+ const wave=f?.007+.002*(number%4):.001
+ // GTK's fitted groom forms the roots under each sweep.
+ for(const sign of [-1,1]){
+ const root=part*.068,wide=1-sign*part
+ for(let k=0;k<80;k++){
+ const u=k/79,a=(f?.86:.97)+u*2.5,c=cos(a),s=sin(a)
+ const x=sign*(radius+(f?.014:.003)+lift*.36+.004*rand())*s,z=-.009+.114*c
+ const l=length*(.83+.22*rand()),phase=number+u*6+rand()*.5
+ const end=(f?.071-.047*u:.076-.033*u)+.012*rand()-l+(short?.015:0)
+ const path=[[root*(1-u)-sign*.011,.199-.026*u,.062-.15*u],
+ [root*.66+x*.51,.191+lift*.65-.026*u+.005*rand(),z*.6+.026-.041*u],
+ [x*.94,.155+.006*rand(),z+.005],[x,.109,z]]
+ if(l>.025)path.push([x+sign*wave*sin(phase),.075-l*.37,z+.012*cos(phase)],[x+sign*wave*cos(phase),.071-l*.74,z+.014*sin(phase)])
+ const curl=f&&length>.04&&length<.134
+ path.push([x*(curl?.86:f?1.04:.84)+sign*wave*(curl?.36:1)*sin(phase+2),end,curl?z*.88:f?z-.005:z*.79])
+ strip(path,.0045+rand()*.005,.64+rand()*.66)
+ // Finer flyaway strands along the outer arc share the same indexed buffer.
+ if(k%3===0)strip(path.map(([xx,yy,zz],n)=>[xx+sign*.0028,yy+(n<3?.0014:-.004*rand()),zz+.002*cos(n)]),.0015,.76+rand()*.9)
+ }
+ // Follow the occipital curve instead of cutting the sideburns off in a straight line.
+ for(let k=0;k<54;k++){
+ const a=1.04+k*.039,r=sin(a),c=cos(a),x=sign*r*(radius+.003+rand()*.004)
+ const z=-.011+c*.116,overEar=Math.exp(-(((a-1.5)/.21)**2))
+ const edge=.058+.036*overEar+.005*rand()-.027*Math.max(0,-c)
+ const curve=[[x*.72,.163,z*.76],[x*.96,.13,z],[x,.103,z+.003],[x*.98,edge+.014,z*.93],[x*.9,edge,z*.78]]
+ strip(curve,.003+.003*rand(),.6+.57*rand())
+ }
+ // The fringe leaves the crown along the part, then falls in staggered
+ // groups. Keep the roots inside the groom and taper the ends separately.
+ const curtain=f||[0,3,6,8,9,12,15].includes(number)
+ const low=f?[.021,.033,.012,.053,.029,.02,.017,.049,.031,.016,.029,.043,.014,.032][number]:
+ [.044,.041,.03,.046,.026,.061,.032,.054,.023,.043,.039,.052,.027,.038,.025,.049][number]
+ const edge=sign*(radius+(f?.014:.004))
+ for(let k=0;k<102;k++){
+ const u=k/101,piece=Math.floor(u*12),t=(piece+.5)/12
+ const phase=number*.91+sign*1.4
+ const clump=.27*t+.73*u
+ const arc=sin(PI*clump)
+ const q=part+sign*wide*(curtain?.43+.57*clump:clump)
+ const x=q*radius+.003*sin(piece*3.71+phase)+.003*(rand()-.5)
+ const z=.111-.054*q*q
+ const y=.166-.62*low*(.75+.25*arc)-.014*q*q+.005*sin(9*clump+phase)+.003*cos(23*t+phase)+rand()*.005
+ const start=root*(1-u*.44)+sign*.018*u
+ const flare=.006*sin(phase+4*clump)+.003*rand()
+ const h=.196+lift-.008*clump-.014*part*part
+ const outer=T.MathUtils.smoothstep(Math.abs(q),.54,1)
+ const tip=Math.max(.133,y)-outer*(curtain?.052:.019)
+ const back=curtain?.011:.003
+ const path=[[start-sign*.012,.179,.01-.019*u],
+ [start-sign*.002,h,.047-.008*u],
+ [start+(x-start)*.34,h-.014+flare,.093-.037*q*q],
+ [start+(x-start)*.78,.165+flare+.009*(1-u),z+.006-back*u],
+ [x,tip+.009,z-back*u+.003*rand()]]
+ if(f&&length>.035&&Math.abs(q)>.82){
+ const lock=(Math.abs(q)-.82)/.18
+ path.push([edge*.94,.094,.041+.015*(1-lock)],[edge+flare,.073-length*.31*lock,.041-.02*lock],
+ [edge+flare*1.7,.046-length*.82*lock,.027+.01*sin(phase+clump*7)])
+ }else{
+ const sweep=(curtain?.015:.007)*(1-outer)-.005*outer
+ path.push([x+sweep*sign,tip-.008*rand(),z-.006-back*u-.015*outer])
+ }
+ strip(path,.0024+rand()*.0034,.69+rand()*.77)
+ if(k%3!==0){
+ const off=rand()*.0035
+ strip(path.map(([a,b,c],j)=>[a+.003*sin(phase+j+u*13),b+(j<3?.002:-off*(j-2)),c+.0017]),.0009+rand()*.001,.84+rand()*.94)
+ }
+ }
+ }
+ const locks=new T.BufferGeometry()
+ for(const [name,array,size] of [['position',pts,3],['uv',uv,2],['color',colors,3]])locks.setAttribute(name,new T.Float32BufferAttribute(array,size))
+ locks.setIndex(indices)
+ const strand=hair.clone();strand.vertexColors=true;strand.map=strandMap;strand.alphaTest=.32;strand.roughness=.7;strand.alphaToCoverage=true
+ strand.color.multiplyScalar(1.82)
+ const hairCards=new T.Mesh(locks,strand)
+ // Raise the crown with the skull while leaving the ends of long hair at the collar.
+ const locksPos=locks.attributes.position
+ for(let i=0;i<locksPos.count;i++){
+ const y=locksPos.getY(i)
+ const z=locksPos.getZ(i)
+ // Taper short back sections in towards the nape.
+ const nape=(f&&length>.04?.23:1)*(1-T.MathUtils.smoothstep(y,.024,.13))*(1-T.MathUtils.smoothstep(z,-.087,-.013))
+ const x=locksPos.getX(i)
+ const cap=(f?.033:.029)-.014*Math.min(1,(x/.079)**2)-.006*T.MathUtils.smoothstep(z,.04,.081)
+ locksPos.setXYZ(i,x*(1-.17*nape),y+cap*T.MathUtils.smoothstep(y,.123,.201),z*(1-.44*nape))
+ }
+ locks.computeVertexNormals()
+ group.add(hairCards)
+ actor.userData.lip.cards=hairCards
+ if([2,6,8,11,15,17,20,23,27,29].includes(id)){
+ const frame=new T.MeshStandardMaterial({color:id%2?0x544538:0x18191d,metalness:.4})
+ for(const s of [-1,1]){
+ const lens=new T.Mesh(new T.TorusGeometry(.026,.0011,8,40),frame)
+ lens.position.set(s*.032,.105,.101);lens.scale.set(.955,.63+.031*(id%5),1)
+ group.add(lens)
+ form(.066*s,.108,.052,.00135,.0015,.051,frame).rotation.y=-s*.17
+ form(.058*s,.108,.101,.004,.0018,.002,frame)
+ }
+ form(0,.108,.102,.009,.002,.002,frame)
+ }
+ const bind=group.getWorldScale(new V())
+ group.scale.set(size*(f?.975:1)/bind.x,size/bind.y,size/bind.z)
+ // Maintain chin clearance relative to the collar, including shorter torsos.
+ const collar=pos(b.LeftArm).y
+ const dy=T.MathUtils.clamp((collar-origin.y+.093*size)/bind.y,-.043,-.016)-(model===9?.012:0)
+ group.position.copy(new V(0,dy,model===15?.026:.004).applyQuaternion(group.quaternion))
+}
+
 // Shared walkable floor, sampled at 25 cm. Paths use only open tiles.
 function staffFloor(scene,desks,library,limits,resources){
  const W=197,N=W*134,grid=new Uint8Array(N),team=[]
@@ -921,12 +1419,7 @@ function staffFloor(scene,desks,library,limits,resources){
  if(!o.isMesh)return
  o.castShadow=false;o.frustumCulled=false
  o.material=o.material.clone()
- if(/Outfit_Top|avaturn_look/.test(o.name)){
- o.material.color.set([0xfff0dd,0x91b9b0,0xc5cddc,0xaccafb,0xf4ada9,0xc6aee2][(i+variation)%6])
- if(variation&&model!==15){o.material.emissive.set([0x091628,0x291419,0x13261e,0x231923,0x14232e][i%5]);o.material.emissiveIntensity=.78}
- }
- if(/Outfit_Bottom/.test(o.name))o.material.color.set([0x97a5c3,0xb8b3a7,0x5b615e,0xffffff][i%4])
- if(/hair/i.test(o.name))o.material.color.set([0x352825,0x60493c,0x231d21,0x463738][variation%4])
+ if(o.name==='GTK_Outfit')o.material.color.set([0xffffff,0xf1f5ff,0xffebde,0xe1e9e6][variation%4])
  })
  dressPortrait(actor,resources.bank,model,d.profile,female?num:num+(i>14?1:0))
  scene.add(actor)
@@ -1255,23 +1748,22 @@ function inspectionFocus(){
 }
 export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel){
  const loader=new GLTFLoader()
- const person=figure(1),shapes=null
- const [{scene:left},{scene:right},takes]=await Promise.all([
- ...['left.glb','right.glb'].map(f=>loader.loadAsync('/assets/'+f)),fetch('/assets/motion.json').then(r=>r.json())])
+ const [{scene:left},{scene:right},takes,shapes]=await Promise.all([
+ ...['left.glb','right.glb'].map(f=>loader.loadAsync('/assets/'+f)),fetch('/assets/motion.json').then(r=>r.json()),loadSpectators(),loadWardrobe()])
+ const person=figure(1,true)
  const drawHands=playerHands([left,right],drink,tumbler(),takes)
 
  let focus
  const reflect=await reflectedPlayer(person,mirror,scene,drink,takes,shapes)
  const library=new Map([0,1,2,6,7,9,10,11,13,14,15].map(id=>[id,figure(id)]))
- const bank=null
+ await document.fonts.load('590 178px Manrope')
+ const bank={userData:{shapes,ink:uniformPrints(library)}}
  const alex=clone(library.get(7))
  const b=bones(alex)
  alex.traverse(o=>{
  if(!o.isMesh)return
  
  o.material=o.material.clone()
- if(o.name.includes('Outfit_Bottom'))o.material.color.set(0x303e58)
- if(o.name.includes('Outfit_Top'))o.material.color.set(0x7894b2)
  o.castShadow=true;o.frustumCulled=false
  })
  // The head, neck and torso share the original skinned skeleton.
@@ -1759,6 +2251,8 @@ function handContact(body){
  if(!shaft){body.geometry=base;return}
  body.geometry=weapon?(gun??=base.clone()):(fitted??=base.clone())
  const attr=body.geometry.attributes.position
+ const pair=Array.isArray(shaft)?shaft:null
+ if(pair)shaft=pair[0]
  shaft.updateWorldMatrix(true,false)
  body.updateWorldMatrix(true,false)
  transform.copy(shaft.matrixWorld).invert().multiply(body.matrixWorld).multiply(body.bindMatrixInverse)
@@ -1771,9 +2265,14 @@ function handContact(body){
  mag.updateWorldMatrix(true,false)
  transform.copy(mag.matrixWorld).invert().multiply(body.matrixWorld).multiply(body.bindMatrixInverse)
  }
- for(const pass of contact?['support','trigger']:['normal']){
+ for(const pass of pair?['left','right']:contact?['support','trigger']:['normal']){
  if(pass==='trigger')transform.copy(shaft.matrixWorld).invert().multiply(body.matrixWorld).multiply(body.bindMatrixInverse)
- const active=pass==='support'?supportIds:!weapon?ids:contact?rightIds:gripIds
+ if(pair){
+ shaft=pair[pass==='left'?0:1]
+ shaft.updateWorldMatrix(true,false)
+ transform.copy(shaft.matrixWorld).invert().multiply(body.matrixWorld).multiply(body.bindMatrixInverse)
+ }
+ const active=pair?(pass==='left'?supportIds:rightIds):pass==='support'?supportIds:!weapon?ids:contact?rightIds:gripIds
  for(const i of active){
  mix.elements.fill(0)
  for(let j=0;j<4;j++){
@@ -1786,7 +2285,12 @@ function handContact(body){
  mix.premultiply(transform).multiply(body.bindMatrix)
  p.fromBufferAttribute(position,i).applyMatrix4(mix)
  let adjust=false
- if(pass==='support'){
+ if(pair){
+ const distance=Math.hypot(p.y,p.z)
+ if(distance<.012&&distance>0&&Math.abs(p.x)<.095){
+ p.y*=.012/distance;p.z*=.012/distance;adjust=true
+ }
+ }else if(pass==='support'){
  // Separate the curling fingertips from the moving magazine in its own frame.
  const rifle=weapon.rifle,depth=rifle?.163:.114
  const lip=Math.max(0,-p.y/depth-.21)
@@ -1842,7 +2346,53 @@ function handContact(body){
  }
 }
 async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
- const head=portrait(1,1)
+ const tex=new T.TextureLoader()
+ const [driver,face,normal,eyebrows,hair,eye,iris]=await Promise.all([
+ new GLTFLoader().loadAsync('/assets/driver.glb'),
+ ...['','Normal','Brow','Hair','Eye','Iris'].map(n=>tex.loadAsync('/assets/driver'+n+'.jpg'))
+ ])
+ for(const map of [face,normal,eyebrows,hair,eye,iris])map.flipY=false
+ for(const map of [face,eye,iris])map.colorSpace=T.SRGBColorSpace
+ shapes.detailMap=normal;shapes.eyeMap=iris
+ const head=driver.scene
+ head.scale.setScalar(.00955);head.position.set(0,.09,.009)
+ // Fit the imported neck base beneath the skinned shirt collar.
+ const faceGeometry=head.getObjectByName('MI_Face').geometry
+ const fp=faceGeometry.attributes.position
+ for(let i=0;i<fp.count;i++){
+ const fit=T.MathUtils.smoothstep(-fp.getY(i),13.8,20)
+ fp.setXYZ(i,fp.getX(i)*(1-.29*fit),fp.getY(i),fp.getZ(i)-Math.max(0,fp.getZ(i))*.71*fit+Math.max(0,-fp.getZ(i))*.67*fit)
+ }
+ faceGeometry.computeVertexNormals()
+
+ const material=opts=>new T.MeshStandardMaterial(opts)
+ const eyes=material({map:eye,roughness:.26})
+ eyes.onBeforeCompile=shader=>{
+ shader.uniforms.iris={value:iris}
+ shader.fragmentShader='uniform sampler2D iris;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+ #include <map_fragment>
+ vec2 d=vMapUv-vec2(.5);
+ float r=length(d);
+ vec3 pigment=texture2D(iris,d*3.1+.5).rgb*2.5;
+ pigment=mix(vec3(.004),pigment,smoothstep(.045,.058,r));
+ diffuseColor.rgb=mix(pigment,diffuseColor.rgb,smoothstep(.139,.157,r));
+ diffuseColor.rgb+=vec3(.68)*(1.-smoothstep(.009,.025,length(d-vec2(.045,-.06))));
+ `)
+ }
+ const mats={
+ MI_Face:material({map:face,normalMap:normal,normalScale:new T.Vector2(.55,-.55),roughness:.62}),
+ MI_EyeL:eyes,MI_EyeR:eyes,MI_Teeth_Baked:material({color:0xb0a498}),
+ M_Brow:material({color:0x34211c,alphaMap:eyebrows,side:T.DoubleSide,alphaTest:.27}),
+ M_Hair:material({color:0x241916,alphaMap:hair,side:T.DoubleSide,alphaTest:.12,roughness:.76}),
+ M_Shell:material({color:0x211916,roughness:.79})}
+ // The card coverage is packed into red in both driver atlases.
+ for(const mat of [mats.M_Hair,mats.M_Brow]){
+ mat.onBeforeCompile=shader=>{
+ shader.fragmentShader=shader.fragmentShader.replace('#include <alphamap_fragment>','diffuseColor.a *= texture2D(alphaMap, vAlphaMapUv).r;')
+ }
+ }
+ mats.MI_Face.color.setRGB(1.1,1.19,1.26)
+ head.traverse(o=>{if(o.isMesh)o.material=mats[o.name]})
  const player=clone(person),b=bones(player),neck=new T.Group()
  b.Head.add(neck);neck.quaternion.copy(b.Head.getWorldQuaternion(new Q()).invert())
  player.traverse(o=>{
@@ -1853,11 +2403,33 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  if(o.name.includes('Bottom'))o.material.color.set(0x1e2130)
  if(o.name.includes('Body'))o.material.color.set(0xfff4ef)
  })
+ const nailBones=[]
+ for(const side of ['Left','Right']){
+ for(const [i,f] of ['Thumb','Index','Middle','Ring','Pinky'].entries()){
+ const k=side+'Hand'+f
+ nailBones.push([b[k+3],b[k+4],new V(0,0,-1),[.013,.0106,.011,.0098,.0084][i]])
+ }
+ }
+ player.updateMatrixWorld(true)
+ const nailFit=manicure(player.getObjectByName('GTK_Body'),nailBones,true)
+ const fitHand=handContact(player.getObjectByName('GTK_Body'))
  neck.add(head)
- const nailFit=()=>{},fitHand=handContact(player.getObjectByName('Wolf3D_Body'))
- const jacket=player.getObjectByName('Wolf3D_Outfit_Top');jacket.material.color.set(0x48657c)
  player.scale.setScalar(.938)
  scene.add(player);drink.avatar=player
+ // Keep the neck seam inside the moving shirt, even when the head turns.
+ const neckBase=[]
+ const neckSurface=head.getObjectByName('MI_Face')?.geometry.attributes.position
+ player.updateMatrixWorld(true)
+ if(neckSurface)for(let i=0;i<neckSurface.count;i++){
+ const v=new V().fromBufferAttribute(neckSurface,i)
+ if(v.y>=-13.5)continue
+ const blend=T.MathUtils.smoothstep(-v.y,13.5,17.4)
+ const fit=player.worldToLocal(head.localToWorld(v.clone()))
+ fit.z=T.MathUtils.clamp(fit.z,-.04,.029)
+ fit.x=T.MathUtils.clamp(fit.x,-.05,.05)
+ neckBase.push([i,v,b.Spine2.worldToLocal(player.localToWorld(fit)),blend])
+ }
+ const fitMatrix=new T.Matrix4(),tmp=new V()
  const rest={}
  for(const [name,o] of Object.entries(b))rest[name]=o.quaternion.clone()
  const weights=[weight(),weight()],waterCup=tumbler()
@@ -1965,6 +2537,13 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const lead=pos(b.Head).sub(cam.position).dot(ahead)+.128
  player.position.addScaledVector(ahead,-Math.max(0,lead)*smooth(squat,0,.43))
  }
+ head.updateWorldMatrix(true,false)
+ fitMatrix.copy(head.matrixWorld).invert().multiply(b.Spine2.matrixWorld)
+ for(const [i,bind,fit,blend] of neckBase){
+ tmp.copy(fit).applyMatrix4(fitMatrix).lerp(bind,1-blend)
+ neckSurface.setXYZ(i,tmp.x,tmp.y,tmp.z)
+ }
+ if(neckSurface)neckSurface.needsUpdate=true
  const age=a?.age||0
  const reach=wash?T.MathUtils.smoothstep(age,0,.55)*(1-T.MathUtils.smoothstep(age,5.45,6)):0
  const food=a?.type==='eat'&&third?a.foodView.clone().applyQuaternion(cam.quaternion).add(cam.position):null
@@ -2028,7 +2607,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const q=orient(dir,local(new V(-s,0,0)).applyAxisAngle(dir,-s*flex*.82))
  const bell=weights[s===1?0:1]
  if(a.kg)bell.setWeight(a.kg)
- bell.position.copy(pos(wrist)).add(new V(0,.0695,.058).applyQuaternion(q))
+ bell.position.copy(pos(wrist)).add(new V(0,.084,.036).applyQuaternion(q))
  bell.quaternion.copy(q)
  }else{
  const u=drink.elapsed,rise=smooth(u,0,.72)*(1-smooth(u,1.3,1.82))
@@ -2048,14 +2627,20 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  waterCup.pour(drink.kind,1-smooth(u,.56,1.34),t)
  }
  const effort=lifting?.5-.5*Math.cos((a.releaseAt??age)*Math.PI):Math.sin(Math.PI*clamp(drink.elapsed/1.86,0,1))
- if(lifting)joint('HandThumb2').rotateX(.06+.003*effort)
+ if(lifting){
+ const frame=wrist.getWorldQuaternion(new Q())
+ const thumb=joint('HandThumb1')
+ aim(thumb,joint('HandThumb2'),new V(-s*.52,.54,.78).applyQuaternion(frame))
+ aim(joint('HandThumb2'),joint('HandThumb3'),new V(s*.22,.53,.83).applyQuaternion(frame))
+ aim(joint('HandThumb3'),joint('HandThumb4'),new V(s*.62,.74,.19).applyQuaternion(frame))
+ }
  else joint('HandThumb2').rotateX(.025)
  const squeeze=lifting?[.077,.14,.09,.116]:[.05,.11,.066,.112]
  for(const [i,finger] of ['Index','Middle','Ring','Pinky'].entries()){
  for(let n=1;n<=3;n++){
  const key=side+'Hand'+finger+n
  b[key].quaternion.copy(rest[key])
- const angle=(lifting?[.51,.9,.54]:[.57,.53,.45])[n-1]
+ const angle=(lifting?[.86,1.27,.69]:[.57,.53,.45])[n-1]
  b[key].rotateX(angle+(squeeze[i]+.006*effort)*(n===1?1:.52))
  }
  }
@@ -2200,7 +2785,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  if(activity)locomotion(player,b,legs,g,belt?.306:(drink.air||0),activity*strafe-pivot)
  else if(!wash&&!seated){
  const floor=belt?.306:0
- const sole=Math.min(...['Left','Right'].flatMap(n=>[pos(b[n+'Foot']).y-.11,pos(b[n+'ToeBase']).y-.036]))
+ const sole=Math.min(...['Left','Right'].flatMap(n=>[pos(b[n+'Foot']).y-.077,pos(b[n+'ToeBase']).y-.009]))
  const knee=Math.min(pos(b.LeftLeg).y,pos(b.RightLeg).y)-.079
  const support=crawl?Math.min(sole,knee):sole
  player.position.y+=(drink.air||0)+floor-support
@@ -2222,7 +2807,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  if(drink.gear&&!drink.gear.firearm)toolPose(cam,drink,b,rest,local,third,t,activity)
  if(!drink.gear?.firearm){
  player.updateMatrixWorld(true)
- fitHand(drink.gear?.id===0?drink.gear.item:null)
+ fitHand(third&&lifting?weights:drink.gear?.id===0?drink.gear.item:null)
  nailFit()
  }
  if(drink.gear?.firearm){
