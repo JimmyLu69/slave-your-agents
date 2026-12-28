@@ -22,7 +22,7 @@ try{
  await once(server.stdout,'data')
  assert.equal((await get('/')).status,200)
  assert.equal((await get('/.env')).status,404)
- const wardrobe=await get('/assets/gtk-wardrobe.bin')
+ const wardrobe=await get('/assets/office-wardrobe.bin')
  assert.equal(wardrobe.status,200)
  const {joints,hands,shoes,outfits}=await new Response(wardrobe.body.pipeThrough(new DecompressionStream('gzip'))).json()
  assert.equal(hands.length,2)
@@ -36,7 +36,7 @@ try{
   assert(g.w.every(k=>k>=0&&k<=255))
  }
  assert(outfits.every(g=>g.w.length>10000))
- for(const asset of ['driver.glb','gtk-people.bin','driverNormal.jpg']){
+ for(const asset of ['driver.glb','office-people.bin','driverNormal.jpg']){
   const response=await get('/assets/'+asset)
   assert.equal(response.status,200)
   await response.body.cancel()

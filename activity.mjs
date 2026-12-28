@@ -1,3 +1,4 @@
+import {conversations} from './conversation.mjs'
 import {readdir,stat,open,readFile,realpath} from 'node:fs/promises'
 import {join,basename} from 'node:path'
 import {homedir} from 'node:os'
@@ -61,7 +62,7 @@ async function codex(file,info,cache){
  if(start===floor)break
  end=start+256
  }
- const retain=turn&&prior?.thread===thread&&prior?.value
+ const retain=turn&&(prior?.thread===thread&&prior?.value||desktop&&thread&&await stat(cwd).then(d=>d.isDirectory(),()=>false))
  const value=active||retain?{busy:active,...desktop&&{desktop:true},id:thread?hash('codex:'+thread):hash(file),provider:'Codex',...modelTag(model),project:await directory(cwd)}:null
  cache.set(file,{value,thread,turn,time:info.mtimeMs,size:info.size})
  return value
@@ -75,7 +76,7 @@ async function claude(file,managed){
  return {id:hash('claude:'+data.sessionId+':'+data.pid),provider:'Claude',...modelTag(data.model),project:await directory(data.cwd)}
 }
 export function activities(cwd,home=homedir(),managed=()=>false){
- const cache=new Map()
+ const cache=new Map(),feed=conversations()
  let targets=new Map()
  let latest,until=0
  async function snapshot(){
@@ -89,7 +90,7 @@ export function activities(cwd,home=homedir(),managed=()=>false){
  for(const f of await files(join(home===homedir()&&process.env.CODEX_HOME||join(home,'.codex'),'sessions'),3,'.jsonl')){
  try{
  const info=await stat(f)
- if(Date.now()-info.mtimeMs>15*60*1000)continue
+ if(Date.now()-info.mtimeMs>60*60*1000)continue
  seen.add(f)
  const a=await codex(f,info,cache)
  if(a){
@@ -97,17 +98,19 @@ export function activities(cwd,home=homedir(),managed=()=>false){
   if(turn&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(thread)){
    const version=hash([thread,turn,a.project.key,'queue'].join('/'))
    next.set(a.id,{file:f,thread,turn,version,desktop:a.desktop})
-   agents.push({...a,ref:thread.slice(-8),interrupted:turn.startsWith('turn_aborted')})
+   const detail=await feed.read(f,a.id,info,a.busy).catch(()=>({updatedAt:info.mtimeMs}))
+   agents.push({...a,...detail,ref:thread.slice(-8),interrupted:turn.startsWith('turn_aborted')})
   }else agents.push(a)
  }
  }catch{}
  }
  }
  for(const file of cache.keys())if(!seen.has(file))cache.delete(file)
+ feed.prune(next)
  targets=next
  return {local,agents:agents.sort((a,b)=>a.id.localeCompare(b.id))}
  }
- const list=()=>{if(!latest||Date.now()>until){until=Date.now()+4000;latest=snapshot()}return latest}
+ const list=()=>{if(!latest||Date.now()>until){until=Date.now()+2200;latest=snapshot()}return latest}
  list.version=id=>targets.get(id)?.version
  list.target=(id,version)=>{
   const t=targets.get(id)
@@ -128,7 +131,7 @@ export function activities(cwd,home=homedir(),managed=()=>false){
   const entry=targets.get(id)
   if(!entry||entry.version!==version)return
   const {file,thread,turn}=entry,info=await stat(file)
-  if(Date.now()-info.mtimeMs>15*60*1000)return
+  if(Date.now()-info.mtimeMs>60*60*1000)return
   const current=await codex(file,info,cache)
   if(current?.id===id&&turn===cache.get(file)?.turn&&hash([thread,turn,current.project.key,'queue'].join('/'))===version)return thread
   until=0

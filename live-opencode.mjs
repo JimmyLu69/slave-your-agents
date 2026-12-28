@@ -1,3 +1,4 @@
+import {picture,preview,visibleText} from './conversation.mjs'
 import {hash,directory} from './activity.mjs'
 import {isAbsolute} from 'node:path'
 
@@ -30,7 +31,29 @@ export function liveOpenCode(address,username,password){
    try{
     const [sessions,status]=await Promise.all([api('/session?limit=100'),api('/session/status')])
     const rows=await Promise.all(sessions.map(s=>row(s,status)))
-    known=new Map(rows.filter(Boolean).map(r=>[r.public.id,r]))
+    const next=new Map(rows.filter(Boolean).map(r=>[r.public.id,r]))
+    if(process.env.SYA_PREVIEWS!=='off'){
+     const work=[...next.values()]
+     for(let i=0;i<work.length;i+=5)await Promise.all(work.slice(i,i+5).map(async r=>{
+      const t=r.public,old=known.get(t.id)
+      if(old?.detail&&old.public.version===t.version&&!t.busy)r.detail=old.detail
+      else try{
+       const items=await api('/session/'+r.session+'/message?limit=12&directory='+encodeURIComponent(r.dir))
+       const messages=[]
+       for(const {info,parts} of items){
+        if(!['assistant','user'].includes(info.role))continue
+        const at=info.time?.created
+        const text=visibleText(parts.filter(p=>p.type==='text'&&!p.synthetic&&!p.ignored).map(p=>p.text).join('\n'))
+        const file=parts.findLast(p=>p.type==='file'&&p.url?.startsWith('data:image/'))
+        const image=file&&picture(t.id,file.url,at)
+        if(text||image)messages.push({role:info.role,text,at,image})
+       }
+       r.detail=preview(messages,messages.at(-1)?.at,messages.findLast(m=>m.image)?.image)
+      }catch{r.detail=old?.detail}
+      Object.assign(t,r.detail)
+     }))
+    }
+    known=next
    }catch{known.clear()}
    return [...known.values()].map(r=>r.public)
   },

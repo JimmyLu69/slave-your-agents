@@ -14,8 +14,7 @@
 
 ## Other assets
 
-* The GTK developer has permitted this project to include the adapted GTK driver and crowd models. The MIT code license does not relicense third-party source art.
-* GTK / Project Apex. Driver head and hair from GTKDriver/Head, converted to driver.glb with JPEG materials. Individual staff use GTK Portrait07 head and hair meshes. Three outfits, hands and shoes from BaoshanPeople.apg are converted into gtk-wardrobe.bin with office proportions, spine and finger weights. See [model credits](assets/gtk-people-CREDITS.txt) for MakeHuman hm08 (CC0) and Lee Perry-Smith (CC BY 3.0) attribution.
+* The office character models are used with the developer's permission. Employee portraits, clothing, hands and shoes were adapted for the office rigs. The MIT code license does not relicense third-party source art. See [model credits](assets/office-people-CREDITS.txt) for MakeHuman hm08 (CC0) and Lee Perry-Smith (CC BY 3.0) attribution.
 * First-person hands use [WebXR generic-hand](https://github.com/immersive-web/webxr-input-profiles) under [MIT](assets/webxr-LICENSE.md).
 * Office textures from Poly Haven under CC0 — [parquet](https://polyhaven.com/a/herringbone_parquet), [terrazzo](https://polyhaven.com/a/terrazzo_tiles), [veneer](https://polyhaven.com/a/white_oak_veneer).
 * The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. Runtime joint directions sampled from [CMU BVH](https://github.com/una-dinosauria/cmu-mocap/tree/master/data) sequences 07_01, 09_01, 22_14, 49_02, 79_38, 79_90, 79_93 and 111_03. No raw recordings included.

@@ -1,3 +1,4 @@
+import {picture,preview,visibleText} from './conversation.mjs'
 import {connect,input} from './codex-link.mjs'
 import {hash,directory} from './activity.mjs'
 
@@ -5,7 +6,7 @@ import {hash,directory} from './activity.mjs'
 // transcript PID as a control target or resume it in another app-server.
 export function liveCodex(cwd,enabled,open=connect){
  let socket,retry=0,polling
- const known=new Map(),pending=new Set()
+ const known=new Map(),pending=new Set(),previews=new Map()
  async function read(link,threadId){
   const params={threadId,includeTurns:false}
   const {thread}=await link.call('thread/read',params)
@@ -44,6 +45,7 @@ export function liveCodex(cwd,enabled,open=connect){
    if(link!==socket)return []
    known.clear()
    for(const r of records)known.set(r.public.id,r)
+   for(const id of previews.keys())if(!known.has(id))previews.delete(id)
    return records.map(r=>r.public)
   }catch{
    retry=Date.now()+30000;socket?.close();socket=null
@@ -54,6 +56,35 @@ export function liveCodex(cwd,enabled,open=connect){
   async list(){
    polling??=refresh().finally(()=>{polling=null})
    return polling
+  },
+  // Only for loaded threads without a readable local conversation. Keep
+  // control checks independent of reading messages or provider support.
+  async details(id,version){
+   const saved=known.get(id),link=socket
+   if(!link||!saved||saved.public.version!==version||process.env.SYA_PREVIEWS==='off')return
+   const old=previews.get(id)
+   if(old?.version===version&&(!saved.public.busy||old.until>Date.now()))return old.detail
+   const {data}=await link.call('thread/turns/list',{threadId:saved.threadId,limit:1,sortDirection:'desc',itemsView:'full'})
+   const turn=data?.[0]
+   if(link!==socket||saved!==known.get(id)||turn?.id!==saved.turn||!Array.isArray(turn.items))return
+   const messages=[]
+   let image
+   for(const item of turn.items){
+    const user=item.type==='userMessage'
+    if(!user&&item.type!=='agentMessage'&&item.type!=='imageGeneration')continue
+    const at=item.completedAtMs||item.startedAtMs||(user?turn.startedAt:turn.completedAt||turn.startedAt)*1000||0
+    const parts=user&&Array.isArray(item.content)?item.content:[]
+    const text=visibleText(user?parts.filter(p=>p.type==='text').map(p=>p.text).join('\n'):item.text)
+    const src=user?parts.findLast(p=>p.type==='image')?.url:item.type==='imageGeneration'?item.result:null
+    const photo=src&&picture(id,src,at)
+    if(photo)image=photo
+    if(text||photo)messages.push({role:user?'user':'assistant',text,at,image:photo||undefined})
+   }
+   if(!messages.length)return
+   const detail=preview(messages,messages.at(-1).at,image)
+   detail.messages=messages.slice(-16)
+   previews.set(id,{version,until:Date.now()+2000,detail})
+   return detail
   },
   async control(id,action,text,version){
    const saved=known.get(id),link=socket

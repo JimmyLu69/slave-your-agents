@@ -84,7 +84,7 @@ export function externalSessions(cwd,available,managed){
     Object.assign(t,{version,control:true,mode:'queue',desktopStop:!!route,stopOnly:!queueOK})
     next.set(a.id,queue)
    }
-   if(t.busy||version)agents.set(a.id,t)
+   if(t.busy||version||a.desktop&&a.ref)agents.set(a.id,t)
   }
   lists.forEach((list,i)=>{
    for(const a of list){
@@ -98,6 +98,13 @@ export function externalSessions(cwd,available,managed){
     if(a.control)next.set(a.id,sources[i])
    }
   })
+  const unread=[...agents.values()].filter(a=>!a.messages?.length&&next.get(a.id)?.details)
+  for(let i=0;i<unread.length;i+=4){
+   await Promise.all(unread.slice(i,i+4).map(async a=>{
+    const detail=await next.get(a.id).details(a.id,a.version).catch(()=>null)
+    if(detail)Object.assign(a,detail)
+   }))
+  }
   routes=found
   owners=next
   busy=new Set([...agents.values()].filter(t=>t.busy).map(t=>t.id))

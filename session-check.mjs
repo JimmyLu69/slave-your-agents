@@ -51,6 +51,12 @@ try{
     return {thread:{id:p.threadId,cwd,preview:'private',status:{type:turn?'active':'idle'}}}
    }
    if(method==='thread/turns/list'){
+    if(p.itemsView==='full')return {data:[{id:turn||'prior',items:[
+     {type:'userMessage',content:[{type:'text',text:'show '+p.threadId}]},
+     {type:'commandExecution',command:'private'},
+     {type:'reasoning',text:'private'},
+     {type:'agentMessage',text:'reply to '+turn}
+    ]}]}
     assert.equal(p.itemsView,'notLoaded')
     return {data:[{id:turn||'prior',status:turn?'inProgress':'interrupted'}]}
    }
@@ -62,6 +68,13 @@ try{
  assert.equal(agents.length,2)
  assert(!JSON.stringify(agents).includes('private'))
  const [one,two]=agents
+ if(process.env.SYA_PREVIEWS!=='off'){
+  const detail=await link.details(two.id,two.version)
+  assert.equal(detail.messages.length,2)
+  assert.equal(detail.messages[1].text,'reply to two')
+  assert(!JSON.stringify(detail).includes('private'))
+  assert.equal(await link.details(two.id,'wrong-version'),undefined)
+ }
  await link.control(two.id,'steer','next',two.version)
  await link.control(one.id,'stop','',one.version)
  assert.equal(calls[0][1].expectedTurnId,'two')

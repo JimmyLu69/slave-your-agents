@@ -7,7 +7,7 @@
     "setup": "node launch.mjs",
     "test:live": "node live-check.mjs",
     "test:browser": "node browser-check.mjs",
-    "test": "node activity-check.mjs && node session-check.mjs && node bridge-check.mjs && node desktop-check.mjs && node smoke.mjs"
+    "test": "node conversation-check.mjs && node activity-check.mjs && node session-check.mjs && node bridge-check.mjs && node desktop-check.mjs && node smoke.mjs"
   },
   "keywords": [],
   "author": "",

@@ -161,9 +161,12 @@ body.caseView :is(header,footer,#note,#guide,#prompt){display:none}
 #ammo.low b{color:#ffb084}
 #ammo:after{content:'';display:block;height:2px;background:linear-gradient(90deg,#fff var(--level),#ffffff32 var(--level))}
 
+#guide [data-meeting]{background:#23614d;color:#fff}
+.gathered #styleDesk,.gathered #vinylOpen{display:none}
+@media(max-width:660px){.boardTop [data-meeting]{display:none}}
 </style>
 <div id="ammo" hidden><b></b><small></small></div>
-<header><div><b>Slave Your Agents</b></div><span id="clock"></span><span id="state">连接中</span></header>
+<header><div><b>Slave Your Agents</b></div><span id="clock"></span><button id="state" title="打开 Agent 工作台 · Tab">连接中</button></header>
 <style>
 #vinyl{width:min(405px,82vw);border:1px solid #ffffff20;border-radius:20px;background:#202021;color:#fffaf0;padding:26px;box-shadow:0 24px 90px #0006}
 #vinyl::backdrop{background:#1119235e}
@@ -197,30 +200,87 @@ body:has(#deskStyles[open])>:not(canvas,style,script,#deskStyles){visibility:hid
 #deskStyles #saveDesk:hover{background:#335f51}
 @media(max-width:600px),(max-height:620px){#deskStyles{padding:10px;bottom:6px}#deskSamples{gap:4px;margin:7px 0}#deskSamples small,#deskCaption{display:none}#deskSamples i{width:28px}#deskStyles #resetDesk{margin-right:auto}#deskStyles button,#deskStyles select{font-size:12px;padding:6px}}
 
-aside:not([hidden]){gap:12px;width:min(510px,calc(100% - 28px));padding:20px;background:#232521fa}
-aside [hidden],#error:empty,#taskRows:empty{display:none!important}
-aside h2{font-size:20px}
-aside button{padding:8px 12px;font-size:13px}
-.sessionBar{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#state{background:#152923eb;padding:9px 14px;border:1px solid #ffffff30;border-radius:9px;font-weight:600;box-shadow:0 4px 16px #0002;color:#fff}
+#state:hover{background:#205443}
+aside:not([hidden]){display:grid;grid-template-rows:auto minmax(0,1fr);inset:0;margin:auto;width:min(1050px,96vw);height:min(796px,93vh);gap:0;padding:0;overflow:hidden;box-shadow:0 28px 90px #101f2055,0 0 0 100vmax #0c171958;border:1px solid #fff9;border-radius:18px;background:#fdfdfa;color:#1e302d;z-index:15;text-shadow:none}
+aside[hidden],aside [hidden],#error:empty,#receipt:empty{display:none!important}
+aside.full:not([hidden]){width:98vw;height:97vh}
+aside :is(button,input,textarea,select){color:inherit;font:inherit}
+aside small,#agentInfo{font-size:12px;letter-spacing:0;color:#667571;line-height:1.55}
+aside button{padding:8px 12px;font-size:13px;background:#fff;border:1px solid #dce2dc;border-radius:8px;font-weight:600;transition:background .12s}
+aside button:hover{filter:none;background:#e7eee9;border-color:#c7d5cb}
+aside button:focus-visible,aside input:focus-visible{outline:2px solid #448c75;outline-offset:1px}
+aside .primary{background:#194e40;color:#fff;border-color:#194e40}
+aside .primary:hover{background:#236550}
+.boardTop,.boardActions,.agentLine,.taskMeta,#taskTabs,#dispatch,#filters{display:flex;align-items:center;gap:8px}
+.boardTop{padding:17px 21px;border-bottom:1px solid #dfe5df;gap:12px}
+.boardTop h2{font-size:19px;letter-spacing:.1px}
+.boardTop svg{width:28px;height:28px}
 #newTask{margin-left:auto}
-#close{border:0;padding:3px 7px;font-size:23px;background:none}
-#taskRows{max-height:min(30vh,300px);min-height:86px;flex:none;overflow:auto;scrollbar-width:thin;border-block:1px solid #ffffff1f;padding:0 3px 8px 0}
-#taskRows small{display:block;color:#c1bba8;padding:10px 8px 6px;font-size:12px}
-#taskRows button{display:grid;width:100%;align-items:center;grid-template-columns:105px 1fr auto;text-align:left;gap:9px;background:transparent;border:1px solid transparent;padding:8px}
-#taskRows button:hover{background:#ffffff0b}
-#taskRows button[aria-pressed=true]{background:#39423a;border-color:#8bab8c75}
-#taskRows span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#taskRows span:last-child{font-size:12px;color:#bbb9ae}
-#taskRows .running span:last-child{color:#a0dfb7}
-#dispatch{display:flex;gap:12px}
-#dispatch label{flex:1;min-width:0;color:#c8c5bd;font-size:12px}
-#dispatch select{display:block;width:100%;background:#30332f;color:white;padding:10px 7px;border-radius:7px;border:1px solid #ffffff32;margin-top:5px;font-size:14px}
-#taskTitle{display:block;overflow-wrap:anywhere;max-height:4.1em;overflow:auto}
-#path{margin:4px 0}
-aside textarea{min-height:78px;flex:none}
-#closeTask{margin-left:auto}
-#taskTabs{border-top:1px solid #ffffff1f;padding-top:10px}
-aside pre{min-height:112px}
+#close,#expandBoard{background:transparent;border:0;padding:4px 8px;font:22px/1.2 Manrope}
+#expandBoard{font-size:18px}
+#close:hover,#expandBoard:hover{background:#e8eeea}
+#boardBody{display:grid;grid-template-columns:34% minmax(0,1fr);min-height:0}
+#agentList,#taskDetail{min-height:0;min-width:0;display:flex;flex-direction:column}
+#agentList{background:#f2f4ef;border-right:1px solid #dfe5df;padding:17px 12px 0}
+#filters{gap:4px;margin:0 2px 12px}
+#filters button{padding:7px 6px;flex:1;border:0;background:none;white-space:nowrap;color:#54645e;font-size:12px}
+#filters button[aria-pressed=true]{background:#244f42;color:white}
+#filters button:hover:not([aria-pressed=true]){background:#e3e9e2}
+#agentSearch{background:#fff;border-radius:9px;padding:10px 12px;border:1px solid #dce2d9;font-size:13px;margin:0 2px 7px}
+#taskRows{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:0 2px 18px;scrollbar-color:#c5d0c8 transparent}
+#taskRows small{display:block;color:#586b62;padding:15px 6px 8px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#taskRows button{display:block;width:100%;text-align:left;background:transparent;border:1px solid transparent;padding:12px;border-radius:11px;margin-bottom:4px}
+#taskRows button:hover{background:#e7ece6}
+#taskRows button[aria-pressed=true]{background:white;border-color:#a9c4b6;box-shadow:0 2px 4px #1449340d}
+.agentLine{font-size:14px;line-height:1.3}
+.agentLine strong,.taskMeta>span:first-child,#path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.agentIcon{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:9px;background:#dbede5;color:#1f694e;font:700 14px Manrope}
+.agentIcon[data-provider=Claude]{background:#f4e3d8;color:#a45833}
+.agentIcon[data-provider=Gemini],.agentIcon[data-provider=DeepSeek]{background:#e1e7f3;color:#395ba1}
+.health{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none;color:#717d77;font-size:12px;font-weight:550}
+.health:before{content:'';width:7px;height:7px;background:#98a79f;border-radius:50%}
+.running .health{color:#187052}.running .health:before{background:#2d9b71;box-shadow:0 0 0 3px #20956718}
+.problem .health{color:#a5582f}.problem .health:before{background:#cf753a}
+.taskAbstract{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin:8px 0 9px;color:#384641;font-size:13px;font-weight:500;line-height:1.55}
+.taskMeta{justify-content:space-between;font-size:11px;font-weight:500;color:#6f7974}
+.taskMeta time{white-space:nowrap}
+#taskDetail{padding:20px 23px 18px;gap:12px;overflow:auto}
+#taskTitle{font-size:18px;line-height:1.5}
+#taskHeading{display:flex;gap:12px;align-items:center}
+#taskHeading .agentIcon{height:40px;width:40px;font-size:18px;border-radius:12px}
+#taskHeading>div{min-width:0;flex:1}
+#path{color:#6b7771;font:12px/1.6 Manrope,Microsoft YaHei;margin:2px 0 0}
+#taskTabs{border-bottom:1px solid #e1e7e0;gap:17px;flex-wrap:wrap}
+#taskTabs button{border:0;border-radius:0;border-bottom:2px solid transparent;background:none;color:#78827d;padding:8px 0}
+#taskTabs button.active,#taskTabs button:hover{color:#205944;border-color:#205944}
+#inspectAlex{margin-left:auto}
+#taskDetail pre{min-height:120px;font:14px/1.72 Manrope,Microsoft YaHei;scrollbar-width:thin;background:transparent;color:#283a33;border-radius:0;padding:3px 8px 4px 0;margin:0;overscroll-behavior:contain}
+#taskDetail pre.code{font:13px/1.7 Consolas,monospace;background:#1a2c28;color:#e8f1eb;padding:16px;border-radius:10px}
+.bubble{display:block;margin-bottom:19px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bubble:last-child{margin-bottom:0}
+.bubble small{display:block;margin:0 0 6px;color:#537365;font-weight:600}
+.bubble.user{text-align:right}
+.bubble.user>span{display:inline-block;text-align:left;max-width:92%;border-radius:14px 14px 3px 14px;background:#e6f1e9;padding:10px 14px}
+.bubble img{display:block;max-width:92%;max-height:218px;border-radius:10px;cursor:zoom-in;margin:8px 0;object-fit:contain}
+.bubble.user img{margin-left:auto}
+#dispatch{align-items:flex-start;flex-wrap:wrap;gap:12px}
+#dispatch label{flex:1;min-width:125px;color:#66756e;font-size:13px}
+#dispatch select{width:100%;background:#fff;color:#253a33;padding:10px 7px;border:1px solid #d5e1d9;border-radius:7px;margin-top:6px;font-size:14px}
+#output{color:#285a48;background:#eef3ed;border:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+#composer{flex:none;border:1px solid #cddad1;background:white;border-radius:13px;padding:10px 11px;box-shadow:0 2px 5px #253f3408}
+#composer:focus-within{border-color:#77a98f;box-shadow:0 0 0 3px #43836310}
+aside textarea{min-height:67px;max-height:25vh;flex:none;resize:vertical;background:transparent;border:0;outline:none;font:14px/1.55 Manrope,Microsoft YaHei;padding:3px}
+.boardActions{flex-wrap:wrap;gap:6px}
+#stop{color:#aa523e}#run,#steer{margin-left:auto}
+#error{color:#ac4d31;font-size:13px}#receipt{color:#22664f;font-size:12px}
+#agentInfo{display:block}
+#emptyTask{flex:1;display:grid;place-content:center;color:#7a8880;text-align:center;font-size:14px;line-height:2}
+@media(max-width:850px){#boardBody{grid-template-columns:310px minmax(0,1fr)}#taskDetail{padding:14px}#taskTabs{gap:9px}}
+@media(max-width:700px){#boardBody{display:flex;flex-direction:column;overflow:auto}#agentList{height:32vh;flex:none;padding:6px 10px 0}#filters{margin:0 0 4px}#agentSearch{margin-bottom:0;padding:7px}#taskDetail{flex:1;min-height:385px}.boardTop{padding:10px;gap:4px}.boardTop h2{font-size:15px}.boardTop svg,#expandBoard{display:none}#taskCount{font-size:10px}#taskDetail pre{min-height:130px}aside textarea{min-height:45px}.boardActions button{padding:7px}#taskRows small{padding-top:6px}}
+#guide [data-meeting]{background:#23614d;color:#fff}
+.gathered #styleDesk,.gathered #vinylOpen{display:none}
+@media(max-width:660px){.boardTop [data-meeting]{display:none}}
 </style>
 <dialog id="deskStyles" aria-label="办公桌款式">
  <div class="row"><strong>办公桌</strong><select id="deskStaff" aria-label="选择员工"></select></div>
@@ -242,37 +302,41 @@ aside pre{min-height:112px}
 <div><button data-pace="5">步行 5</button><button data-pace="9">慢跑 9</button><button data-pace="14">快跑 14</button><button id="beltStop">结束 E</button></div>
 </section>
 <button id="prompt"><kbd>E</kbd>　与 Alex 对话</button>
-<div id="guide"><button id="vinylOpen">黑胶</button><button id="graphics" title="点击切换画质">画质 · 中</button><button id="map">楼层导航　M</button><button id="projects">项目席位</button><button id="styleDesk">办公桌　B</button><button id="inspect">查验成果　I</button><button data-trip="咖啡">Alex 喝咖啡</button><button data-trip="饮水">饮水</button><button data-trip="休息">休息</button></div>
+<div id="guide"><button id="vinylOpen">黑胶</button><button id="graphics" title="点击切换画质">画质 · 中</button><button id="map">楼层导航　M</button><button data-meeting>全员会议　G</button><button id="projects">项目席位</button><button id="styleDesk">办公桌　B</button><button id="inspect">查验成果　I</button><button hidden data-trip="咖啡">Alex 喝咖啡</button><button hidden data-trip="饮水">饮水</button><button hidden data-trip="休息">休息</button></div>
 <div id="note">正在加载曼哈顿总部…</div><div id="tour" hidden><strong>曼哈顿总部　/　理科研究团队 · 60 席<i id="hideMap">关闭　×</i></strong><span>←　主通道　•　点击区域前往　→</span><em>接待区　/　东侧电梯厅</em></div>
 <section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
 <div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
-<div class="sessionBar"><h2>工作会话</h2><small id="taskCount"></small><button id="newTask" class="primary">＋ 新任务</button><button id="close" aria-label="关闭面板">×</button></div>
-<div id="taskRows" aria-label="按项目分组的会话"></div>
+<div class="boardTop">
+<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#194e40"/><path d="M8 10h6v12H8zm10 0h6v5h-6zm0 9h6v3h-6z" fill="#e5f3e9"/></svg>
+<h2>Agent 工作台</h2><small id="taskCount" aria-live="polite"></small>
+<button data-meeting>全员会议　G</button><button id="newTask" class="primary">＋ 新任务</button><button id="expandBoard" aria-label="展开工作台" title="展开工作台">⛶</button><button id="close" aria-label="关闭面板">×</button></div>
+<div id="boardBody">
+<div id="agentList">
+<div id="filters" role="group" aria-label="筛选会话">
+<button data-status="all" aria-pressed="true">全部</button><button data-status="work">工作中</button><button data-status="idle">空闲</button><button data-status="issue">需关注</button></div>
+<input type="search" id="agentSearch" placeholder="搜索项目、Agent 或会话内容" aria-label="搜索会话">
+<div id="taskRows" aria-label="按项目分组的会话"></div></div>
+<div id="taskDetail">
+<div id="taskHeading"><span class="agentIcon" id="taskIcon"></span><div><strong id="taskTitle"></strong><div id="path"></div></div><button id="closeTask">关闭会话</button></div>
 <div id="dispatch">
 <label>工作目录<select id="workspace"></select></label>
 <label>本机 Agent<select id="deskAgent"><option>Codex</option><option>Claude</option><option>Antigravity</option><option value="DeepSeek">DS · DeepSeek</option></select></label>
 </div>
-<div><strong id="taskTitle"></strong><div id="path"></div><small id="agentInfo"></small></div>
-<textarea maxlength="16000" aria-label="任务指令"></textarea>
-<div class="sessionBar">
-<button id="run" class="primary">派发任务</button><button id="steer" class="primary">追加指令</button>
-<button id="resume">继续</button><button id="stop">中断</button><button id="openDesktop" hidden>打开原会话</button><button id="urge">督促干活</button><button id="closeTask">关闭会话</button>
-</div>
-<div id="error" role="status"></div>
-<div class="sessionBar" id="taskTabs"><button class="active" id="log">会话输出</button><button id="diff">项目改动</button><button id="inspectAlex">项目成果</button></div>
-<button hidden id="output"></button><pre></pre><small>收起面板后任务继续。中断不会回滚改动，同项目的会话共享文件。</small></aside>
+<div id="taskTabs"><button class="active" id="messages">会话</button><button id="log">运行日志</button><button id="diff">项目改动</button><button id="inspectAlex">项目成果 ↗</button></div>
+<pre aria-label="最近的会话内容"></pre>
+<div id="emptyTask">选择工作目录和 Agent，输入任务开始工作。<br>可并行派发多个任务，每个会话独立收发消息。</div>
+<button hidden id="output"></button>
+<small id="agentInfo"></small><div id="receipt" role="status"></div><div id="error" role="alert"></div>
+<div id="composer">
+<textarea maxlength="16000" rows="3" aria-label="任务指令"></textarea>
+<div class="boardActions">
+<button id="stop">中断</button><button id="openDesktop" hidden>打开原会话</button><button id="urge">督促干活</button>
+<button id="resume">继续</button><button id="run" class="primary">派发任务</button><button id="steer" class="primary">发送消息</button>
+</div></div></div></div></aside>
 <dialog id="projectsPanel">
 <button id="leaveProjects">关闭　×</button><h2>项目席位</h2>
 <p id="syncNote"></p><div id="projectRows"></div>
-<small>点击项目可前往工作室。靠近模拟员工按 E，选择项目并委派任务即可调座。</small>
-</dialog>
-<dialog id="colleague">
-<button id="dismissStaff">关闭</button><button id="inspectStaff">查验成果</button> <small id="teamLabel"></small>
-<h2 id="staffName"></h2><small id="specialty"></small><p id="workState"></p><pre id="conversation"></pre>
-<div id="assignment"><label>项目<input id="projectName" list="projectNames" maxlength="65" placeholder="选择或输入项目"></label><datalist id="projectNames"></datalist>
-<label>模拟 Agent<select id="provider"><option>Claude</option><option>Codex</option><option>Antigravity</option><option value="DeepSeek">DS · DeepSeek</option></select></label></div>
-<textarea id="direction" maxlength="2000" placeholder="输入任务或追加指令，仅模拟，不调用模型"></textarea>
-<button id="assign" class="primary">委派任务</button> <button id="break">休息并中断</button>
+<small>点击项目前往工位，走到真实员工身旁按 E 管理会话。</small>
 </dialog>
 <dialog id="viewer"><button id="dismiss">关闭</button><img id="result" hidden><pre id="content"></pre></dialog>
 <dialog id="review" aria-label="项目成果">

@@ -1,3 +1,4 @@
+import {conversationImage} from './conversation.mjs'
 import {detect} from './providers.mjs'
 import {mkdirSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
@@ -20,7 +21,7 @@ const modules={'/Reflector.js':'objects/Reflector.js','/GLTFLoader.js':'loaders/
 const types={wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
 for(const f of ["herringbone_parquetDiffuse.jpg","herringbone_parquetnor_gl.jpg","terrazzo_tilesDiffuse.jpg","terrazzo_tilesnor_gl.jpg","white_oak_veneerDiffuse.jpg","white_oak_veneernor_gl.jpg","manhattan.jpg","view9.jpg","view117.jpg","view28.jpg","view81.jpg","view70.jpg","view119.jpg","left.glb","right.glb","motion.json"])files['/assets/'+f]='assets/'+f
 files['/wardrobe.js']='wardrobe.js'
-for(const f of ['driver.glb', 'driver.jpg', 'driverBrow.jpg', 'driverEye.jpg', 'driverHair.jpg', 'driverIris.jpg', 'driverNormal.jpg', 'gtk-wardrobe.bin', 'gtk-people.bin'])files['/assets/'+f]='assets/'+f
+for(const f of ['driver.glb', 'driver.jpg', 'driverBrow.jpg', 'driverEye.jpg', 'driverHair.jpg', 'driverIris.jpg', 'driverNormal.jpg', 'office-wardrobe.bin', 'office-people.bin'])files['/assets/'+f]='assets/'+f
 files['/task-panel.js']='task-panel.js'
 files['/studio-tools.js']='studio-tools.js'
 files['/hands.js']='hands.js'
@@ -62,6 +63,15 @@ http.createServer((req,r)=>{
  function end(code,msg=''){r.writeHead(code);r.end(msg)}
  if(req.headers.host!==host||req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&req.headers.origin!==url))return end(403)
  if(req.method==='GET'){
+  if(p.startsWith('/conversation-image/')){
+   if(req.headers['sec-fetch-site']!=='same-origin'||req.headers['sec-fetch-dest']&&!['image','empty'].includes(req.headers['sec-fetch-dest']))return end(403)
+   const image=conversationImage(p)
+   if(!image)return end(404)
+   r.setHeader('Content-Type',image.type)
+   r.setHeader('X-Content-Type-Options','nosniff')
+   r.setHeader('Cross-Origin-Resource-Policy','same-origin')
+   return end(200,image.bytes)
+  }
   const item=p.startsWith('/output/')&&manager.workspaces.get(p.split('/')[2])?.files.get(p)
   if(item){
    r.setHeader('Content-Type',item.type);r.setHeader('X-Content-Type-Options','nosniff')

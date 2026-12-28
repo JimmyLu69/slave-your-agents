@@ -1,3 +1,4 @@
+import {visibleText,preview} from './conversation.mjs'
 import {isAbsolute} from 'node:path'
 import {isACP} from './acp.mjs'
 import {localLinks} from './local-links.mjs'
@@ -21,7 +22,9 @@ export function editorLinks(){
       const version=hash([id,project.key,r.version].join('/'))
       next.set(id,{version,send:(action,text)=>call({id:r.id,version:r.version,action,text})})
       const status=({busy:'工作中',stopping:'停止中',idle:'待命',error:'出错'})[r.status]||'待命'
-      items.push({id,project,provider,version,control:true,mode:'editor',ref:id.slice(-8),status,
+      const detail=process.env.SYA_PREVIEWS==='off'||!Array.isArray(r.messages)?{}:preview(r.messages.slice(-16)
+       .filter(m=>['user','assistant'].includes(m.role)).map(m=>({role:m.role,text:visibleText(m.text),at:Number(m.at)})),Number(r.updatedAt))
+      items.push({id,project,provider,version,...detail,control:true,mode:'editor',ref:id.slice(-8),status,
        busy:['busy','stopping'].includes(r.status),queued:r.queued})
      }
     }catch{}

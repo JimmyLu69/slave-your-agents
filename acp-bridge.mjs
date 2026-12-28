@@ -1,5 +1,6 @@
 // An editor launches this in place of its ACP executable. Only the editor
 // owns the transport. Office controls are scoped to sessions on this link.
+import {visibleText} from './conversation.mjs'
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {createServer} from 'node:http'
@@ -21,6 +22,14 @@ function change(row,status){
  row.version=randomUUID()
  row.status=status
 }
+function capture(row,role,text,chunk=false){
+ if(!text||process.env.SYA_PREVIEWS==='off')return
+ const messages=row.messages,last=messages.at(-1)
+ row.updatedAt=Date.now()
+ if(chunk&&last?.role===role)last.text=(last.text+text).slice(-3000)
+ else messages.push({role,text:text.slice(-3000),at:row.updatedAt})
+ if(messages.length>16)messages.shift()
+}
 function begin(row,id,own){
  row.current=id
  row.own=own
@@ -28,6 +37,7 @@ function begin(row,id,own){
 }
 function prompt(row,text){
  const id='office-'+randomUUID()
+ capture(row,'user',text)
  begin(row,id,true)
  injected.set(id,row)
  send({id,method:'session/prompt',params:{sessionId:row.sessionId,prompt:[{type:'text',text}]}})
@@ -53,6 +63,7 @@ input.on('line',line=>{
    return
   }
   requests.set(id,{row})
+  capture(row,'user',p.prompt?.filter(c=>c.type==='text').map(c=>c.text).join('\n'))
   begin(row,id,false)
  }
  if(row&&method==='session/cancel')row.queue=[]
@@ -63,6 +74,10 @@ createInterface({input:agent.stdout}).on('line',line=>{
  let msg
  try{msg=JSON.parse(line)}catch{return}
  const {id,method,params}=msg
+ if(method==='session/update'&&sessions.has(params?.sessionId)){
+  const u=params.update
+  if(u?.sessionUpdate==='agent_message_chunk'&&u.content?.type==='text')capture(sessions.get(params.sessionId),'assistant',u.content.text,true)
+ }
  if(!method&&injected.has(id)){
   complete(injected.get(id),id,msg);injected.delete(id)
   return
@@ -74,7 +89,7 @@ createInterface({input:agent.stdout}).on('line',line=>{
   else if(!msg.error&&isAbsolute(open?.cwd||'')){
    const sessionId=msg.result?.sessionId||open.sessionId
    if(typeof sessionId==='string'&&sessionId){
-    const fresh={sessionId,cwd:open.cwd,id:randomUUID(),queue:[]}
+    const fresh={sessionId,cwd:open.cwd,id:randomUUID(),queue:[],messages:[]}
     change(fresh,'idle');sessions.set(sessionId,fresh)
    }
   }
@@ -91,7 +106,7 @@ createInterface({input:agent.stdout}).on('line',line=>{
 const server=createServer((req,res)=>{
  const end=(code,body)=>{res.writeHead(code,{'Cache-Control':'no-store'});res.end(body)}
  if(req.headers.origin||req.headers.authorization!=='Bearer '+token||req.url!=='/')return end(403)
- if(req.method==='GET')return end(200,JSON.stringify([...sessions.values()].map(({id,version,status,cwd,queue})=>({id,version,status,cwd,queued:queue.length}))))
+ if(req.method==='GET')return end(200,JSON.stringify([...sessions.values()].map(({id,version,status,cwd,queue,messages,updatedAt})=>({id,version,status,cwd,queued:queue.length,updatedAt,messages:messages.map(m=>({...m,text:visibleText(m.text)}))}))))
  if(req.method!=='POST')return end(405)
  let buf=''
  req.setEncoding('utf8').on('data',s=>{if(buf.length<=100000)buf+=s}).on('end',()=>{

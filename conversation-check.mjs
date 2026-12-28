@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import {mkdtemp,appendFile,stat,rm} from 'node:fs/promises'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {conversations,picture,conversationImage} from './conversation.mjs'
+
+const dir=await mkdtemp(join(tmpdir(),'sya-conversation-'))
+const source=join(dir,'test.jsonl'),feed=conversations()
+const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+let clock=Date.now()
+const line=payload=>JSON.stringify({timestamp:new Date(++clock).toISOString(),type:'response_item',payload})+'\n'
+const msg=(role,text,extra=[])=>line({type:'message',role,content:[{type:'text',text},...extra]})
+const read=async id=>feed.read(source,id,await stat(source),true)
+delete process.env.SYA_PREVIEWS
+try{
+ await appendFile(source,msg('user','绘制界面',[{type:'input_image',image_url:png}])+msg('developer','private')+
+  line({type:'reasoning',summary:['private']})+line({type:'function_call_output',output:'private'})+
+  msg('user','<environment_context>private')+msg('assistant','完成 API_KEY=private'))
+ const one=await read('first')
+ assert.equal(one.messages.length,2)
+ assert.equal(one.updatedAt,clock)
+ assert(!JSON.stringify(one).includes('private'))
+ assert.equal(conversationImage(one.image.url).type,'image/png')
+ assert.notEqual((await read('second')).image.url,one.image.url)
+ assert(!picture('first','https://localhost/image.png'))
+ assert(!picture('first','data:image/svg+xml;base64,aaa'))
+ const part=msg('user','继续干活')
+ await appendFile(source,part.slice(0,20))
+ assert.equal((await read('first')).messages.length,2)
+ await appendFile(source,part.slice(20))
+ const two=await read('first')
+ assert.equal(two.title,'绘制界面')
+ assert.equal(two.messages.length,3)
+ assert.equal(two.messages.at(-1).text,'继续干活')
+ await appendFile(source,msg('assistant','最新图片',[{type:'output_image',image_url:png}])+
+  Array.from({length:22},(_,i)=>msg('assistant','progress '+i)).join(''))
+ const three=await read('first')
+ assert.equal(three.messages.length,16)
+ assert(three.image.stamp>one.image.stamp)
+ assert.equal(three.messages.at(-1).text,'progress 21')
+ process.env.SYA_PREVIEWS='off'
+ assert.equal((await read('first')).messages,undefined)
+ console.log('PASS: private roles, isolated images, appended messages, partial records, preview limits and opt-out')
+}finally{await rm(dir,{recursive:true,force:true})}

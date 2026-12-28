@@ -1,3 +1,4 @@
+import {picture} from './conversation.mjs'
 import {randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
@@ -32,12 +33,17 @@ export function office(projects,available,emit){
   if(tasks.size>=60)throw Error('会话已满，请先关闭已结束的会话')
   const {project}=ws,cwd=project.cwd,id=randomUUID()
   const state={id,provider,model:provider==='DeepSeek'?process.env.DEEPSEEK_MODEL||'deepseek-v4-flash':provider,
-   number:++serial,project,round:0,log:'',title:text.split(/\r?\n/)[0].slice(0,64),queued:0}
+   number:++serial,project,round:0,log:'',messages:[],title:text.split(/\r?\n/)[0].slice(0,64),queued:0}
   let acp,rpc,thread,turn,previousTurn,ctrl,running=false,disposed=false,lastRecall=0,stopTimer
   const queue=[],history=[]
   let writing=false,prompt,started=false,conversation
+  function message(role,text,image){
+   state.messages.push({role,text:text?.slice(-6000)||'',image,at:Date.now()})
+   if(state.messages.length>16)state.messages.shift()
+  }
   function publish(line=''){
    if(disposed)return
+   state.updatedAt=Date.now()
    state.log=(state.log+line).slice(-50000)
    state.queued=queue.length
    state.canSteer=state.status==='工作中'&&(provider!=='Codex'||!!turn)
@@ -49,6 +55,8 @@ export function office(projects,available,emit){
    clearTimeout(stopTimer)
    running=false;ctrl=null;previousTurn=turn;turn=null
    state.status=status
+   if(provider!=='Codex'&&state.answer)message('assistant',state.answer)
+   state.stream=''
    if(status!=='已完成'&&queue.length){
     line+='\n未执行的排队指令已取消\n';queue.length=0
    }
@@ -74,10 +82,20 @@ export function office(projects,available,emit){
    if(turn&&turnId&&turnId!==turn)return
    if(!turn&&turnId&&previousTurn===turnId)return
    if(method==='turn/started'&&turnId){turn=turnId;publish()}
-   if(method==='item/agentMessage/delta')publish(q.delta)
+   if(method==='item/agentMessage/delta'){
+    state.stream=((state.stream||'')+q.delta).slice(-6000)
+    publish(q.delta)
+   }
    if(method==='item/completed'&&q.item){
     const i=q.item
-    if(i.type==='agentMessage')state.answer=i.text.slice(-8000)
+    if(i.type==='agentMessage'){
+     state.answer=i.text.slice(-8000);state.stream=''
+     message('assistant',i.text)
+    }
+    if(i.type==='imageGeneration'){
+     const image=picture(id,i.result)
+     if(image){state.image=image;message('assistant','',image);publish()}
+    }
     for(const c of i.changes||[])ws.files.add(c.path)
     const msg=i.command||i.changes?.map(c=>c.path).join(', ')||i.text
     if(msg)publish((i.text&&state.log.endsWith(i.text)?'':msg)+'\n')
@@ -110,7 +128,8 @@ export function office(projects,available,emit){
    if(running||disposed)throw Error('此会话正在运行或已关闭')
    running=true;turn=null;prompt=text
    const round=++state.round
-   Object.assign(state,{status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now()})
+   message('user',text)
+   Object.assign(state,{stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now()})
    if(ws.running++===0)ws.files.start()
    publish((round===1?'› ':'\n↳ ')+text+'\n')
    if(provider==='Codex'){
@@ -128,6 +147,7 @@ export function office(projects,available,emit){
    const append=part=>{
     if(!running||signal.aborted||state.round!==round)return
     state.answer=(state.answer+part).slice(-16000)
+    state.stream=state.answer.slice(-6000)
     publish(part)
    }
    const run=async()=>{
@@ -174,7 +194,7 @@ export function office(projects,available,emit){
    writing=true
    try{
     await rpc.call('turn/steer',{threadId:thread,expectedTurnId:turn,input:input(text)})
-    if(state.round===round)publish('↳ '+text+'\n')
+    if(state.round===round){state.current=text.slice(0,100);message('user',text);publish('↳ '+text+'\n')}
    }finally{writing=false}
   }
   tasks.set(id,{state,control,dispose(){disposed=true;queue.length=0;ctrl?.abort();acp?.close();rpc?.close()}})

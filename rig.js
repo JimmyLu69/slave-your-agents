@@ -69,7 +69,7 @@ function fingers(b,side,amount,t){
  joint.quaternion.copy(rest).multiply(new Q().setFromAxisAngle(new V(0,0,1),sign*(amount+.055*Math.sin(t+i*2))))
  }}
 }
-// One normalized cycle = two steps. GTK clips sampled at 120 Hz have
+// One normalized cycle = two steps. office clips sampled at 120 Hz have
 // different left strikes, at frames 46/126 and 78/88. Rephase before mixing.
 const smooth=T.MathUtils.smoothstep, clamp=T.MathUtils.clamp, mix=T.MathUtils.lerp
 const rad=Math.PI/180,upAxis=new V(0,1,0)
@@ -711,11 +711,11 @@ function printGarment(o,id,ink){
  `)
  }
 }
-// Original GTK spectator meshes, including three native detail levels. Each
-// geometry is decoded once, then shared between the whole team. See assets/gtk-people-CREDITS.txt.
+// Original office spectator meshes, including three native detail levels. Each
+// geometry is decoded once, then shared between the whole team. See assets/office-people-CREDITS.txt.
 async function loadSpectators(){
- const response=await fetch('/assets/gtk-people.bin')
- if(!response.ok)throw Error('GTK crowd asset '+response.status)
+ const response=await fetch('/assets/office-people.bin')
+ if(!response.ok)throw Error('office crowd asset '+response.status)
  const data=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  let offset=0
  const view=new DataView(data)
@@ -727,7 +727,7 @@ async function loadSpectators(){
  for(let i=0;i<36;i++){
  const count=view.getUint32(offset,true),size=view.getUint32(offset+4,true);offset+=8
  const pos=read(Int16Array,count*3),normal=read(Int8Array,count*3),colors=read(Uint8Array,count*3)
- const tags=read(Uint8Array,count);offset+=count // GTK roughness channel
+ const tags=read(Uint8Array,count);offset+=count // office roughness channel
  const coords=new Float32Array(count*3),type=new Uint8Array(count)
  for(let j=0;j<count;j++){
  const k=j*3,x=normal[k]
@@ -744,10 +744,10 @@ async function loadSpectators(){
  mesh.computeBoundingSphere()
  shapes.push(mesh)
  }
- if(offset!==data.byteLength)throw Error('GTK crowd data length mismatch')
+ if(offset!==data.byteLength)throw Error('office crowd data length mismatch')
  return shapes
 }
-// Heights and nostril centers measured in millimetres on the six GTK meshes.
+// Heights and nostril centers measured in millimetres on the six office meshes.
 const features=[
  [74.7,11,47.2],[75,11.6,47.4],[72.6,9,44],
  [67.6,11.5,41.4],[68.7,9,42.3],[64.6,9.5,36.5]
@@ -853,7 +853,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  transformed.y+=shape.z*36.*lower;
  transformed.y+=eye*(flank-31.)*(.061+shape.z);
  transformed.y-=eye*h*(.116-.095*fit.x);
- // Keep the GTK crown in proportion to the jaw and the fitted groom.
+ // Keep the office crown in proportion to the jaw and the fitted groom.
  if(part<.5){
  // Draw the lower scan seam into the upper throat, keeping the chin projection.
  float inset=(1.-smoothstep(-128.,-94.,h))*(1.-smoothstep(36.,73.,position.z));
@@ -933,7 +933,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  if(region>1.5&&region<2.5)roughnessFactor=.24;
  `).replace('#include <normal_fragment_maps>',`
  #include <normal_fragment_maps>
- // Reuse only the driver's relief map. Pigment comes from the GTK crowd mesh.
+ // Reuse only the driver's relief map. Pigment comes from the office crowd mesh.
  if(region<.5&&restPoint.z>25.){
  vec2 skinUV=vec2(.5,.381)+vec2(restPoint.x,-restPoint.y)*vec2(.00386,.00286);
  vec2 relief=texture2D(detailMap,skinUV).rg*2.-1.;
@@ -953,7 +953,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  }
  const head=new T.Mesh(shapes[index*3+2],mat)
  const roots=new T.Mesh(shapes[index*3+20],mat)
- head.name='GTK / portrait '+index
+ head.name='Office / portrait '+index
  head.scale.set(.000944*width,(f?.001031:.000981)*height,.000968)
  head.position.set(0,.11,.004)
  head.add(roots);group.add(head)
@@ -980,7 +980,7 @@ function spectator(group,shapes,face,id,f,hair,number){
 }
 function dressPortrait(actor,bank,model,profile,number){
  const id=profile.id,f=profile.gender==='女',b=bones(actor)
- printGarment(actor.getObjectByName('GTK_Outfit'),model,bank.userData.ink)
+ printGarment(actor.getObjectByName('Office_Outfit'),model,bank.userData.ink)
  if(id>=30)number=(number*3+5)%(f?14:16)
  actor.updateMatrixWorld(true)
  const joint=b.Head,origin=pos(joint)
@@ -1055,7 +1055,7 @@ function dressPortrait(actor,bank,model,profile,number){
  const short=!f&&[1,4,8,10,14].includes(number)
  const lift=short?.002:.006+.002*(number%4)
  const wave=f?.007+.002*(number%4):.001
- // GTK's fitted groom forms the roots under each sweep.
+ // The character’s fitted groom forms the roots under each sweep.
  for(const sign of [-1,1]){
  const root=part*.068,wide=1-sign*part
  for(let k=0;k<80;k++){
@@ -1419,14 +1419,14 @@ function staffFloor(scene,desks,library,limits,resources){
  if(!o.isMesh)return
  o.castShadow=false;o.frustumCulled=false
  o.material=o.material.clone()
- if(o.name==='GTK_Outfit')o.material.color.set([0xffffff,0xf1f5ff,0xffebde,0xe1e9e6][variation%4])
+ if(o.name==='Office_Outfit')o.material.color.set([0xffffff,0xf1f5ff,0xffebde,0xe1e9e6][variation%4])
  })
  dressPortrait(actor,resources.bank,model,d.profile,female?num:num+(i>14?1:0))
  scene.add(actor)
  const sign=d.reverse?-1:1,seat=new V(d.x,0,d.z+sign*.71)
  const home=point(tile(new V(d.x+sign*.75,0,d.z+sign*1.42)))
  const m={actor,joints,legs,base,d,sign,seat,home,hip,cup,female,model,profile:d.profile,name:d.name,at:seat.clone(),phase:'work',task:d.profile.problem,age:0,until:7+random(70),manual:false,angle:sign===1?Math.PI:0,step:0,path:[],log:[]}
- if(Math.random()<.36&&awayPath(m,true)){m.phase='break';m.task='';m.until=Infinity}
+ actor.visible=false
  team.push(m)
  }
  // Take a short detour off the player's intended line. A pedestrian keeps
@@ -1514,16 +1514,23 @@ function staffFloor(scene,desks,library,limits,resources){
  frustum.setFromProjectionMatrix(clip.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse))
  camera=cam.position
  for(const [i,m] of team.entries()){
- const {actor,d,at,sign,seat,joints:j,base}=m
- if(!m.talking)m.until-=dt
- if(m.until<=0&&!m.destination){
+ const {actor,d,sign,seat,joints:j,base,meeting}=m
+ const at=meeting?.at||m.at
+ if(!meeting&&!m.talking)m.until-=dt
+ if(!meeting&&m.until<=0&&!m.destination){
  if(m.phase==='work'){if(places.some(p=>available(m,p)))rest(m,false);else m.until=3}
  else if(m.phase==='break'){work(m,m.profile.problem);m.manual=false;m.until=Infinity}
  }
  const face=sign===1?Math.PI:0
  let dsTravel=0,sit=0,moving=false,angle=face,roll=0,activity=null,transfer=false,lean=0,withdraw=0
- const pass=(m.phase==='break'||m.phase==='return')&&!m.talking&&!m.use&&sidestep(m,at,dt,cam.position)
- if(pass){dsTravel=pass.length;moving=dsTravel>.0001;angle=pass.angle}
+ const pass=!meeting&&(m.phase==='break'||m.phase==='return')&&!m.talking&&!m.use&&sidestep(m,at,dt,cam.position)
+ if(meeting){
+  const f=meeting.sit
+  sit=f;angle=0;activity={conference:true};transfer=f>0&&f<1;withdraw=1
+  lean=.26*Math.sin(Math.PI*f)
+  m.angle=0
+  if(m.cup)m.cup.visible=false
+ }else if(pass){dsTravel=pass.length;moving=dsTravel>.0001;angle=pass.angle}
  else if(m.phase==='work'){sit=1;at.copy(seat)}
  else if(m.phase==='in'||m.phase==='out'){
  m.age+=dt
@@ -1593,7 +1600,7 @@ function staffFloor(scene,desks,library,limits,resources){
  else angle=m.talking?Math.atan2(cam.position.x-at.x,cam.position.z-at.z):m.angle
  }
  d.chair.position.z=roll*.65*sign
- const typing=m.phase==='work'
+ const typing=!meeting&&m.phase==='work'
  if(typing)m.recalled=false
  if(d.occupant===m&&(typing!==m.lit||m.task!==m.old)){
  m.lit=typing;m.old=m.task;d.paint(typing?m.task:'')
@@ -1614,9 +1621,9 @@ function staffFloor(scene,desks,library,limits,resources){
  const behindWall=typing&&Math.abs(at.x-view.position.x)>9.9&&
  ((at.z> -6&&view.position.z> -6&&view.position.z<.72)||(at.z< -9&&view.position.z< -9&&view.position.z> -16.38))
  actor.visible=!behindWall&&(frustum.intersectsSphere(bounds)||cam.position.x>11.54&&cam.position.z>6.7&&at.z>4)
- if(!actor.visible&&!activity&&!actor.userData.physics)continue
+ if(!actor.visible&&(!activity||meeting)&&!actor.userData.physics)continue
  const level=drink.quality??2
- if(!activity&&!actor.userData.physics&&dist>[6,9,11][level]&&((Math.floor(t*30)+i)%[7,5,4][level])&&m.drawn)continue
+ if((!activity||meeting&&sit===1)&&!actor.userData.physics&&dist>[6,9,11][level]&&((Math.floor(t*30)+i)%[7,5,4][level])&&m.drawn)continue
  m.drawn=true
  const local=v=>v.applyAxisAngle(new V(0,1,0),yaw)
  const time=t*(.9+i%7*.045)+i
@@ -1626,7 +1633,7 @@ function staffFloor(scene,desks,library,limits,resources){
  // A brief glance towards someone beside the chair. Keep the wrists on the keys.
  const bearing=Math.atan2(cam.position.x-at.x,cam.position.z-at.z)-yaw
  const turn=Math.atan2(Math.sin(bearing),Math.cos(bearing))
- const notice=typing&&dist<2.35&&Math.abs(turn)<2.65&&(m.talking||Math.sin(time*1.32)>.48)
+ const notice=(typing||meeting)&&dist<2.35&&Math.abs(turn)<2.65&&(m.talking||Math.sin(time*1.32)>.48)
  m.look=T.MathUtils.damp(m.look||0,notice?T.MathUtils.clamp(turn,-.95,.95):0,6,dt)
  const service=activity?.service
  const read=typing?smooth(Math.sin(time*1.13+.26*Math.cos(time*3)),.42,.97):0
@@ -1647,8 +1654,8 @@ function staffFloor(scene,desks,library,limits,resources){
  for(const name of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])bone(name).quaternion.copy(base[side+name])
  const dirs=[new V(s*.075,-1+.94*sit,sit),new V(0,-1,.07*sit),new V(0,-.78,1),new V(s*.38,-1,.18*sit),new V(-s*.055,-1,.19+.62*sit),new V(0,-.7,.45)]
  if(!moving&&!activity?.run&&!sit)dirs[2].y=m.legs.toe
- const onSofa=activity&&m.place?.kind==='sofa'
- if((!activity||onSofa)&&sit>.6){
+ const onSofa=!meeting&&activity&&m.place?.kind==='sofa'
+ if((!activity||onSofa||meeting)&&sit>.6){
  const seated=onSofa?m.legs.lounge:m.legs
  if(onSofa)dirs[0].x=s*(.11+.07*Math.sin(i*3+s))
  const weight=ease(sit,.6,1)
@@ -1690,7 +1697,16 @@ function staffFloor(scene,desks,library,limits,resources){
  brace(actor,j,dt,typing,sit>.5,local)
  }
  }
- return {team,work,rest,update,places,relocate}
+ function detach(m){
+  release(m)
+  m.actor.visible=m.cup.visible=false
+  delete m.actor.userData.physics
+  Object.assign(m,{live:null,meeting:null,request:null,lit:false,task:'',manual:true,age:0,until:Infinity,returning:false,recalled:false,path:[],makeWay:null,pendingHome:false,phase:'work',use:0,speed:0,drawn:false,pausedTask:'',destination:null,activity:'',sessionView:null})
+ }
+ function join(m,d){
+  bindSeat(m,d);m.at.copy(m.seat);m.angle=m.sign===1?Math.PI:0
+ }
+ return {team,work,rest,update,places,relocate,detach,join}
 }
 
 // Single scene pass with depth-aware background defocus. Allocate lazily and
@@ -1812,15 +1828,23 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  const blend=x=>T.MathUtils.smoothstep(x,0,1)
  const lerp=T.MathUtils.lerp
  function render(renderer,cam,t,dt,moving,open,busy){
- age+=dt
+ const conference=drink.conferenceSeat
+ alex.visible=!!drink.hasLead
+ if(!alex.visible){
+  phase='desk';trip=drink.trip='';age=holdDesk=0;offDuty=false
+  at.set(0,0,-1.58);cup.visible=false;delete alex.userData.physics
+ }
+ if(!conference)age+=dt
  if(phase==='desk'){recalled=false;holdDesk=Math.max(0,holdDesk-dt)}
- if(!busy&&!holdDesk&&phase==='desk'&&age>2&&drink.connected&&!(drink.action?.type==='rest'&&drink.action.x===-1.3)){cmd('休息');offDuty=true}
- if(busy&&phase!=='desk'&&phase!=='back'&&phase!=='sit')recall()
+ if(alex.visible&&!conference&&!busy&&!holdDesk&&phase==='desk'&&age>2&&drink.connected&&!(drink.action?.type==='rest'&&drink.action.x===-1.3)){cmd('休息');offDuty=true}
+ if(!conference&&busy&&phase!=='desk'&&phase!=='back'&&phase!=='sit')recall()
  let sit=0,w=0,sip=0,heading=Math.PI,rolling=1,lean=0,withdraw=1
  const route=trips[trip]
  if(phase==='desk'){sit=1;rolling=0;withdraw=0}
- const pass=(phase==='go'||phase==='back')&&drink.sidestep(pedestrian,at,dt,cam.position)
- if(pass){w=pass.length;heading=pass.angle}
+ const pass=!conference&&(phase==='go'||phase==='back')&&drink.sidestep(pedestrian,at,dt,cam.position)
+ if(conference){
+  sit=conference.sit;heading=0;yaw=0;withdraw=1;lean=.28*Math.sin(Math.PI*sit)
+ }else if(pass){w=pass.length;heading=pass.angle}
  else if(phase==='rise'||phase==='sit'){
  const f=blend(phase==='rise'?age/1.65:1-age/1.65)
  withdraw=smooth(f,0,.29)
@@ -1864,11 +1888,12 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  yaw+=T.MathUtils.clamp(turnDelta*(1-Math.exp(-13*dt)),-5.8*dt,5.8*dt)
  alex.rotation.y=yaw
  const walk=gait(alex,legs,takes,w,dt,!sit&&phase!=='pause')
- const h=lerp(legs.ground,trip==='休息'&&phase==='pause'?-.315:-.39,sit)
- alex.position.set(at.x,h+walk.bob,at.z)
+ const h=lerp(legs.ground,!conference&&trip==='休息'&&phase==='pause'?-.315:-.39,sit)
+ const point=conference?.at||at
+ alex.position.set(point.x,h+walk.bob,point.z)
  const local=v=>v.applyAxisAngle(new V(0,1,0),yaw)
  alex.userData.lip.mesh.userData.animate(t,open,cam.position.distanceTo(at))
- const typing=phase==='desk'&&(busy||holdDesk>0)
+ const typing=alex.visible&&!conference&&phase==='desk'&&(busy||holdDesk>0)
  desks[14].keyboard.release()
  active=T.MathUtils.damp(active,typing?1:0,9,dt)
  b.Neck.quaternion.copy(rest.Neck);b.Neck.rotateY(.21*Math.sin(.77*t)*(1-sip));b.Neck.rotateX(.07+.05*Math.sin(t*2)-sip*.18)
@@ -1878,7 +1903,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  b.Spine1.rotateX(-.24*flinch);b.Neck.rotateY(.26*flinch)
  }
  balance(b,rest,walk,local,lean)
- const service=phase==='pause'&&trip!=='休息'?serveMotion(age,drinkDuration-age):null
+ const service=!conference&&phase==='pause'&&trip!=='休息'?serveMotion(age,drinkDuration-age):null
  cup.visible=!!service?.held
  if(service){
  b.Spine1.rotateX(.41*service.lean)
@@ -1888,7 +1913,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  for(const [side,s] of [['Left',1],['Right',-1]]){
  const bone=n=>b[side+n]
  const hand=bone('Hand');hand.userData.bindPosition??=hand.position.clone();hand.position.copy(hand.userData.bindPosition)
- const onSeat=phase==='pause'?0:smooth(sit,.6,1)
+ const onSeat=!conference&&phase==='pause'?0:smooth(sit,.6,1)
  const dirs=[new V(s*.075,-1+.94*sit+(legs.pitch+.06)*onSeat,sit),new V(0,-1,.07*sit),
  new V(0,sit?-.78+(legs.toe+.78)*onSeat:legs.toe,1),
  new V(s*.29,-1,.08*sit),new V(-s*.16,-1,.15+.68*sit),new V(0,-.65,.34)]
@@ -1905,6 +1930,11 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  if(!walk.weight&&!sit)relaxedArm(alex,bone,s,local,t)
  fingers(b,side,holding?.52:.085+active*.055,t)
  if(withdraw<1)keyHands(alex,bone,s,1,desks[14],t,typing?active:0,withdraw,true)
+ if(conference&&sit>.05){
+  const lap=pos(bone('UpLeg')).lerp(pos(bone('Leg')),.65).add(local(new V(s*.02,.118,0)))
+  reachArm(bone,pos(hand).lerp(lap,sit),local(new V(s*.56,-1,-.45)))
+  aim(hand,bone('HandMiddle1'),local(new V(-s*.09,-.21,1)))
+ }
  if(holding)serveArm(alex,bone,cup,service)
  }
  if(walk.weight)locomotion(alex,b,legs,walk,0)
@@ -2411,8 +2441,8 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  }
  }
  player.updateMatrixWorld(true)
- const nailFit=manicure(player.getObjectByName('GTK_Body'),nailBones,true)
- const fitHand=handContact(player.getObjectByName('GTK_Body'))
+ const nailFit=manicure(player.getObjectByName('Office_Body'),nailBones,true)
+ const fitHand=handContact(player.getObjectByName('Office_Body'))
  neck.add(head)
  player.scale.setScalar(.938)
  scene.add(player);drink.avatar=player
