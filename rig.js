@@ -2915,7 +2915,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  // Fit the wrists after the pelvis has moved to plant the feet.
  for(const [side,s] of [['Left',1],['Right',-1]]){
  const joint=n=>b[side+n]
- const grip=s<0?new V(-.078,-.021,.039):rifle?new V(third?.058:.15,.033,third?-.071:-.054):new V(-.055,-.050,-.046)
+ const grip=s<0?new V(-.068,-.021,.031):rifle?new V(third?.058:.15,.033,third?-.071:-.054):new V(-.055,-.050,-.046)
  const wrist=item.localToWorld(grip)
  const swap=s>0?smooth(u,.054,.315)*(1-smooth(u,.747,.957)):0
  const magazine=item.getObjectByName('magazine')
@@ -2940,7 +2940,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const diff=wrist.clone().sub(shoulder)
  if(diff.length()>length)arm.position.copy(arm.parent.worldToLocal(shoulder.add(diff.setLength(Math.min(third?.026:Infinity,diff.length()-length)))))
  reachArm(joint,wrist,third&&rifle&&s<0?new V(-.35,-1,1.5).applyQuaternion(item.quaternion):third?new V(-s*(.76+(rifle?.38:.62)*swap),-.77,.45+(rifle?.46:.27)*swap).applyQuaternion(frame):local(new V(s*(.68-.245*show+.12*handling.run),-1,-.14)))
- const axis=s<0?new V(.98,.155,-.1):rifle?new V(.95,-.012,.34):new V(.97,.19,.19)
+ const axis=s<0?new V(.98,.155,-.222):rifle?new V(.95,-.012,.34):new V(.97,.19,.19)
  axis.normalize().applyQuaternion(item.quaternion)
  if(swap)axis.lerp(new V(1,.01+.45*seatPalm,.135+.18*seatPalm).normalize().applyQuaternion(magazine.getWorldQuaternion(new Q())),handle).normalize()
  if(release)axis.lerp(new V(.49,third?-.11:-.51,-1).applyQuaternion(cam.quaternion),release).normalize()
@@ -3005,7 +3005,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const clearance=n===2?(f==='Pinky'?.023:f==='Ring'?.0245:.032):
  f==='Pinky'?.026:f==='Ring'?.024:.026
  // Keep the last link tangent to the side panel, even for shorter fingers.
- const limit=n===2?.97:.56
+ const limit=n===2?.98:.78
  const length=d.length()
  const z=clamp(-clearance-a.z,-length*limit,length*limit)
  d.z=0;d.setLength(Math.sqrt(length*length-z*z));d.z=z
