@@ -182,7 +182,7 @@ body:has(#keysHelp[open]) #officeReports{visibility:hidden}
 #prompt kbd{width:26px;height:26px;font-size:14px;font-weight:750;color:#21221e;background:#f6f3e9}
 #note:empty,#prompt[hidden],.gathered #guide #styleDesk,.gathered #guide #vinylOpen{display:none}
 body:is(.sighting,.examining,.caseView,.atDesk) #guide,body:has(#beltPanel:not([hidden])) #guide{display:none}
-.atDesk :is(#reticle,#note){display:none}
+.atDesk:not(.armedSeat) :is(#reticle,#note){display:none}
 .atDesk footer:before{position:absolute;left:50%;transform:translateX(-50%);content:"V  视角　　L  台灯　　Tab  工作台　　Esc  起身";font-size:13px;padding:12px 16px;border-radius:6px;background:var(--hud);white-space:nowrap}
 body:has(aside:not([hidden]),#tour:not([hidden]),dialog[open]) :is(header,footer,#guide,#prompt,#note,#officeReports,#reticle,#ammo),body:is(.examining,.caseView,.sighting) #officeReports{visibility:hidden}
 #officeReports{position:fixed;top:78px;right:var(--gutter);width:min(300px,43vw);display:grid;gap:6px;z-index:2}
@@ -210,7 +210,18 @@ body:has(aside:not([hidden]),#tour:not([hidden]),dialog[open]) :is(header,footer
 #employeeLabels .wait{--accent:#ffbd8c}
 #employeeLabels .error{--accent:#ff9688}
 #employeeLabels .report{--accent:#aad6b7}
-#employeeLabels strong{font-weight:700;max-width:48%}
+#employeeLabels strong{font:700 16px/21px var(--sans);flex:none;max-width:65%;letter-spacing:-.02em}
+#employeeLabels small{font-size:11px;color:#dddcd9;overflow:hidden;text-overflow:ellipsis;max-width:35%}
+#employeeLabels small:empty,#employeeLabels .far :is(small,span),#employeeLabels .far>div+div{display:none}
+#employeeLabels .far>div:first-child{justify-content:center}
+#employeeLabels strong{color:var(--tool,#fff)}
+#employeeLabels [data-provider="Claude"]{--tool:#ffb18c}
+#employeeLabels [data-provider="Codex"]{--tool:#9aebd4}
+#employeeLabels [data-provider="Antigravity"]{--tool:#e3c4ff}
+#employeeLabels [data-provider="DeepSeek"]{--tool:#a3ceff}
+#employeeLabels .focus strong{font-size:18px}
+#employeeLabels b{flex:none}
+#employeeLabels span{min-width:15%}
 #employeeLabels strong,#employeeLabels span,#employeeLabels>div>div+div{overflow:hidden;text-overflow:ellipsis}
 #employeeLabels span{color:#dedbd4;margin-left:auto;font-size:11px}
 #employeeLabels>div>div+div{margin-top:2px;color:#f5f3ed}

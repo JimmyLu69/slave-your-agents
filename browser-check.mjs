@@ -161,6 +161,60 @@ try{
  await p.keyboard.press('e')
  await p.click('#standUp')
  assert(await p.evaluate(()=>!qa.drink.action&&qa.free(qa.cam.position.x,qa.cam.position.z,true)))
+ // Exercise the real wall, seat, trigger and magazine bindings in the empty office.
+ const travel=async name=>{
+  await p.keyboard.press('m')
+  await p.getByRole('button',{name,exact:true}).click()
+ }
+ for(const key of ['3','2']){
+  await travel('武器墙')
+  await p.waitForFunction(()=>document.querySelector('#prompt').textContent.includes('拿取'))
+  await p.keyboard.press(key)
+  await p.waitForFunction(id=>qa.drink.gear?.id===id,Number(key)-1)
+  await travel('老板办公室')
+  await p.waitForFunction(()=>document.querySelector('#prompt').textContent.includes('老板椅'))
+  await p.keyboard.press('e')
+  await p.waitForFunction(()=>qa.drink.action?.sit===1&&qa.drink.gear?.firearm)
+  assert(await p.isHidden('aside'))
+  await p.keyboard.press('v')
+  await p.mouse.move(710,470)
+  await p.mouse.down({button:'right'})
+  await p.waitForFunction(()=>qa.drink.ads>.99&&qa.drink.camera&&qa.drink.avatar.visible)
+  assert(await p.isVisible('#reticle'))
+  const facing=await p.evaluate(()=>qa.cam.rotation.y)
+  await p.mouse.move(650,450)
+  await p.waitForFunction(y=>Math.abs(qa.cam.rotation.y-y)>.04,facing)
+  await p.mouse.down()
+  await p.waitForFunction(()=>qa.drink.gear.ammo<qa.drink.gear.capacity)
+  await p.mouse.up()
+  await p.mouse.up({button:'right'})
+  await p.keyboard.press('r')
+  await p.waitForFunction(()=>qa.drink.reload?.u>.33)
+  assert(await p.evaluate(()=>{
+   const {gear,avatar,action}=qa.drink
+   const chair=qa.executive.seat
+   return action?.sit===1&&avatar.visible&&avatar.position.distanceTo(chair.position)<.6&&
+    ['LeftHand','RightHand','LeftForeArm','RightForeArm'].every(name=>{
+     const joint=avatar.getObjectByName(name)
+     const v=chair.worldToLocal(joint.getWorldPosition(avatar.position.clone()))
+     return v.y>.76&&v.z<.08
+    })&&gear.item.getObjectByName('magazine').visible
+  }))
+  await p.waitForFunction(()=>!qa.drink.reload&&qa.drink.gear.ammo===qa.drink.gear.capacity)
+  await p.keyboard.press('v')
+  await p.mouse.down({button:'right'})
+  await p.waitForFunction(()=>qa.drink.scopeView&&qa.drink.ads>.99&&!qa.drink.camera)
+  await p.mouse.up({button:'right'})
+  await p.keyboard.press('Tab')
+  await p.waitForSelector('aside:not([hidden])')
+  await p.keyboard.press('Escape')
+  assert(await p.evaluate(()=>qa.drink.action?.sit===1&&qa.drink.ads===0))
+  await p.keyboard.press('q')
+  await p.waitForFunction(()=>!qa.drink.gear&&qa.drink.action?.sit===1)
+  await p.keyboard.press('Escape')
+  assert(await p.evaluate(()=>!qa.drink.action))
+ }
+ console.log('PASS: seated pistol and rifle, swivel, third-person aim, fire, reload, first-person sights, panel and return')
  await p.keyboard.press('r')
  // Use the production raycast and impact path. A reversed desk swaps the
  // exposed faces, while LOD culling can reorder the GPU instances.
@@ -389,11 +443,22 @@ try{
  let finished=false
  const signals=route=>route.fulfill({json:{agents:[
   {id:'lead',provider:'Codex',project:studio,busy:!finished,status:finished?'已完成':'等待确认',answer:'Preview ready'},
-  {id:'member',provider:'Claude',project:studio,busy:!finished,status:finished?'出错':'工作中',stage:'test'}
+  {id:'member',provider:'Claude',model:'fixture-sonnet',project:studio,busy:!finished,status:finished?'出错':'工作中',stage:'test'}
  ]}})
  await p.route('**/activity',signals)
  await p.waitForFunction(()=>qa.drawRig.actor.userData.deskPose?.wait>.65&&qa.staff.team[0]?.sessionView?.status==='运行测试')
  await p.click('#close')
+ // A model name must not replace the harness badge. Look at the
+ // actor rather than relying on any particular project allocation.
+ await p.evaluate(()=>{
+  const actor=qa.staff.team[0].actor
+  const eye=actor.getWorldDirection(actor.position.clone()).multiplyScalar(-2.45).add(actor.position)
+  qa.look(eye.x,eye.z,Math.atan2(eye.x-actor.position.x,eye.z-actor.position.z))
+ })
+ const badge=p.locator('#employeeLabels>div[data-provider="Claude"]:visible')
+ await badge.waitFor()
+ assert.equal(await badge.locator('strong').textContent(),'Claude')
+ assert.equal(await badge.locator('small').textContent(),'fixture-sonnet')
  await p.waitForSelector('#officeReports .wait')
  assert.match(await p.textContent('#state'),/1 需关注/)
  await p.keyboard.press('j')

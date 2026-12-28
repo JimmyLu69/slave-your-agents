@@ -208,6 +208,7 @@ const blocked=(eye,point,r,top)=>hiddenByWall(opaqueWalls,eye,point,r,top)
 function block(x,y,z,w,h,d,c,r=0){
  solid(x,z,w,d,y+h/2)
  const o=box(x,y,z,w,h,d,c,r)
+ if(o.material.transparent)limits.at(-1).transparent=true
  if(h>=3.5&&y-h/2<.04&&!o.material.transparent){
   const east=w<d
   opaqueWalls.push({axis:east?'x':'z',across:east?'z':'x',plane:east?x:z,mid:east?z:x,half:Math.max(w,d)/2-.012})
@@ -1270,9 +1271,9 @@ for(const x of [-15.5,-10.5])for(const z of [7.1,10.3])for(const s of [-1,1]){
  }
  station('eat','坐下用餐',x,z+s*.91,1.85,[x,1.19,z+s*.91,s===1?0:Math.PI,-.47])
 }
-for(const [x,z,w,d] of atriumSeats)station('rest','中庭 · 坐下休息',x,z-d*.427,1.32,[x,1.19,z-d*.17,d>0?0:Math.PI,-.045],{atrium:d})
-for(const x of [-5.7,-1.3])for(const k of [-1,0,1])station('rest','坐下休息',x+k,10.15,1.62,[x+k,1.22,10.5,0,-.08])
-for(const x of [-20,-10,10])for(const k of [-1.4,0,1.4])station('rest','窗边就座',x+k,-19.74,1.4,[x+k,1.45,-19.74,0,.045])
+for(const [x,z,w,d] of atriumSeats)station('rest','中庭 · 坐下休息',x,z-d*.427,1.32,[x,1.40,z-d*.255,d>0?0:Math.PI,-.045],{atrium:d,seatHeight:.571})
+for(const x of [-5.7,-1.3])for(const k of [-1,0,1])station('rest','坐下休息',x+k,10.15,1.62,[x+k,1.44,10.36,0,-.08],{seatHeight:.61})
+for(const x of [-20,-10,10])for(const k of [-1.4,0,1.4])station('rest','窗边就座',x+k,-19.74,1.4,[x+k,1.56,-19.74,0,.045],{seatHeight:.731})
 station('directory','查看楼层导览',3.63,5.1,1.72,null)
 const meal=new T.Group();facilities.add(meal);meal.visible=false
 for(const y of [.009,.065]){
@@ -1406,7 +1407,11 @@ function activate(s){
  s.motion.open=!s.motion.open;return
  }
  if(s===rackSpot)return equip(chosen)
- stow()
+ const armed=drink.gear?.firearm&&(s.type==='executive'||s.type==='rest')
+ if(armed){
+ if(drink.reload)return say('换弹完成后再入座')
+ finishLook();clearTrigger()
+ }else stow()
  if(s.type==='directory')return $('#map').click()
  if(s.type==='rest'&&s.x===-1.3)drawRig.yieldDevice('休息')
  const a=drink.action={...s,age:0,speed:6,distance:0,stride:0,returnTo:[...cam.position.toArray(),yaw,pitch]}
@@ -1415,7 +1420,9 @@ function activate(s){
  freeMouse=false;pressed=aimHeld=false
  document.body.classList.add('atDesk')
  $('#standUp').hidden=false
- a.openOnArrival=true
+ a.openOnArrival=!armed
+ a.slide=armed?.32:-.246
+ document.body.classList.toggle('armedSeat',!!armed)
  a.desk={x:s.x,z:executive.kb.root.position.z-.206,keyboard:executive.kb,rise:.04,stroke:0}
  }
  if(a.type==='run'){beltPanel.hidden=false;setPace(a.speed)}
@@ -1429,6 +1436,7 @@ function releaseAction(){
 }
 function endAction(){
  const a=drink.action;if(!a)return
+ if(armedSeat())clearTrigger()
  const [x,y,z,r,h]=a.returnTo
  cam.position.set(x,y,z);yaw=r;pitch=h;keys.clear()
  if(a.jet){a.gel.visible=false;a.foam.forEach(o=>o.visible=false);a.jet.visible=false;a.drops.forEach(o=>o.visible=false)}
@@ -1437,7 +1445,7 @@ function endAction(){
  if(a.stall.waste.scale.x<1)a.stall.waste.visible=false
  a.stall.waste.scale.setScalar(1);a.basin.position.y=.508;a.swirls.forEach(o=>o.visible=false);a.push.position.z=12.053}
  if(a.type==='executive'){
- document.body.classList.remove('atDesk')
+ document.body.classList.remove('atDesk','armedSeat')
  $('#standUp').hidden=true
  openPanel(false)
  executive.kb.release()
@@ -1449,11 +1457,27 @@ function endAction(){
  const msg={executive:'已离开老板椅',toilet:'已起身 · E 冲水',run:'跑步结束 · '+Math.floor(a.distance)+' 米',lift:'完成 '+Math.floor((a.releaseAt??a.age)/2)+' 次弯举',wash:'已关水',flush:'冲水结束',rest:'已起身',eat:a.age>=5?'用餐结束':'已离座'}
  say(msg[a.type])
 }
+function clearTrigger(){
+ pressed=pending=false;resetSight();attack=drink.attack=null
+}
+function armedSeat(){
+ return drink.gear?.firearm&&(atDesk()||drink.action?.type==='rest')
+}
+function seatReady(){
+ return armedSeat()&&(atDesk()?drink.action.sit===1:drink.action.age>=.46)
+}
 function updateAction(dt){
  const a=drink.action
  if(!a)return ''
  const [x,y,z,r,h]=a.view
- cam.position.set(x,y,z);yaw=r;pitch=h
+ const armed=armedSeat(),ready=seatReady()
+ cam.position.set(x,y,z)
+ if(ready){
+ // The swivel chair turns freely. On a sofa only the upper body turns.
+ if(!atDesk())yaw=T.MathUtils.clamp(yaw,r-.52,r+.52)
+ pitch=T.MathUtils.clamp(pitch,a.seatHeight>.7?-.25:-.41,.62)
+ }else{yaw=r;pitch=h}
+ const controls='左键开火　·　右键瞄准　·　R 换弹　·　Q 归还'
  a.age+=dt
  const u=a.age
  const settle=T.MathUtils.smootherstep(u,0,.46)
@@ -1462,15 +1486,23 @@ function updateAction(dt){
  // Finish the horizontal approach before lowering the eye into the seat.
  const turn=T.MathUtils.smootherstep(u,0,.47)
  const sit=T.MathUtils.smootherstep(u,.23,.72)
- cam.position.set(px+(x-px)*turn,py+(y-py)*sit,pz+(z+.15-pz)*turn-.15*sit)
- yaw+=(1-turn)*Math.atan2(Math.sin(ry-r),Math.cos(ry-r))
+ if(!ready){
+ const facing=armed?1.89:r
+ yaw=facing+(1-turn)*Math.atan2(Math.sin(ry-facing),Math.cos(ry-facing))
  pitch+=(1-turn)*(rp-h)
+ }
+ // Keep the eyes just forward of the swivel axis, even facing backwards.
+ const slide=a.slide*sit
+ cam.position.set(px+(x-px)*turn-.094*Math.sin(yaw)*sit,py+(y-py)*sit,
+ pz+(a.chairZ-.19-pz)*turn+.19*sit+slide-.094*Math.cos(yaw)*sit)
  a.sit=sit
  if(a.openOnArrival&&u>=.74){
  openExecutive()
  }
+ if(armed)return controls
  return drawer.hidden?'老板椅　·　Tab 工作台　/　Esc 起身':''
  }
+ if(a.type==='rest'&&ready)return controls+'　·　E 起身'
  if(['eat','rest','run','lift'].includes(a.type)){
  const [px,py,pz,ry,rp]=a.returnTo
  cam.position.lerp(new T.Vector3(px,py,pz),1-settle)
@@ -2651,7 +2683,10 @@ const executive=(()=>{
  box(center,1.187,chairZ+.391,.514,.047,.023,brass,.008).rotation.x=-.102
  const seat=new T.Group()
  seat.name='Executive chair'
- seat.add(...scene.children.slice(chairStart));scene.add(seat)
+ seat.position.set(center,0,chairZ)
+ seat.add(...scene.children.slice(chairStart))
+ for(const part of seat.children)part.position.sub(seat.position)
+ scene.add(seat)
  // Private reading nook and low library on the inner wall.
  block(22.58,.389,-15.094,4.12,.767,.555,cocoa,.028)
  box(22.58,.788,-15.094,4.19,.037,.593,limestone,.014)
@@ -2675,7 +2710,7 @@ const executive=(()=>{
  cushion(sx+s*1.234,.574,sz,.238,.483,1.027,upholstery)
  cushion(sx+s*.825,.804,sz-.079,.491,.478,.189,s===1?sage:felt,.21,s*.19,.16)
  }
- station('rest','窗边会客沙发 · 坐下',sx,sz+.43,1.44,[sx,1.19,sz+.142,Math.PI,-.064],{atrium:-1})
+ station('rest','窗边会客沙发 · 坐下',sx,sz+.43,1.44,[sx,1.4,sz+.246,Math.PI,-.064],{atrium:-1,seatHeight:.569})
  shadow(sx,.012,-17.68,2.36,1.73)
  block(sx,.242,-17.68,1.406,.461,.742,cocoa,.087)
  box(sx,.477,-17.68,1.522,.056,.817,limestone,.024)
@@ -2720,7 +2755,7 @@ const executive=(()=>{
  box(21.43,1.368,-15.025,1.577,.194,.051,graphite,.015)
  display(21.43,1.368,-15.054,1.54,.151,panelMat).rotation.y=Math.PI
  for(const x of [20.815,22.045])box(x,1.052,-15.02,.023,.49,.03,brass)
- return {dashboard,led,shadeGroup,closed:false,seat,kb,monitor,light}
+ return {dashboard,led,shadeGroup,closed:false,seat,chairZ,kb,monitor,light}
 })()
 function updateExecutive(){
  const g=executive.led.map.image.getContext('2d')
@@ -2924,6 +2959,10 @@ function stow(){
  if(!held)return
  if(attack?.held===held)attack=drink.attack=null
  finishLook();drink.reload=null
+ if(atDesk()){
+ document.body.classList.remove('armedSeat')
+ drink.action.slide=-.246
+ }
  if(held.firearm){
  const stock=held.item.getObjectByName('telescopingStock')
  if(stock)stock.position.x=0
@@ -3580,7 +3619,7 @@ $('#graphics').onclick=()=>{
 document.addEventListener('visibilitychange',()=>governor.reset())
 const unlock=()=>{if(document.pointerLockElement===canvas)document.exitPointerLock()}
 const popups=[$('#officeMore'),$('#keysHelp')]
-const uiActive=()=>!drawer.hidden||popups.some(p=>p.open)||!tour.hidden||drink.stationView||drink.action||document.querySelector('dialog[open]')
+const uiActive=()=>!drawer.hidden||popups.some(p=>p.open)||!tour.hidden||drink.stationView||drink.action&&!seatReady()||document.querySelector('dialog[open]')
 let freeMouse=false
 function captureAim(){
  if(!canvas.requestPointerLock){freeMouse=true;return}
@@ -3619,7 +3658,10 @@ function openExecutive(row){
  if(row&&taskBoard.get(row.id)?.project.key===row.key)taskBoard.select(row.id)
 }
 function openPanel(show){
- if(show)closeMenus()
+ if(show){
+ closeMenus()
+ if(armedSeat())clearTrigger()
+ }
  if(atDesk())drink.action.openOnArrival=false
  if(show){
  unlock();closeCase()
@@ -3790,6 +3832,10 @@ onkeydown=e=>{
  if(drink.action.type==='run'&&(e.code==='ArrowUp'||e.code==='ArrowDown')){
  e.preventDefault();setPace(drink.action.targetSpeed+(e.code==='ArrowUp'?1:-1));return
  }
+ if(e.code==='KeyR'&&armedSeat()){
+ if(!e.repeat&&seatReady())beginReload()
+ return
+ }
  if(['KeyM','KeyR','Tab'].includes(e.code))endAction()
  else return
  }
@@ -3810,7 +3856,7 @@ onblur=()=>{if(attack?.id===4&&!attack.done)stow();finishLook();pressed=pending=
 canvas.oncontextmenu=e=>e.preventDefault()
 // Pointer events alone miss the second button of a mouse chord.
 canvas.addEventListener('mousedown',e=>{
- if(drink.reload||!drink.gear?.firearm||drink.stationView||!drawer.hidden||!tour.hidden)return
+ if(drink.reload||!drink.gear?.firearm||uiActive())return
  if(e.button===2){
  aimHeld=true;drag=document.pointerLockElement!==canvas&&!freeMouse;orbitDrag=false
  audioStart();effectSound(1180,.09,.075)
@@ -3841,7 +3887,7 @@ canvas.onpointerdown=e=>{
  if(document.pointerLockElement===canvas&&e.button===0&&drink.gear){attackStart();pressed=true;return}
  if(document.pointerLockElement===canvas&&e.button!==1)return
  if(e.button===1&&drink.third)e.preventDefault()
- if(e.button===0&&atDesk()&&drawer.hidden&&!drink.third){
+ if(e.button===0&&atDesk()&&!armedSeat()&&drawer.hidden&&!drink.third){
  const r=canvas.getBoundingClientRect(),ray=new T.Raycaster()
  ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},cam)
  const hit=ray.intersectObject(executive.monitor,false)[0]
@@ -4320,25 +4366,25 @@ function employeeLabels(){
  const actor=m?.actor||drawRig.actor
  const head=m?.joints.Head||actor.getObjectByName('Head')||actor.getObjectByName('mixamorigHead')
  const tag=document.createElement('div'),title=document.createElement('div')
- const id=document.createElement('b'),model=document.createElement('strong'),project=document.createElement('span'),task=document.createElement('div')
+ const provider=document.createElement('strong'),id=document.createElement('b'),model=document.createElement('small'),project=document.createElement('span'),task=document.createElement('div')
  id.textContent='#'+String((m?.profile.id??14)+1).padStart(2,'0')
- title.append(id,model,project);tag.append(title,task)
+ title.append(provider,id,model,project);tag.append(title,task)
  tag.hidden=true;host.append(tag)
- return {m,actor,head,tag,model,project,task,point:new T.Vector3(),dir:new T.Vector3()}
+ return {m,actor,head,tag,provider,model,project,task,point:new T.Vector3(),dir:new T.Vector3()}
  })
  const visible=[],placed=[],point=new T.Vector3()
  const put=(node,value)=>{if(node.textContent!==value)node.textContent=value}
  function draw(){
- host.hidden=!mode||atDesk()||!drawer.hidden||!tour.hidden||!!drink.stationView||!!drink.inspect||!!drink.look||!!transit||!!document.querySelector('dialog[open]')
+ host.hidden=!mode||!drawer.hidden||!tour.hidden||!!drink.stationView||!!drink.inspect||!!drink.look||!!transit||!!document.querySelector('dialog[open]')
  if(host.hidden)return
- const view=drink.camera||cam,w=innerWidth,h=innerHeight
+ const view=drink.camera||cam,w=innerWidth,h=innerHeight,zoomed=drink.ads>.35
  visible.length=placed.length=0
  for(const r of rows){
  r.draw=false
  if(!r.actor.visible||!r.head)continue
  const p=r.point.setFromMatrixPosition(r.head.matrixWorld)
  const dist=p.distanceTo(view.position)
- if(dist>12||dist<.32)continue
+ if(dist>(zoomed?24:16)||dist<.32)continue
  p.y+=.077
  r.dir.subVectors(p,view.position).normalize()
  point.copy(p);point.y+=.18
@@ -4364,24 +4410,29 @@ function employeeLabels(){
  if(placed.length>=(mode===2?1:10))break
  const {m,tag,dist,x,y}=r
  const focus=!placed.length&&r.aim<.6
- const compact=dist>6.4&&!focus
- const width=compact?163:focus?235:204,height=compact?44:49
+ const compact=dist>3.6&&!focus
+ const provider=m?m.provider:state.provider
+ const label=provider||'Agent'
+ const width=compact?Math.min(206,79+label.length*10):focus?302:266,height=compact?30:54
  const left=Math.max(6,Math.min(x-width/2,w-width-6))
  let top=Math.round(y-height)
- if(drink.scopeView&&left<w/2+46&&left+width>w/2-46&&top<h/2+46&&y>h/2-46){
+ if(zoomed&&left<w/2+46&&left+width>w/2-46&&top<h/2+46&&y>h/2-46){
  if(!focus)continue
  top=Math.floor(h/2-46-height)
  }
- if(top<10||!drink.scopeView&&top<108&&left<w*.58||Math.abs(left+width/2-x)>width*.42)continue
+ if(top<10||!zoomed&&top<108&&left<w*.58||Math.abs(left+width/2-x)>width*.42)continue
  if(placed.some(a=>left<a.right+6&&left+width>a.left-6&&top<a.bottom+6&&top+height>a.top-6))continue
- if(nearTrace(view.position,r.dir,dist-.24,1.56)||nearTrace(view.position,r.dir,dist-1.05,1.4))continue
+ if(nearTrace(view.position,r.dir,dist-.24,1.56,true)||nearTrace(view.position,r.dir,dist-1.05,1.4,true))continue
  placed.push({left,top,right:left+width,bottom:top+height})
  r.draw=true
  const working=m?m.onDuty:busy
  const status=m?m.liveStatus:phaseName(state)
  const task=m?(working?(m.live?(m.liveTitle||(m.linked?'本机任务 · 联动':'本机任务 · 只读')):m.task||m.profile.problem):status):
  busy?state.current||state.title||status:status
- put(r.model,m?m.liveModel||m.provider:state.model||'Codex')
+ put(r.provider,label)
+ if(tag.dataset.provider!==label)tag.dataset.provider=label
+ const model=(m?m.liveModel:state.model)||''
+ put(r.model,model===label?'':model)
  put(r.project,m?.project.name||fixed.project)
  put(r.task,(working&&task!==status?status+' · ':'')+String(task).replace(/\s+/g,' ').slice(0,54))
  const style=(compact?'far':focus?'focus':'')+(working?' active':'')+' '+(m?m.behavior:drink.workPhase)
@@ -4543,10 +4594,16 @@ function thirdView(){
  function bayForView(){return ledges.find(l=>!l.sofa&&Math.abs(l.x-cam.position.x)<1&&Math.abs(l.z-cam.position.z)<1.56)}
  const seat=mode==='toilet'||mode==='rest'||mode==='eat'||mode==='executive'
  aimPoint.set(cam.position.x,mode==='executive'?.94:seat?.69:mode==='run'?1.23:.926+.72*drink.air-.33*drink.crouch,cam.position.z)
- const base=yaw+(drink.gear?.27:({executive:-1.23,toilet:2.58,wash:1.14,lift:-2.25,drink:1.22,run:.45,eat:1.25,rest:2.2}[mode]??0))+orbit
+ const armed=armedSeat(),seatZoom=armed?drink.ads:0
+ const offset=armed?.57:drink.gear?.27:({executive:-1.23,toilet:2.58,wash:1.14,lift:-2.25,drink:1.22,run:.45,eat:1.25,rest:2.2}[mode]??0)
+ const base=yaw+offset+orbit*(1-seatZoom)
+ if(armed)aimPoint.y=cam.position.y-.072+.14*seatZoom
  const attention=drink.look?.weight||0
  aimPoint.y+=.31*attention
- const desired=2.47-.54*attention,cos=Math.cos(elevation)
+ // The desktop collider ends below the monitor. Clear its top when
+ // the camera swings behind the display on the way around the chair.
+ const boom=armed?Math.max(elevation,.36+.054*seatZoom,atDesk()?-.43*Math.cos(base):0):elevation
+ const desired=2.47-.54*attention-1.28*seatZoom,cos=Math.cos(boom)
  // Test the boom against walls and furniture. In tight corners try a clear side.
  function clearance(angle){
  const dx=Math.sin(angle)*cos,dz=Math.cos(angle)*cos
@@ -4559,7 +4616,7 @@ function thirdView(){
  const sx=dx||1e-9,sz=dz||1e-9
  const u=-ox/sx,v=-oz/sz,du=wx/Math.abs(sx),dv=wz/Math.abs(sz)
  const near=Math.max(0,u-du,v-dv)
- if(near<far&&near<Math.min(u+du,v+dv)&&aimPoint.y+near*Math.sin(elevation)<top+.1)far=near
+ if(near<far&&near<Math.min(u+du,v+dv)&&aimPoint.y+near*Math.sin(boom)<top+.1)far=near
  }
  for(const [dir,room] of [[dx,(aimPoint.z<.72?24.69:20.69)-aimPoint.x],[-dx,(aimPoint.z<.72?24.69:20.69)+aimPoint.x],[dz,12.7-aimPoint.z],[-dz,20.72+aimPoint.z]])if(dir>0)far=Math.min(far,room/dir)
  return far
@@ -4576,9 +4633,14 @@ function thirdView(){
  distance=Math.max(.52,distance-.04)
  chase.aspect=cam.aspect
  chase.fov=Math.min(104,Math.max(54,2*Math.atan(1.19/distance)*180/Math.PI))
+ chase.fov-=10*seatZoom
  chase.updateProjectionMatrix()
- eyeOffset.set(Math.sin(angle)*cos,Math.sin(elevation),Math.cos(angle)*cos)
+ eyeOffset.set(Math.sin(angle)*cos,Math.sin(boom),Math.cos(angle)*cos)
  chase.position.copy(aimPoint).addScaledVector(eyeOffset,distance)
+ if(armed){
+ const goal=cam.getWorldDirection(eyeOffset).multiplyScalar(4).add(cam.position)
+ aimPoint.lerp(goal,.14+.86*seatZoom)
+ }
  chase.lookAt(aimPoint)
  return chase
 }
@@ -4777,14 +4839,16 @@ function scar(hit){
 // every visible employee and intersecting each individual keycap per bounce.
 const nearbyBox=new T.Box3(),nearbyRay=new T.Ray(),contactPt=new T.Vector3()
 const panes=scene.children.filter(o=>o.isMesh&&(o.material===ice||o.material===guardGlass||o===facade))
-function nearTrace(origin,dir,range,minHeight=0){
+function nearTrace(origin,dir,range,minHeight=0,seeThroughGlass=false){
  let result=null
  nearbyRay.set(origin,dir)
  const floor=dir.y<0?-origin.y/dir.y:Infinity
  if(floor>=0&&floor<range){
  range=floor;result={point:nearbyRay.at(range,new T.Vector3()),normal:new T.Vector3(0,1,0)}
  }
- for(const [x,z,w,d,h] of limits){
+ for(const rect of limits){
+ if(seeThroughGlass&&rect.transparent)continue
+ const [x,z,w,d,h]=rect
  if(h<minHeight||Math.abs(origin.x-x)>range+w||Math.abs(origin.z-z)>range+d||origin.y-range>h)continue
  nearbyBox.min.set(x-w+.24,0,z-d+.24);nearbyBox.max.set(x+w-.24,h,z+d-.24)
  if(nearbyBox.containsPoint(origin)||!nearbyRay.intersectBox(nearbyBox,contactPt))continue
@@ -4895,7 +4959,7 @@ function updateSight(dt){
  if(drink.reload||!drawer.hidden||!tour.hidden||drink.stationView||document.querySelector('dialog[open]'))aimHeld=false
  sight=T.MathUtils.clamp(sight+dt*(aimHeld?(drink.gear.rifle?4.7:6.4):-6.7),0,1)
  const amount=drink.ads=T.MathUtils.smootherstep(sight,0,1)
- drink.scopeView=sight>0
+ drink.scopeView=sight>0&&!(drink.third&&armedSeat())
  document.body.classList.toggle('sighting',sight>.35)
  const target=66-(drink.gear.rifle?28:22)*amount
  if(cam.fov!==target&&!oldAngle){cam.fov=target;cam.updateProjectionMatrix()}
@@ -4929,7 +4993,7 @@ function foley(i,level=1,rate=1,pan=0){
 }
 function beginReload(){
  const h=drink.gear
- if(!h?.firearm||drink.reload||drink.action)return
+ if(!h?.firearm||drink.reload||drink.action&&!seatReady())return
  if(h.ammo===h.capacity)return say('弹匣已满')
  interruptLook()
  aimHeld=pressed=pending=false
@@ -4984,7 +5048,7 @@ function updateReload(dt){
  }
 }
 function attackStart(){
- if(!drink.gear||drink.reload||drink.action||!drawer.hidden||!tour.hidden||$('#viewer').open)return
+ if(!drink.gear||drink.reload||uiActive())return
  audioStart()
  if(drink.look){interruptLook(true);return}
  pending=true
@@ -5195,7 +5259,7 @@ function effects(dt){
  cooldown=Math.max(0,cooldown-dt)
  flash.intensity=Math.max(0,flash.intensity-dt*34)
  drink.reaction=Math.max(0,(drink.reaction||0)-dt)
- if(drink.reload||!drawer.hidden||!tour.hidden||!drink.gear){pressed=pending=false}
+ if(drink.reload||!drawer.hidden||!tour.hidden||!drink.gear||drink.action&&!seatReady()){pressed=pending=false}
  if(pending||pressed&&drink.gear===collection[1])useGear()
  pending=false
  if(attack?.id===4&&!attack.done&&(!drawer.hidden||!tour.hidden||document.querySelector('dialog[open]')))stow()
@@ -5309,7 +5373,7 @@ function effects(dt){
  shake*=Math.exp(-dt*8.4)
  }
  updateReload(dt)
- reticle.hidden=!!drink.look||!!drink.reload||!drink.gear||!drawer.hidden||!tour.hidden||drink.ads>.65
+ reticle.hidden=!!drink.look||!!drink.reload||!drink.gear||!drawer.hidden||!tour.hidden||drink.scopeView&&drink.ads>.65
  if(!reticle.hidden&&drink.third&&drink.camera){
  const aim=cam.getWorldDirection(new T.Vector3()).multiplyScalar(4).add(cam.position)
  drink.camera.updateMatrixWorld();aim.project(drink.camera)
@@ -5515,11 +5579,14 @@ function frame(ms){
  drink.lateral=movedX*Math.cos(yaw)-movedZ*Math.sin(yaw)
  drink.forward=-movedZ*Math.cos(yaw)-movedX*Math.sin(yaw)
  // Lower the hands near solid surfaces, before they would intersect the desk or wall.
- drink.obstructed=!free(p.x-.31*Math.sin(yaw),p.z-.31*Math.cos(yaw))
+ drink.obstructed=!armedSeat()&&!free(p.x-.31*Math.sin(yaw),p.z-.31*Math.cos(yaw))
  resolveUse()
  const message=updateAction(dt)
  const seatUse=atDesk()?drink.action:null
- executive.seat.position.z=seatUse?-.246*seatUse.sit:T.MathUtils.damp(executive.seat.position.z,0,9,dt)
+ const swivel=executive.seat
+ swivel.position.z=seatUse?executive.chairZ+seatUse.slide*seatUse.sit:T.MathUtils.damp(swivel.position.z,executive.chairZ,9,dt)
+ swivel.rotation.y=seatUse?yaw*T.MathUtils.smootherstep(seatUse.age,0,.47):
+ T.MathUtils.damp(Math.atan2(Math.sin(swivel.rotation.y),Math.cos(swivel.rotation.y)),0,9,dt)
  if(seatUse){
  const f=(ms-(executive.tap??-1000))/156
  seatUse.tap=f>0&&f<1?Math.sin(f*Math.PI):0

@@ -3305,6 +3305,8 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const a=drink.action,wash=a?.type==='wash',belt=a?.type==='run'
  const atChair=a?.type==='executive',sit=atChair?a.sit:0
  const lifting=a?.type==='lift',seated=atChair||a?.type==='toilet'||a?.type==='rest'||a?.type==='eat'
+ const armedSeat=seated&&drink.gear?.firearm
+ const cushion=atChair?.462:a?.seatHeight
  const holding=!!drink.kind,third=!!drink.third&&!drink.scopeView
  const motion=belt||(!a&&drink.travel>.0001)
  for(const bell of weights)bell.visible=third&&lifting
@@ -3321,22 +3323,26 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  mirror.position.set(east?20.827:11.573,1.78,east?9.14:8.36)
  mirror.rotation.y=east?-Math.PI/2:Math.PI/2
  mirror.scale.x=east?.71:1
- player.visible=third||wash||belt||(!a&&!drink.kind&&(!drink.inspect||!!drink.gear))
+ player.visible=third||armedSeat||wash||belt||(!a&&!drink.kind&&(!drink.inspect||!!drink.gear))
  head.visible=third
  const pivot=activity*strafe*(drink.gear?.305:.57)
- const yaw=cam.rotation.y+Math.PI+pivot
+ const twist=armedSeat&&!atChair?T.MathUtils.euclideanModulo(cam.rotation.y-a.view[3]+Math.PI,2*Math.PI)-Math.PI:0
+ const yaw=cam.rotation.y+Math.PI+pivot-twist
  const local=v=>v.applyAxisAngle(Y,yaw)
  player.position.copy(cam.position);player.position.y=(belt?.306:0)+g.bob+(drink.air||0)
  const lather=a?.lather||0
  player.position.add(new V(0,0,wash?-.113:drink.gear?-.038:-.148).applyAxisAngle(Y,cam.rotation.y+Math.PI))
  player.rotation.y=yaw
  if(atChair){
- player.position.set(cam.position.x,(.667-hipHeight)*sit,cam.position.z+.094*sit)
+ player.position.set(cam.position.x+.094*Math.sin(cam.rotation.y)*sit,(.667-hipHeight)*sit,cam.position.z+.094*Math.cos(cam.rotation.y)*sit)
  }else if(seated){
- player.position.set(a.view[0],a.type==='toilet'?-.231:a.type==='eat'?-.37:a.view[1]>1.4?-.119:a.atrium?-.31:-.276,a.view[2])
+ player.position.set(a.view[0],a.type==='toilet'?-.231:a.type==='eat'?-.37:cushion+.205-hipHeight,a.view[2])
  }
  for(const k of ['Hips','Spine','Spine1','Spine2','Neck'])b[k].quaternion.copy(rest[k])
  balance(b,rest,g,local,0)
+ if(twist){
+ b.Spine.rotateY(twist*.35);b.Spine1.rotateY(twist*.35);b.Spine2.rotateY(twist*.30)
+ }
  if(drink.gear){
  const look=drink.look?.weight||0
  b.Neck.rotateX(.236*look)
@@ -3414,7 +3420,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  foldLeg(dirs,s,legs,seatedTransfer(legs,hipHeight-.046,sit))
  for(const [idx,from,to] of [[0,'UpLeg','Leg'],[1,'Leg','Foot'],[2,'Foot','ToeBase']])aim(joint(from),joint(to),local(dirs[idx]))
  }else if(!activity)for(const [i,from,to,v] of [[0,'UpLeg','Leg',new V(s*.062,-1,.036)],[1,'Leg','Foot',new V(0,-1,-.03)],[2,'Foot','ToeBase',new V(0,-.55,1)]]){
- if(seated&&i===0)v.set(s*.09,-.085,1)
+ if(seated&&i===0)v.set(s*.09,cushion?-.018:-.085,1)
  if(drink.gear&&!drink.gear.firearm&&!take&&i<2){
  const drive=drink.attack?Math.sin(Math.PI*drink.attack.age/drink.attack.duration):0
  v.x=s*.125
@@ -3449,7 +3455,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  wrist.quaternion.copy(wrist.parent.getWorldQuaternion(new Q()).invert().multiply(q))
  return q
  }
- if(atChair&&third){
+ if(atChair&&third&&!armedSeat){
  relaxedArm(player,joint,s,local,t)
  for(const finger of ['Index','Middle','Ring','Pinky'])for(let k=1;k<=3;k++){
  const id=side+'Hand'+finger+k
@@ -3675,9 +3681,10 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  if(waterCup.visible)waterCup.position.y+=shift
  if(third&&lifting)for(const bell of weights)bell.position.y+=shift
  if(drink.gear&&!drink.gear.firearm)toolPose(cam,drink,b,rest,local,third,t,activity)
+ const seatLine=cushion?(cushion-player.position.y)/player.scale.y:0
  if(!drink.gear?.firearm){
  player.updateMatrixWorld(true)
- drape(atChair?(.462-player.position.y)/player.scale.y:0)
+ drape(seatLine)
  fitHand(!classic&&third&&lifting?weights:drink.gear?.id===0?drink.gear.item:null)
  nailFit()
  }
@@ -3699,7 +3706,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const breathing=Math.sin(t*1.65)
  const yawLag=handling.yaw,tiltLag=handling.pitch
  const shoulder=handling.run*hip*(1-lift)*(1-show)
- const fold=handling.close*free
+ const fold=armedSeat?0:handling.close*free
  const cant=Math.max(shoulder,fold)
  const liftSight=Math.sin(zoom*Math.PI)
  // Head, shoulder and rifle travel on different arcs. All lag terms vanish at full ADS.
@@ -3746,10 +3753,24 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  // A third-person weapon belongs to the shoulder frame. Turning the view
  // must never orbit the stock or the spare magazine through the torso.
  const stock=rifle&&item.getObjectByName('telescopingStock')
- if(stock)stock.position.x=third?.093:0
+ if(stock)stock.position.x=third?(armedSeat?.017+.076*lift:.093):0
  const frame=third?new Q().setFromAxisAngle(Y,cam.rotation.y):cam.quaternion
  const origin=third?pos(b.LeftArm).lerp(pos(b.RightArm),.5):cam.position
- if(third){
+ if(third&&armedSeat){
+ // Lift both wrists above the chair arms. Pitch around the shoulders,
+ // keeping the buttstock beside the cheek and the spare mag above the lap.
+ const pitch=clamp(cam.rotation.x,-.43,.72)
+ const reach=(rifle?.397:.455)-.021*kick
+ offset.set(rifle?.133:.069,(rifle?-.028:.067)+.035*zoom+.003*breathing+.016*kick
+ +.32*Math.sin(pitch),-reach*Math.cos(pitch))
+ turn=(rifle?.033:.018)+.05*yawLag
+ rise=pitch+.018+(rifle?.078:.132)*kick
+ roll=-.033*hip
+ offset.lerp(new V((rifle?.128:.09)-.025*acquire,.035+.018*slap-.015*acquire,rifle?-.39:-.417),lift)
+ turn=mix(turn,(rifle?.33:.32)-.07*acquire,lift)
+ rise=mix(rise,.2-.045*slap+.033*drop,lift)
+ roll=mix(roll,(rifle?.3:.38)+.056*drop-.076*acquire,lift)
+ }else if(third){
  const pitch=clamp(cam.rotation.x,-.81,.72)*free
  const stride=Math.sin(paceLag)*shoulder
  const depth=(rifle?.402:.417)-.036*(1-Math.cos(pitch))
@@ -3793,7 +3814,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const handle=swap?smooth(u,.225,.328)*(1-smooth(u,.735,.844)):0
  const seatPalm=rifle?0:smooth(u,.523,.68)
  if(swap){
- const ready=third?new V(-.214-.035*drop,-.277-.036*acquire,-.282).applyQuaternion(frame).add(origin):new V(-.224-.056*drop,-.405-.062*acquire,-.332+.033*drop).applyQuaternion(cam.quaternion).add(cam.position)
+ const ready=third?new V(-.214-.035*drop,(armedSeat?-.163:-.277)-.036*acquire,-.282).applyQuaternion(frame).add(origin):new V(-.224-.056*drop,-.405-.062*acquire,-.332+.033*drop).applyQuaternion(cam.quaternion).add(cam.position)
  const grasp=magazine.localToWorld(new V(rifle?-.057:-.075,rifle?-.136:-.104-.051*seatPalm,rifle?-.067:-.063-.022*seatPalm))
  const slide=smooth(u,.08,.215)*(1-smooth(u,.778,.937))
  wrist.lerp(ready.lerp(grasp,handle),swap)
@@ -3901,7 +3922,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  thumbRoll(joint,nailOut)
  }
  player.updateMatrixWorld(true)
- drape()
+ drape(seatLine)
  fitHand(item,drink.gear,u>=.215&&u<.965)
  nailFit()
  }
