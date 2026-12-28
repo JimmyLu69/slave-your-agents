@@ -25,12 +25,39 @@ try{
  p.on('response',r=>{if(r.status()>=400)console.log(r.status(),r.url())})
  await p.route('**/room.js',async r=>{
   const res=await r.fetch()
-  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={staff,converse,drawRig,pool,get meeting(){return meeting},get board(){return taskBoard},hit(id,kind){const m=staff.team.find(t=>t.live===id);if(!m&&id!==taskBoard.lead())throw Error("unbound");const object=m?.actor||drawRig.actor,hit={object,point:object.position.clone()};if(kind==="blast")react(hit,m,false,true);else hitResult(hit,kind==="ranged")}};taskBoard=taskPanel(data=>{')})
+  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={staff,converse,drawRig,pool,scene,hardware,trace,scar,drink,get meeting(){return meeting},get board(){return taskBoard},hit(id,kind){const m=staff.team.find(t=>t.live===id);if(!m&&id!==taskBoard.lead())throw Error("unbound");const object=m?.actor||drawRig.actor,hit={object,point:object.position.clone()};if(kind==="blast")react(hit,m,false,true);else hitResult(hit,kind==="ranged")}};taskBoard=taskPanel(data=>{')})
  })
  await p.goto('http://127.0.0.1:'+port+'/')
  const ready=()=>p.waitForFunction(()=>window.qa&&document.querySelector('#workspace').options.length===2,null,{timeout:60000})
  await ready()
  assert(await p.evaluate(()=>qa.staff.team.length===0&&!qa.drawRig.actor.visible&&qa.pool.every(m=>!m.actor.visible)))
+ // Use the production raycast and impact path. A reversed desk swaps the
+ // exposed faces, while LOD culling can reorder the GPU instances.
+ await p.evaluate(()=>{
+ const {hardware,scene,trace,scar,drink}=qa
+ const jacket=drink.avatar.getObjectByName('Wolf3D_Outfit_Top')||drink.avatar.getObjectByName('Office_Outfit')
+ if(!jacket?.isSkinnedMesh||(!drink.avatar.userData.coatVertices&&jacket.name==='Office_Outfit'))throw Error('Missing suit')
+ for(const reverse of [false,true]){
+ const id=hardware.units.findIndex(u=>!!u.d.reverse===reverse)
+ if(id<0)throw Error('Missing desk orientation')
+ for(const pane of hardware.casePanes.slice(id*2,id*2+2)){
+ const {normal,panel}=pane.userData
+ const target=pane.position.clone()
+ target.y=panel.max.y-.012
+ const hit=trace(target.clone().addScaledVector(normal,.18),normal.clone().negate(),.24)
+ if(hit?.object!==pane)throw Error('Missed case glazing')
+ scar(hit)
+ const crack=scene.children.filter(c=>c.name==='PC / fracture').at(-1)
+ crack.updateMatrixWorld()
+ const points=crack.geometry.attributes.position
+ for(let i=0;i<points.count;i++){
+ const world=crack.localToWorld(target.fromBufferAttribute(points,i)).addScaledVector(normal,-.003)
+ if(panel.distanceToPoint(world)>.0001)throw Error('Crack outside case')
+ }
+ }
+ }
+ })
+ console.log('PASS: player suit and clipped front/side glass on both desk orientations')
  const sent=[]
  p.on('request',r=>{if(r.url().includes('/continue/'))sent.push(new URL(r.url()).pathname.split('/')[2])})
  const active=n=>p.waitForFunction(n=>document.querySelectorAll('#taskRows .running').length===n,n)

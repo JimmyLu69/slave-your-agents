@@ -1,6 +1,6 @@
 import {loadWardrobe,figure,skinTone} from './wardrobe.js'
 import {clone} from './SkeletonUtils.js'
-import {playerHands,weight,manicure} from './hands.js'
+import {playerHands,weight,manicure,refineFingers} from './hands.js'
 import * as T from './three.module.js'
 import {GLTFLoader} from './GLTFLoader.js'
 
@@ -40,7 +40,7 @@ function deskLegs(actor,j,model,shift){
  // The same sole calibration applies when standing. Keep the pelvis at its
  // previously fitted seat height when the legs fold.
  const ground=.004,length=(thigh+shin)*scale.y
- const [sole,heel,tip]=[82,-55,210]
+ const [sole,heel,tip]=model==='classic'?[127,-76,268]:[82,-55,210]
  return {ground,sole:sole*.001,heel:heel*.001,tip:tip*.001,track:Math.abs(left.x)+.015,thigh:thigh*scale.y,shin:shin*scale.y,length,pitch:-drop*Math.sqrt((1+.075**2)/(1-drop*drop)),toe:toe.y/Math.hypot(toe.x,toe.z)}
 }
 // Rest the hand just outside the thigh. Leave a small, backward bend at
@@ -1762,11 +1762,21 @@ function inspectionFocus(){
  renderer.render(screen,eye)
  }
 }
+async function localSuit(loader){
+ try{
+ const r=await fetch('/assets/operator.glb')
+ if(!r.ok||r.status===204)return null
+ const {scene}=await loader.parseAsync(await r.arrayBuffer(),'/assets/')
+ const parts=['Wolf3D_Outfit_Top','Wolf3D_Outfit_Bottom','Wolf3D_Body']
+ if(parts.every(name=>scene.getObjectByName(name)?.isSkinnedMesh))return scene
+ }catch(e){console.warn('Using the bundled suit.',e)}
+ return null
+}
 export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel){
  const loader=new GLTFLoader()
- const [{scene:left},{scene:right},takes,shapes]=await Promise.all([
- ...['left.glb','right.glb'].map(f=>loader.loadAsync('/assets/'+f)),fetch('/assets/motion.json').then(r=>r.json()),loadSpectators(),loadWardrobe()])
- const person=figure(1,true)
+ const [{scene:left},{scene:right},takes,shapes,suit]=await Promise.all([
+ ...['left.glb','right.glb'].map(f=>loader.loadAsync('/assets/'+f)),fetch('/assets/motion.json').then(r=>r.json()),loadSpectators(),localSuit(loader),loadWardrobe()])
+ const person=suit||figure(1,true)
  const drawHands=playerHands([left,right],drink,tumbler(),takes)
 
  let focus
@@ -2375,6 +2385,142 @@ function handContact(body){
  attr.needsUpdate=true
  }
 }
+function fitClassicJacket(player,b){
+ const jacket=player.getObjectByName('Wolf3D_Outfit_Top')
+ // Separate the bow tie and boutonniere by connected component.
+ const geo=jacket.geometry.clone(),index=geo.index.array,p=geo.attributes.position
+ const parent=Array.from({length:p.count},(_,i)=>i),positions=new Map()
+ function root(i){return parent[i]===i?i:(parent[i]=root(parent[i]))}
+ for(let i=0;i<p.count;i++){
+ const key=[p.getX(i),p.getY(i),p.getZ(i)].map(n=>n.toFixed(4)).join()
+ if(positions.has(key))parent[i]=positions.get(key)
+ else positions.set(key,i)
+ }
+ for(let i=0;i<index.length;i+=3){
+ const start=root(index[i])
+ for(let j=1;j<3;j++)parent[root(index[i+j])]=start
+ }
+ const bounds=new Map()
+ for(let i=0;i<p.count;i++){
+ const key=root(i)
+ if(!bounds.has(key))bounds.set(key,new T.Box3())
+ bounds.get(key).expandByPoint(new V().fromBufferAttribute(p,i))
+ }
+ geo.setIndex(Array.from(index).filter(i=>{
+ const {min,max}=bounds.get(root(i))
+ return !(min.y>1.49&&max.y<1.59&&min.z>.05||max.x<-.07&&min.y>1.34&&max.y<1.49)
+ }))
+ // Shirt cuffs follow the forearm. Finger and palm twist must not turn the fabric inside out.
+ const skinIds=geo.attributes.skinIndex
+ for(const side of ['Left','Right']){
+ const arm=jacket.skeleton.bones.indexOf(b[side+'ForeArm'])
+ if(arm<0)continue
+ const wrist=jacket.worldToLocal(pos(b[side+'Hand']))
+ const axis=jacket.worldToLocal(pos(b[side+'ForeArm'])).sub(wrist).normalize()
+ const pt=new V()
+ for(let i=0;i<skinIds.count;i++){
+ for(let j=0;j<4;j++){
+ if(jacket.skeleton.bones[skinIds.getComponent(i,j)]?.name.startsWith(side+'Hand'))skinIds.setComponent(i,j,arm)
+ }
+ // Leave room for wrist extension at the cuff, fading back up the sleeve.
+ pt.fromBufferAttribute(p,i)
+ const inset=.019*(1-smooth(pt.distanceTo(wrist),.074,.193))
+ if(inset){pt.addScaledVector(axis,inset);p.setXYZ(i,pt.x,pt.y,pt.z)}
+ }
+ }
+ // Leave ease at the waist. The waistband sat outside the back panel when
+ // the pelvis twisted, and the coat tails inherited the full thigh swing.
+ const pants=player.getObjectByName('Wolf3D_Outfit_Bottom')
+ pants.geometry=pants.geometry.clone()
+ const beltPos=pants.geometry.attributes.position
+ for(let i=0;i<beltPos.count;i++){
+ const y=beltPos.getY(i),z=beltPos.getZ(i)
+ const ease=smooth(y,.778,.984)*(1-.68*smooth(z,.04,.135))
+ beltPos.setX(i,beltPos.getX(i)*(1-.188*ease))
+ beltPos.setZ(i,z+(.004-z)*.244*ease)
+ }
+ // Blend the waistband into the pelvis instead of letting the raised
+ // thigh carry the belt through the front of the jacket.
+ const wi=pants.geometry.attributes.skinWeight,bi=pants.geometry.attributes.skinIndex
+ const beltId=pants.skeleton.bones.indexOf(b.Hips)
+ for(let i=0;i<beltPos.count;i++){
+ const amount=smooth(beltPos.getY(i),.756,.889)
+ if(!amount)continue
+ let slot=-1
+ for(let k=0;k<4;k++)if(bi.getComponent(i,k)===beltId||!wi.getComponent(i,k))slot=k
+ if(slot<0)continue
+ bi.setComponent(i,slot,beltId)
+ for(let k=0;k<4;k++){
+ if(!pants.skeleton.bones[bi.getComponent(i,k)].name.endsWith('UpLeg'))continue
+ const a=wi.getComponent(i,k)*amount
+ wi.setComponent(i,k,wi.getComponent(i,k)-a)
+ wi.setComponent(i,slot,wi.getComponent(i,slot)+a)
+ }
+ }
+ const hipId=jacket.skeleton.bones.indexOf(b.Hips)
+ // Keep the lining and the outer cloth in the same hip frame. A leg
+ // moving forward must not pull its tail forward through the other thigh.
+ const tails=[]
+ for(let i=0;i<p.count;i++){
+ const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+ if(y>1.14||Math.abs(x)>.224)continue
+ for(let k=0;k<4;k++){
+ const n=jacket.skeleton.bones[skinIds.getComponent(i,k)]?.name
+ if(/Arm|Hand|Leg/.test(n))skinIds.setComponent(i,k,hipId)
+ }
+ const edge=1-smooth(y,.885,1.069)
+ const flank=smooth(Math.abs(x),.066,.156)
+ const side=x<0?-1:1
+ const px=x+side*flank*(.014+.019*edge)*(1-smooth(y,1,1.14))
+ const pz=z+(z<0?-.027*smooth(-z,0,.068):.017*smooth(z,.04,.12))*(1-smooth(y,.968,1.14))
+ p.setXYZ(i,px,y,pz)
+ if(y<1.14)tails.push({i,x:px,y,z:pz,s:side,flank})
+ }
+ jacket.geometry=geo
+ jacket.material.color.set(0x657d99);jacket.material.roughness=.84
+ return jacketDrape(b,p,tails)
+}
+function fitOfficeJacket(player,b){
+ const p=player.getObjectByName('Office_Outfit').geometry.attributes.position
+ const tails=[]
+ for(let i=0;i<player.userData.coatVertices;i++){
+ const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+ if(y<1.14&&(y<1.05||Math.abs(x)>.062))tails.push({i,x,y,z,s:x<0?-1:1,flank:smooth(Math.abs(x),.066,.156)})
+ }
+ return jacketDrape(b,p,tails,true)
+}
+function jacketDrape(b,p,tails,bundled=false){
+ const bindHip=b.Hips.matrixWorld.clone()
+ const relativeHip=new T.Matrix4()
+ const knee=new V()
+ function drape(){
+ relativeHip.copy(b.Hips.matrixWorld).invert().premultiply(bindHip)
+ function sweep(leg){
+ knee.setFromMatrixPosition(leg.matrixWorld).applyMatrix4(relativeHip)
+ return {fold:smooth(knee.y,.718,.958)*smooth(knee.z,.18,.34),back:clamp(Math.atan2(.007-knee.z,1.025-knee.y),0,1.1),out:clamp((Math.abs(knee.x)-.127)*2.2,0,.85),front:clamp((knee.z-.01)*2.16,0,1)}
+ }
+ const l=sweep(b.LeftLeg),r=sweep(b.RightLeg)
+ for(const {i,x,y,z,s,flank} of tails){
+ const leg=s>0?l:r
+ const rear=smooth(-z,.002,.081)
+ const drop=(1.025-y)*smooth(.974-y,0,.122)
+ const bend=rear*(1.13*leg.back+.132)
+ // Gather the front from the waist down. Keep a monotonic vertical
+ // profile so adjacent rows cannot fold through each other at deep flexion.
+ const gather=leg.fold*smooth(z,-.124,bundled?-.018:.024)
+ const lift=leg.front*(.34+.66*smooth(leg.front,.17,.63))*smooth(z,-.02,.088)
+ const sweep=drop*Math.sin(bend)
+ const slack=Math.max(0,1.14-y)
+ const height=slack*(bundled?.84:.73)*gather
+ const crease=.008*Math.sin(slack*66)*smooth(slack,0,.14)
+ const side=flank*(drop*leg.out*(1-leg.fold)+gather*(.184-Math.abs(x))*.58*smooth(slack,0,.15))
+ const forward=drop*lift*1.25*(1-gather)+gather*(crease+.013)*smooth(slack,0,.11)
+ p.setXYZ(i,x+s*side,y+height+drop*(1-Math.cos(bend)+.76*lift*lift)*(1-gather),z-sweep+forward)
+ }
+ p.needsUpdate=true
+ }
+ return drape
+}
 async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const tex=new T.TextureLoader()
  const [driver,face,normal,eyebrows,hair,eye,iris]=await Promise.all([
@@ -2441,8 +2587,12 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  }
  }
  player.updateMatrixWorld(true)
- const nailFit=manicure(player.getObjectByName('Office_Body'),nailBones,true)
- const fitHand=handContact(player.getObjectByName('Office_Body'))
+ const classic=!!player.getObjectByName('Wolf3D_Outfit_Top')
+ const body=player.getObjectByName(classic?'Wolf3D_Body':'Office_Body')
+ if(classic)refineFingers(body)
+ const nailFit=manicure(body,nailBones,true)
+ const fitHand=handContact(body)
+ const drape=classic?fitClassicJacket(player,b):fitOfficeJacket(player,b)
  neck.add(head)
  player.scale.setScalar(.938)
  scene.add(player);drink.avatar=player
@@ -2475,7 +2625,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  try{reflect.call(this,renderer,scene,camera,...args)}finally{player.visible=show;head.visible=showHead}
  }
  const Y=new V(0,1,0)
- const legs=deskLegs(player,b,'player',0)
+ const legs=deskLegs(player,b,classic?'classic':'player',0)
  const armRoots={Left:b.LeftArm.position.clone(),Right:b.RightArm.position.clone()}
  const handling={held:null,lastYaw:0,lastPitch:0}
  let strafe=0
@@ -2637,7 +2787,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const q=orient(dir,local(new V(-s,0,0)).applyAxisAngle(dir,-s*flex*.82))
  const bell=weights[s===1?0:1]
  if(a.kg)bell.setWeight(a.kg)
- bell.position.copy(pos(wrist)).add(new V(0,.084,.036).applyQuaternion(q))
+ bell.position.copy(pos(wrist)).add(new V(0,classic?.0695:.084,classic?.058:.036).applyQuaternion(q))
  bell.quaternion.copy(q)
  }else{
  const u=drink.elapsed,rise=smooth(u,0,.72)*(1-smooth(u,1.3,1.82))
@@ -2657,7 +2807,8 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  waterCup.pour(drink.kind,1-smooth(u,.56,1.34),t)
  }
  const effort=lifting?.5-.5*Math.cos((a.releaseAt??age)*Math.PI):Math.sin(Math.PI*clamp(drink.elapsed/1.86,0,1))
- if(lifting){
+ if(lifting&&classic)joint('HandThumb2').rotateX(.06+.003*effort)
+ else if(lifting){
  const frame=wrist.getWorldQuaternion(new Q())
  const thumb=joint('HandThumb1')
  aim(thumb,joint('HandThumb2'),new V(-s*.52,.54,.78).applyQuaternion(frame))
@@ -2670,7 +2821,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  for(let n=1;n<=3;n++){
  const key=side+'Hand'+finger+n
  b[key].quaternion.copy(rest[key])
- const angle=(lifting?[.86,1.27,.69]:[.57,.53,.45])[n-1]
+ const angle=(lifting?(classic?[.51,.9,.54]:[.86,1.27,.69]):[.57,.53,.45])[n-1]
  b[key].rotateX(angle+(squeeze[i]+.006*effort)*(n===1?1:.52))
  }
  }
@@ -2815,7 +2966,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  if(activity)locomotion(player,b,legs,g,belt?.306:(drink.air||0),activity*strafe-pivot)
  else if(!wash&&!seated){
  const floor=belt?.306:0
- const sole=Math.min(...['Left','Right'].flatMap(n=>[pos(b[n+'Foot']).y-.077,pos(b[n+'ToeBase']).y-.009]))
+ const sole=Math.min(...['Left','Right'].flatMap(n=>[pos(b[n+'Foot']).y-(classic?.11:.077),pos(b[n+'ToeBase']).y-(classic?.036:.009)]))
  const knee=Math.min(pos(b.LeftLeg).y,pos(b.RightLeg).y)-.079
  const support=crawl?Math.min(sole,knee):sole
  player.position.y+=(drink.air||0)+floor-support
@@ -2837,7 +2988,8 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  if(drink.gear&&!drink.gear.firearm)toolPose(cam,drink,b,rest,local,third,t,activity)
  if(!drink.gear?.firearm){
  player.updateMatrixWorld(true)
- fitHand(third&&lifting?weights:drink.gear?.id===0?drink.gear.item:null)
+ drape()
+ fitHand(!classic&&third&&lifting?weights:drink.gear?.id===0?drink.gear.item:null)
  nailFit()
  }
  if(drink.gear?.firearm){
@@ -2945,7 +3097,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  // Fit the wrists after the pelvis has moved to plant the feet.
  for(const [side,s] of [['Left',1],['Right',-1]]){
  const joint=n=>b[side+n]
- const grip=s<0?new V(-.068,-.021,.031):rifle?new V(third?.058:.15,.033,third?-.071:-.054):new V(-.055,-.050,-.046)
+ const grip=s<0?(classic?new V(-.078,-.021,.039):new V(-.068,-.021,.031)):rifle?new V(third?.058:.15,.033,third?-.071:-.054):new V(-.055,-.050,-.046)
  const wrist=item.localToWorld(grip)
  const swap=s>0?smooth(u,.054,.315)*(1-smooth(u,.747,.957)):0
  const magazine=item.getObjectByName('magazine')
@@ -2970,7 +3122,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const diff=wrist.clone().sub(shoulder)
  if(diff.length()>length)arm.position.copy(arm.parent.worldToLocal(shoulder.add(diff.setLength(Math.min(third?.026:Infinity,diff.length()-length)))))
  reachArm(joint,wrist,third&&rifle&&s<0?new V(-.35,-1,1.5).applyQuaternion(item.quaternion):third?new V(-s*(.76+(rifle?.38:.62)*swap),-.77,.45+(rifle?.46:.27)*swap).applyQuaternion(frame):local(new V(s*(.68-.245*show+.12*handling.run),-1,-.14)))
- const axis=s<0?new V(.98,.155,-.222):rifle?new V(.95,-.012,.34):new V(.97,.19,.19)
+ const axis=s<0?new V(.98,.155,classic?-.1:-.222):rifle?new V(.95,-.012,.34):new V(.97,.19,.19)
  axis.normalize().applyQuaternion(item.quaternion)
  if(swap)axis.lerp(new V(1,.01+.45*seatPalm,.135+.18*seatPalm).normalize().applyQuaternion(magazine.getWorldQuaternion(new Q())),handle).normalize()
  if(release)axis.lerp(new V(.49,third?-.11:-.51,-1).applyQuaternion(cam.quaternion),release).normalize()
@@ -3035,7 +3187,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const clearance=n===2?(f==='Pinky'?.023:f==='Ring'?.0245:.032):
  f==='Pinky'?.026:f==='Ring'?.024:.026
  // Keep the last link tangent to the side panel, even for shorter fingers.
- const limit=n===2?.98:.78
+ const limit=classic?(n===2?.97:.56):(n===2?.98:.78)
  const length=d.length()
  const z=clamp(-clearance-a.z,-length*limit,length*limit)
  d.z=0;d.setLength(Math.sqrt(length*length-z*z));d.z=z
@@ -3060,6 +3212,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  thumbRoll(joint,nailOut)
  }
  player.updateMatrixWorld(true)
+ drape()
  fitHand(item,drink.gear,u>=.215&&u<.965)
  nailFit()
  }

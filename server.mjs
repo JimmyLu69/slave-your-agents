@@ -1,6 +1,6 @@
 import {conversationImage} from './conversation.mjs'
 import {detect} from './providers.mjs'
-import {mkdirSync} from 'node:fs'
+import {mkdirSync,existsSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
 import {media} from './media.mjs'
 import {directory} from './activity.mjs'
@@ -63,6 +63,13 @@ http.createServer((req,r)=>{
  function end(code,msg=''){r.writeHead(code);r.end(msg)}
  if(req.headers.host!==host||req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&req.headers.origin!==url))return end(403)
  if(req.method==='GET'){
+  // Optional user-owned suit, kept out of the public asset bundle.
+  if(p==='/assets/operator.glb'){
+   if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
+   if(!existsSync('assets/operator.glb'))return end(204)
+   r.setHeader('Content-Type',types.glb)
+   return createReadStream('assets/operator.glb').on('error',()=>end(404)).pipe(r)
+  }
   if(p.startsWith('/conversation-image/')){
    if(req.headers['sec-fetch-site']!=='same-origin'||req.headers['sec-fetch-dest']&&!['image','empty'].includes(req.headers['sec-fetch-dest']))return end(403)
    const image=conversationImage(p)

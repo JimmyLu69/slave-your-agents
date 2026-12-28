@@ -2682,8 +2682,18 @@ function workstationHardware(){
  block(88,232,-80,78,366,260,black)
  block(-128,234,-216,12,378,12,shell)
  block(125,234,216,18,378,12,shell)
- sheet(near,-135,234,2,440,376,glass,'x')
- sheet(near,0,234,222,270,376,glass)
+ // Reuse the two actual panes for collision, independent of the camera's
+ // current LOD and instance ordering. The rails obscure the top/bottom 6 mm.
+ const glazing=[sheet(near,-135,234,2,440,376,glass,'x'),sheet(near,0,234,222,270,376,glass)]
+ const templates=glazing.map(o=>{
+ const {width,height}=o.geometry.parameters
+ const side=o.rotation.y!==0
+ const shape=new T.PlaneGeometry((width-(side?10:20))*.001,(height-12)*.001)
+ const at=o.position.clone().multiplyScalar(.001)
+ if(side)at.z+=.005
+ else at.x-=.009
+ return {shape,at,rotation:o.quaternion.clone()}
+ })
  block(-134.2,234,221,.9,374,1.25,edge)
  for(const y of [50,419]){
  block(-134,y,0,2,5,440,black)
@@ -2961,10 +2971,21 @@ function workstationHardware(){
  compile(faces[0],'standby');compile(faces[1],'running')
  const root=new T.Group();root.name='Workstations';root.add(...batches.map(b=>b.batch));scene.add(root)
  const frustum=new T.Frustum(),mat=new T.Matrix4(),spin=new T.Matrix4(),tint=new T.Color(),whiteLight=new T.Color(0xffffff)
+ const casePanes=[]
  const units=desks.map(d=>{
  const s=d.reverse?-1:1,x=d.x+s*tower.x,z=d.z+s*tower.z
  const transform=new T.Matrix4().makeRotationY(d.reverse?PI:0).setPosition(x,.788,z)
  const bounds=new T.Sphere(new T.Vector3(x,.788+tower.height/2,z),.36)
+ for(const {shape,at,rotation} of templates){
+ const pane=new T.Mesh(shape,glass)
+ pane.name='PC / glass'
+ pane.position.copy(at).applyMatrix4(transform)
+ pane.quaternion.setFromRotationMatrix(transform).multiply(rotation)
+ pane.updateMatrixWorld()
+ pane.userData.panel=new T.Box3().setFromObject(pane)
+ pane.userData.normal=new T.Vector3(0,0,1).applyQuaternion(pane.quaternion)
+ casePanes.push(pane)
+ }
  shadow(x,.790,z,.48,.72)
  const fans=fanPoses.map(pose=>new T.Matrix4().multiplyMatrices(transform,pose))
  return {d,transform,bounds,fans,angle:d.index,speed:0}
@@ -3007,7 +3028,7 @@ function workstationHardware(){
  batch.boundingSphere=null
  }
  }
- return {update,units,batches,dimensions:tower}
+ return {update,units,batches,casePanes,dimensions:tower}
 }
 const hardware=workstationHardware()
 // Contact shadows are batched separately because the occupied seats change.
@@ -4093,7 +4114,7 @@ function surfaceOf(hit){
  const source=hit.object.material
  const m=Array.isArray(source)?source[hit.face?.materialIndex??0]:source
  if(!m)return 'stone'
- if(panes.includes(hit.object))return 'glass'
+ if(hit.object.userData.panel||panes.includes(hit.object))return 'glass'
  if(m.metalness>.26||m===graphite)return 'metal'
  if([oak,walnut,timberMat,gallery,smoked,boards].includes(m)||m.map===veneer.map)return 'wood'
  if([carpet,felt,cloth,acoustic].includes(m)||m.map===carpetTiles)return 'fabric'
@@ -4101,9 +4122,14 @@ function surfaceOf(hit){
 }
 function scar(hit){
  const kind=surfaceOf(hit)
- if(kind==='glass')fracturesFX.breakAt(hit.point,hit.face?.normal.clone().transformDirection(hit.object.matrixWorld)||worldUp,quality)
+ const panel=hit.object.userData.panel
+ if(panel)fracturesFX.breakAt(hit.point,hit.object.userData.normal,quality,.112,panel)
+ else if(kind==='glass')fracturesFX.breakAt(hit.point,hit.face?.normal.clone().transformDirection(hit.object.matrixWorld)||worldUp,quality)
  const mark=pitMark(hit,cast.ray.direction,kind,drink.gear?.rifle)
  if(mark){
+ // Collision panes live outside the scene. Pin the decal to the world,
+ // not to the camera-dependent InstancedMesh slot.
+ if(panel)scene.attach(mark)
  marks.push(mark)
  if(marks.length>80){
  const old=marks.shift();old.removeFromParent();old.geometry.dispose()
@@ -4138,11 +4164,14 @@ function nearTrace(origin,dir,range,minHeight=0){
 function trace(origin,dir,range){
  cast.set(origin,dir);cast.far=range;cast.near=.018
  const hits=cast.intersectObjects(scene.children.filter(o=>o.visible&&o!==vista&&o!==fx&&o!==drink.avatar&&o!==drink.gear?.item),true)
- return hits.find(h=>{
+ const solid=hits.find(h=>{
+ if(h.object.name==='PC / farLights')return false
  if(h.object.material===shade||h.object.material?.isShaderMaterial&&h.object.material.transparent)return false
  for(let o=h.object;o;o=o.parent)if(!o.visible)return false
  return true
  })
+ const pane=cast.intersectObjects(hardware.casePanes,false)[0]
+ return pane&&(!solid||pane.distance<solid.distance)?pane:solid
 }
 function react(hit,m,ranged,blast=false){
  const actor=m?.actor||drawRig.actor
@@ -4352,6 +4381,11 @@ drink.limitSwing=(center,axis,bat,phase)=>{
  box.min.set(x-dx,-.1,z-dz);box.max.set(x+dx,h+r,z+dz)
  test(start,end);test(start,center)
  }
+ for(const pane of hardware.casePanes){
+ if(pane.position.distanceToSquared(start)>3.24)continue
+ box.copy(pane.userData.panel).expandByScalar(r)
+ test(start,end);test(start,center)
+ }
  if(end.y<r)fraction=Math.min(fraction,(start.y-r)/(start.y-end.y))
  if(fraction<1){
  const tip=end.clone().lerp(start,1-fraction)
@@ -4387,7 +4421,9 @@ drink.limitSwing=(center,axis,bat,phase)=>{
  else if(hit)hitResult(hit,false)
  else{
  const pane=panes.find(o=>nearbyBox.setFromObject(o).distanceToPoint(point)<r+.045)
- if(pane&&normal)fracturesFX.breakAt(nearbyBox.setFromObject(pane).clampPoint(point,contactPt),normal,quality)
+ const pc=hardware.casePanes.find(o=>o.userData.panel.distanceToPoint(point)<r+.002&&o.userData.normal.dot(normal)>.95)
+ if(pc)fracturesFX.breakAt(pc.userData.panel.clampPoint(point,contactPt),pc.userData.normal,quality,.125,pc.userData.panel)
+ else if(pane&&normal)fracturesFX.breakAt(nearbyBox.setFromObject(pane).clampPoint(point,contactPt),normal,quality)
  burst(point,bat?0xa68461:0xb0aaa2,6,.014,.97)
  if(normal)for(const a of splashes.slice(-6))a.v.addScaledVector(normal,.54)
  }
@@ -4603,6 +4639,12 @@ function effects(dt){
  for(const cup of cups){
  const line=cup.center.clone().sub(q),radius=line.length()
  if(radius<1.92&&!nearTrace(q,line.normalize(),radius-.14))shatter(cup)
+ }
+ for(const {userData:{panel,normal}} of hardware.casePanes){
+ panel.clampPoint(q,contactPt)
+ const line=q.clone().sub(contactPt),radius=line.length()
+ if(radius>1.92||line.dot(normal)<=0||nearTrace(q,line.negate().normalize(),radius-.03))continue
+ fracturesFX.breakAt(contactPt,normal,quality,.18,panel)
  }
  for(const pane of panes){
  nearbyBox.setFromObject(pane).clampPoint(q,contactPt)

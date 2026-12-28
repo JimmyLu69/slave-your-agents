@@ -89,7 +89,7 @@ export function fractures(scene){
  shard.setAttribute('position',new T.Float32BufferAttribute([-.012,0,0,.013,.006,0,.007,.036,.003],3))
  const glint=new T.MeshBasicMaterial({color:0xb8d8e5,transparent:true,opacity:.76,side:T.DoubleSide})
  const normal=new T.Vector3(0,0,1)
- function breakAt(point,axis,quality,radius=.38){
+ function breakAt(point,axis,quality,radius=.38,panel=null){
  const mark=new T.LineSegments(new T.BufferGeometry(),glaze)
  mark.position.copy(point).addScaledVector(axis,.003)
  mark.quaternion.setFromUnitVectors(normal,axis.clone().normalize())
@@ -106,12 +106,36 @@ export function fractures(scene){
  rays.push(ray)
  }
  for(let j=0;j<13;j++)for(let k=1;k<6;k++)if(Math.random()>.135*k)v.push(...rays[j][k],...rays[(j+1)%13][k],)
+ // Clip each segment in pane coordinates; clamping vertices would draw
+ // false borders along the frame when struck near a corner.
+ if(panel){
+ const local=panel.clone().translate(point.clone().negate()).applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(mark.quaternion.clone().invert()))
+ let count=0
+ for(let i=0;i<v.length;i+=6){
+ let lo=0,hi=1
+ for(let j=0;j<2;j++){
+ const start=v[i+j],delta=v[i+j+3]-start
+ const min=local.min.getComponent(j),max=local.max.getComponent(j)
+ if(Math.abs(delta)<1e-8){if(start<min||start>max)hi=-1;continue}
+ const u=(min-start)/delta,w=(max-start)/delta
+ lo=Math.max(lo,Math.min(u,w));hi=Math.min(hi,Math.max(u,w))
+ }
+ if(lo>=hi)continue
+ for(let j=0;j<3;j++){
+ const start=v[i+j],delta=v[i+j+3]-start
+ v[count+j]=start+delta*lo;v[count+j+3]=start+delta*hi
+ }
+ count+=6
+ }
+ v.length=count
+ mark.name='PC / fracture';mark.renderOrder=5
+ }
  mark.geometry.setAttribute('position',new T.Float32BufferAttribute(v,3))
  mark.raycast=()=>{};scene.add(mark);lines.push(mark)
  if(lines.length>22){const old=lines.shift();old.removeFromParent();old.geometry.dispose()}
  for(let n=0;n<8+quality*7&&chips.length<72;n++){
  const o=new T.Mesh(shard,glint);o.raycast=()=>{};scene.add(o)
- o.position.copy(point);o.scale.setScalar(.36+1.15*Math.random())
+ o.position.copy(point);o.scale.setScalar((panel?.45:1)*(.36+1.15*Math.random()))
  const speed=new T.Vector3(Math.random()-.5,Math.random(),Math.random()-.5).multiplyScalar(2.4).add(axis)
  chips.push({o,speed,t:0})
  }

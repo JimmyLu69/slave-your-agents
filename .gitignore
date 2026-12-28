@@ -3,3 +3,5 @@ studio/
 .env*
 *.log
 .DS_Store
+
+/assets/operator.glb

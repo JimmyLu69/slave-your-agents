@@ -34,6 +34,94 @@ function surface(parts,palette){
  return geo
 }
 const shirts=[0x527476,0x37455d,0xd8d6cc,0x773e47,0x83a69b,0x495869,0x283640,0x577897,0xb7aea6,0x5a594f,0xc5ab95,0x293942,0x7f8469,0x9da9c0,0x624957,0x284e51]
+// Cut in the rest frame of the office skeleton. Fabric panels, lapels,
+// waistcoat and shirt are skinned together; the cuffs stop at the wrist.
+function tailoredSuit(base,palette){
+ const cloth=palette.push(0x413943,0x211c27,0x34243d,0x365577,0x18171b,0x10101a)-6
+ const lapel=cloth+1,vest=cloth+2,shirt=cloth+3,button=cloth+4,pants=cloth+5
+ const out={p:[],i:[],m:[],b:[],w:[],d:[]}
+ const joint=name=>wardrobe.joints.findIndex(j=>j[0]===name)
+ const blend=T.MathUtils.smoothstep
+ function vertex(x,y,z,color,light=1,skin){
+ const axis=[1,1.15,1.3,1.44],lo=y<axis[1]?0:y<axis[2]?1:2
+ const [a,b,t]=skin||[lo,lo+1,blend(y,axis[lo],axis[lo+1])]
+ out.p.push(x*50000,y*50000,z*50000)
+ out.b.push(a,b);out.w.push(255*t);out.m.push(color);out.d.push(175*light)
+ }
+ function panel(rows,cols,point,flip=false){
+ const start=out.m.length
+ for(let r=0;r<=rows;r++)for(let k=0;k<=cols;k++){
+ point(r,k/cols)
+ if(r&&k){
+ const d=start+r*(cols+1)+k,c=d-1,b=d-cols-1,a=b-1
+ if(flip)out.i.push(a,c,b,b,c,d)
+ else out.i.push(a,b,c,b,d,c)
+ }
+ }
+ }
+ // y, half-width, front & back depths, coat opening, lapel edge.
+ const cut=[
+ [.86,.222,.157,.161,.139,.14],[.885,.222,.158,.162,.108,.109],
+ [.94,.211,.166,.16,.087,.088],[1,.198,.166,.146,.07,.071],
+ [1.055,.183,.161,.134,.062,.063],[1.12,.175,.15,.117,.061,.066],
+ [1.18,.17,.143,.112,.063,.078],[1.24,.18,.148,.111,.066,.095],
+ [1.29,.187,.152,.112,.068,.107],[1.35,.197,.153,.113,.071,.121],
+ [1.4,.205,.147,.111,.075,.137],[1.46,.211,.127,.104,.077,.15],
+ [1.469,.209,.121,.101,.076,.119],[1.476,.205,.114,.096,.076,.149],
+ [1.51,.179,.091,.082,.07,.114],[1.54,.089,.075,.069,.058,.081],
+ [1.56,.077,.068,.065,.054,.07]]
+ for(const side of [-1,1]){
+ panel(cut.length-1,32,(r,u)=>{
+ const [y,w,front,back,opening]=cut[r]
+ const a=Math.asin(opening/w),theta=a+u*(Math.PI-a),z=Math.cos(theta)
+ const vent=(1-blend(y,.86,1))**2*blend(u,.88,1)
+ vertex(side*(w*Math.sin(theta)+.008*vent),y-.058*(1-blend(y,.86,.98))*blend(u,.22,.8),z*(z>0?front:back),r>14?lapel:cloth,1-.28*blend(u,.975,1))
+ },side<0)
+ panel(cut.length-5,7,(r,u)=>{
+ const [y,w,front,,inner,outer]=cut[r+4],x=inner+(outer-inner)*u
+ vertex(side*x,y,front*Math.sqrt(1-(x/w)**2)+.003+.007*Math.sin(Math.PI*u),lapel,.76+.31*u)
+ },side<0)
+ // The open waistcoat leaves a V of blue shirt visible above its top button.
+ for(const shirtLayer of [true,false])panel(cut.length-5,10,(r,u)=>{
+ const [y,w,front,,inner]=cut[r+4]
+ const gap=shirtLayer?0:.067*blend(y,1.35,1.55)
+ const x=gap+(inner+.009-gap)*u
+ vertex(side*x,y,.003*(1-u)+(shirtLayer?-.008:-.002)+front*Math.sqrt(1-(x/w)**2),shirtLayer?shirt:vest,1-.22*blend(u,.74,1))
+ },side<0)
+ const arm=joint(side>0?'LeftArm':'RightArm'),elbow=arm+1
+ const shape=[[.123,.029],[.155,.072],[.185,.082],[.206,.083],[.235,.08],[.29,.076],[.345,.066],[.4,.061],[.427,.062],[.45,.058],[.467,.059],[.49,.06],[.53,.059],[.58,.054],[.633,.05],[.679,.047],[.68,.042],[.68,.038],[.705,.036],[.706,.028]]
+ panel(shape.length-1,32,(r,u)=>{
+ const [x,rad]=shape[r],a=u*2*Math.PI
+ const size=rad*(1+.02*Math.cos(4*a+r*.66))
+ const skin=x<.28?[3,arm,blend(x,.124,.256)]:[arm,elbow,blend(x,.411,.51)]
+ vertex(side*x,1.453+size*Math.sin(a),size*Math.cos(a),r>=17?shirt:cloth,r===16?.57:1,skin)
+ },side<0)
+ }
+ for(const r of [5,7,9]){
+ const [y,,z]=cut[r]
+ panel(8,14,(j,u)=>{
+ const a=Math.PI*j/8,t=2*Math.PI*u
+ vertex(.011*Math.sin(a)*Math.cos(t),y+.011*Math.sin(a)*Math.sin(t),z+.003+.006*Math.cos(a),button)
+ },true)
+ }
+ // Retain the rig's fitted trousers, narrowing the waistband under the jacket.
+ const legs={p:[],i:[],m:[],b:[],w:[],d:[]},remap=new Map()
+ function trouser(k){
+ if(!remap.has(k)){
+ remap.set(k,legs.m.length)
+ legs.p.push(...base.p.slice(3*k,3*k+3))
+ legs.m.push(pants);legs.d.push(base.d[k])
+ legs.w.push(base.w[k]);legs.b.push(base.b[k*2],base.b[k*2+1])
+ }
+ return remap.get(k)
+ }
+ for(let k=0;k<base.i.length;k+=3)if(base.m[base.i[k]]===2)legs.i.push(trouser(base.i[k]),trouser(base.i[k+1]),trouser(base.i[k+2]))
+ for(let i=0;i<legs.p.length;i+=3){
+ const ease=blend(legs.p[i+1]/50000,.815,1.04)
+ legs.p[i]*=1-.135*ease;legs.p[i+2]*=1-.2*ease
+ }
+ return [out,legs]
+}
 export function figure(id,player=false){
  const root=new T.Group(),nodes={},bind={}
  const bones=wardrobe.joints.map(([name,parent,x,y,z])=>{
@@ -59,7 +147,9 @@ export function figure(id,player=false){
  const palette=[skinTone(id),shirts[id], [0x323842,0x252a33,0x55524c,0x33465c][id%4],
   new T.Color(shirts[id]).multiplyScalar(.58),0x353e48,0x92989e,0x192430,0x2c2d31,0xc6bfb6,0x404351]
  const style=id===1?1:(id+Math.floor(id/3))%3
- for(const [name,parts] of [['Office_Outfit',[wardrobe.outfits[style],...wardrobe.shoes]],['Office_Body',wardrobe.hands]]){
+ const outfit=player?tailoredSuit(wardrobe.outfits[style],palette):[wardrobe.outfits[style]]
+ if(player)root.userData.coatVertices=outfit[0].m.length
+ for(const [name,parts] of [['Office_Outfit',[...outfit,...wardrobe.shoes]],['Office_Body',wardrobe.hands]]){
   const mat=new T.MeshStandardMaterial({roughness:.81,vertexColors:true,side:T.DoubleSide})
   const mesh=new T.SkinnedMesh(surface(parts,palette),mat)
   mesh.name=name
