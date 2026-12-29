@@ -1,0 +1,43 @@
+dialog.actionPanel:is(#commandMenu,#employeeMenu){
+ position:fixed;inset:0;width:min(540px,94vw);max-height:86dvh;height:fit-content;min-height:0;margin:auto;padding:0;
+ border:0;border-radius:20px;box-shadow:var(--lift);color:var(--ink);background:var(--paper);
+ text-align:start;font:400 15px/1.5 var(--sans);overflow:auto;box-sizing:border-box
+}
+dialog.actionPanel:is(#commandMenu,#employeeMenu)[open]{display:block}
+dialog.actionPanel::backdrop{background:#19202b45;backdrop-filter:blur(7px)}
+.actionPanel [hidden]{display:none!important}
+#employeeMenu.actionPanel button,#commandMenu.actionPanel button{
+ border:0;box-shadow:none;min-height:36px;font:500 14px/1.4 var(--sans);color:var(--ink);background:var(--mist);
+ border-radius:10px;cursor:pointer;padding:9px 14px
+}
+#commandMenu.actionPanel .findLine{display:flex;gap:12px;padding:18px 20px 10px;align-items:center}
+#commandMenu.actionPanel input{border:0;background:transparent;box-shadow:none;min-width:0;flex:1;font-size:18px;padding:8px;outline:none;color:inherit}
+#commandMenu.actionPanel .findLine button{font-size:12px;padding:4px 9px;min-height:27px;color:var(--muted)}
+#commandList{max-height:min(50dvh,430px);overflow:auto;overscroll-behavior:contain;padding:4px 12px 12px;scrollbar-width:thin}
+#commandMenu #commandList button{
+ width:100%;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;
+ gap:12px;background:transparent;text-align:start;overflow-wrap:anywhere
+}
+#commandMenu #commandList button[aria-selected=true]{background:var(--tint);color:var(--accent)}
+#commandMenu #commandList button:hover{background:var(--mist)}
+#commandMenu #commandList strong{font-weight:540}
+#commandMenu #commandList small{font-size:12px;color:var(--muted);max-width:50%;text-align:end}
+#commandList p{margin:18px;color:var(--muted)}
+dialog.actionPanel#employeeMenu{padding:30px;width:min(470px,94vw)}
+#employeeMenu .employeeClose{position:absolute;inset-inline-end:18px;top:18px;width:34px;height:34px;min-height:0!important;border-radius:50%!important;padding:0!important;font-size:20px!important}
+#employeeMenu h2{margin:3px 0 8px;font:600 26px/1.4 var(--sans);overflow-wrap:anywhere}
+#employeeMenu p{font:400 15px/1.6 var(--sans);margin:0;overflow-wrap:anywhere}
+#employeeMenu p:first-of-type{font-size:13px;padding-inline-end:30px;color:var(--muted)}
+#employeeMenu :is(.employeeActions,form div){display:flex;gap:8px;flex-wrap:wrap;justify-content:end;margin-top:24px}
+#employeeMenu .employeeActions button{flex:1}
+#employeeMenu.actionPanel button.mainAction{background:var(--accent);color:white}
+#employeeMenu.actionPanel button:disabled{opacity:.42;cursor:default}
+#employeeMenu.actionPanel button:enabled:hover{filter:brightness(.94)}
+#employeeMenu textarea{display:block;width:100%;margin:18px 0 0;border:0;background:var(--mist);padding:12px;border-radius:10px;box-sizing:border-box;font:inherit;color:inherit;resize:vertical}
+#employeeMenu output:not(:empty){display:block;margin-top:12px;font-size:13px}
+#safeHits b{font-weight:500;color:var(--muted)}
+#safeHits[aria-pressed=true] b{color:var(--accent)}
+@media(max-width:470px){
+ dialog.actionPanel#employeeMenu{padding:22px}
+ #employeeMenu .employeeActions{display:grid;grid-template-columns:1fr}
+}

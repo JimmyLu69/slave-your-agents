@@ -1,6 +1,6 @@
 import {tr,currentLanguage,ask as confirm,requestText as prompt} from './language.js'
 import {weekRanks,morale,account,daily,dayKey,handover,identity,outputOf,promptOf,ready,signal,totals,version} from './company.js'
-import {phaseName} from './task-panel.js'
+import {labels,stateOrder} from './session-state.js'
 import {createBroadcast} from './broadcast.js'
 
 const $=id=>document.getElementById(id)
@@ -91,7 +91,10 @@ export function director(board,api){
    const name=board.who(t)||t.hireName||t.provider
    const sig=signal(t,signals.get(t.id),now,book.prefs.minutes)
    if(sig.reason&&!signals.get(t.id)?.reason&&t.status!=='等待确认')api.say(name+' · '+sig.reason)
-   if(['等待确认','出错'].includes(t.status)&&signals.get(t.id)?.status!==t.status)api.request(t.id)
+   const stuck=t.busy&&t.status==='工作中'?sig.reason:''
+   board.flag(t,stuck)
+   if((['等待确认','出错','多个来源'].includes(t.status)&&signals.get(t.id)?.status!==t.status)||
+    (stuck&&!signals.get(t.id)?.reason))api.request(t.id)
    signals.set(t.id,{...sig,status:t.status})
    const m=board.record(t)
    const token=[today,name,t.updatedAt,t.round,t.version,t.status,t.usage?.total,t.usage?.cost,m.rework,t.stream?.length,book.prefs.private].join('/')
@@ -147,7 +150,7 @@ export function director(board,api){
   // Keep unchanged rows (including focused controls) mounted during streaming updates.
   const rows=new Map([...parent.children].map(n=>[n.dataset.session,n]))
   reconcile(parent,ts.map(t=>{
-   const name=taskName(t),phase=t.project.name+'　'+phaseName(t)
+   const name=taskName(t),phase=t.project.name+'　'+board.label(t)
    const reason=signals.get(t.id)?.reason||''
    const sig=JSON.stringify([name,phase,reason,t.project.key,!!t.approvals?.length])
    let card=rows.get(t.id)
@@ -225,7 +228,7 @@ export function director(board,api){
   const query=field('input','coSearch'),count=el('small')
   query.type='search';query.placeholder='员工、模型、项目或任务'
   query.setAttribute('aria-label','搜索会话')
-  const filter=pick('coFilter',[['all','全部状态'],['risk','需关注'],['busy','运行中'],['idle','空闲']])
+  const filter=pick('coFilter',[['all','全部状态'],...stateOrder.map(s=>[s,labels[s]])])
   filter.setAttribute('aria-label','会话状态')
   const bar=line(query,filter,count,action('打开任务看板',()=>{
    dialog.close()
@@ -235,8 +238,7 @@ export function director(board,api){
   function search(){
    const q=query.value.trim().toLowerCase(),tasks=all()
    const matches=tasks.filter(t=>{
-    const reason=signals.get(t.id)?.reason
-    if(filter.value==='risk'&&!reason||filter.value==='busy'&&!t.busy||filter.value==='idle'&&(t.busy||reason))return false
+    if(filter.value!=='all'&&board.state(t)!==filter.value)return false
     return !q||[taskName(t),t.model,t.project.name,t.title,t.current,promptOf(t)].some(s=>s?.toLowerCase().includes(q))
    })
    count.hidden=!q&&filter.value==='all'
@@ -254,7 +256,7 @@ export function director(board,api){
   paint=()=>{
    jobCards(workflows)
    const tasks=all(),a=totals(dayRows(key,dayKey()),book.prefs.rate)
-   const stats=[['在线会话',tasks.length],['运行中',tasks.filter(t=>t.busy).length],['需关注',problems().length],['今日 Token',fmt(a.total)]]
+   const stats=[['在线会话',tasks.length],['工作中',tasks.filter(t=>board.state(t)==='work').length],['待处理',tasks.filter(t=>['wait','issue','review'].includes(board.state(t))).length],['今日 Token',fmt(a.total)]]
    const stamp=JSON.stringify(stats)
    if(stamp!==previous){previous=stamp;cards.replaceChildren(tiles(stats))}
    search()
@@ -469,7 +471,7 @@ export function director(board,api){
     const cur=select()
     if(!cur||version(cur)!==ref)throw Error('会话已变化，请重新确认。')
    }
-   feed.append(el('small',t.project.name+' · '+phaseName(t)))
+   feed.append(el('small',t.project.name+' · '+board.label(t)))
    for(const m of (t.messages||[]).slice(-8))feed.append(el('p',(m.text||'').slice(-1200),m.role==='user'?'coMine':''))
    if(t.stream||!t.messages?.length)feed.append(el('p',(t.stream||outputOf(t)||promptOf(t)).slice(-1200)))
    for(const a of t.approvals||[]){

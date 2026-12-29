@@ -174,9 +174,8 @@ body > aside #taskDetail #composer:not(:has(textarea[hidden])):focus-within {
 body > aside #agentSearch { padding-block: 8px; font: 400 14px/1.45 var(--sans) }
 body > aside #agentSearch::placeholder { color: #65656c }
 :root body > aside #agentList #filters {
-  grid-template-columns: none;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit,minmax(min(74px,100%),1fr));
+  grid-auto-flow: row;
   align-items: stretch;
   margin: 12px 13px 4px;
   gap: 2px;
@@ -495,3 +494,15 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
 #opsMain:not(.totals):has(.opsEmpty) { display: block }
 #opsMain:has(.opsEmpty) #opsList { display: none }
 #opsDetail .opsEmpty { margin-top: min(14dvh,120px); text-align: center; font-size: 16px }
+#ops .opsFilters { flex-wrap: wrap; row-gap: 6px }
+#ops .opsFilters select { min-width: min(130px,50%) }
+#opsNext { margin-inline-start: auto; color: var(--accent); box-shadow: none }
+#opsDetail .opsDiagnosis { margin: 20px 0 12px }
+#opsDetail .opsDiagnosis strong { font-size: 15px; font-weight: 610 }
+#opsDetail .opsDiagnosis p { font-size: 14px; margin-top: 4px }
+#opsDetail .opsDiagnosis + .opsBlock { margin-top: 10px }
+body > aside :is([data-state=wait] .health,#taskPhase[data-kind=wait]) { color: var(--amber) }
+body > aside :is([data-state=wait] .health,#taskPhase[data-kind=wait])::before { background: var(--amber) }
+body > aside :is([data-state=review] .health,#taskPhase[data-kind=review])::before { background: var(--accent) }
+body > aside #taskPhase[data-kind=issue] { color: var(--danger) }
+body > aside #taskPhase[data-kind=issue]::before { background: var(--danger) }

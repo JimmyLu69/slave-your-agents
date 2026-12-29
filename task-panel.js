@@ -1,6 +1,6 @@
 import {tr,currentLanguage,preserveName,ask as confirm} from './language.js'
+import {diagnose,isRunning as active,labels,sessionState} from './session-state.js'
 const $=s=>document.querySelector(s)
-const active=t=>t.busy??['工作中','停止中'].includes(t.status)
 const stageNames={think:'思考中',code:'编辑代码',image:'生成图片',review:'查看图片',test:'运行测试',read:'查阅资料',terminal:'执行命令',reply:'正在回复',work:'工作中',wait:'等待确认',error:'出错',done:'本轮结束',report:'本轮汇报',idle:'待命',stop:'已停止',stopping:'停止中',conflict:'多个来源'}
 export function phaseOf(t){
  if(!t)return 'idle'
@@ -116,7 +116,20 @@ export function taskPanel(change,seatName){
  }
  const feedback=new Map(),folded=new Set()
  let filter='all',firstScan=true,transcriptKey='',lastSelection='',syncProblem=false
- const group=t=>['等待确认','出错','多个来源'].includes(t.status)?'issue':active(t)?'work':'idle'
+ let reviewNeeded,refreshPending,signalQueued=false
+ const group=t=>sessionState(t,t?.status==='已完成'?reviewNeeded?.(t):undefined)
+ const label=t=>labels[group(t)]
+ const writable=t=>!!(t&&online&&!pending.has(t.id)&&(t.number||t.control))
+ const canSteer=t=>writable(t)&&!t.stopOnly&&!t.tempJob&&group(t)!=='wait'&&(!active(t)||t.status==='工作中'&&t.canSteer!==false)
+ const canStop=t=>writable(t)&&(t.mode!=='queue'||!!t.desktopStop)&&(active(t)||!!t.worker)&&!!(t.worker||t.status==='工作中'||t.status==='等待确认')
+ function flag(t,reason){
+  const changed=(t.officeSignal||'')!==reason
+  t.officeSignal=reason
+  // A single watch pass can flag an entire team at once.
+  if(!changed||signalQueued)return
+  signalQueued=true
+  queueMicrotask(()=>{signalQueued=false;render();refreshPending?.()})
+ }
  const shortTime=at=>at?new Date(at).toLocaleTimeString(currentLanguage(),{hour:'2-digit',minute:'2-digit',hour12:false}):''
  const who=t=>seatName(t.id)||t.hireName||(t.id===lead?'Alex':null)
  const brief=t=>t.current||t.title||t.messages?.findLast(m=>m.text)?.text||t.answer||'此会话未提供正文'
@@ -128,7 +141,7 @@ export function taskPanel(change,seatName){
   return el
  }
  function list(){
-  const items=all(),groups=new Map(),counts={all:0,work:0,idle:0,issue:0}
+  const items=all(),groups=new Map(),counts={all:0,work:0,idle:0,issue:0,wait:0,review:0}
   const query=$('#agentSearch').value.trim().toLowerCase()
   $('#agentList').hidden=!items.length&&!query&&filter==='all'
   for(const t of items){
@@ -142,7 +155,7 @@ export function taskPanel(change,seatName){
   }
   for(const b of document.querySelectorAll('#filters button')){
    const key=b.dataset.status
-   if(!b.firstElementChild)b.replaceChildren(({all:'全部',work:'工作中',idle:'空闲',issue:'需关注'})[key],element('span',''))
+   if(!b.firstElementChild)b.replaceChildren(({all:'全部',...labels})[key],element('span',''))
    if(b.lastChild.textContent!==String(counts[key]))b.lastChild.textContent=counts[key]
    b.hidden=key!=='all'&&key!==filter&&!counts[key]
    b.setAttribute('aria-pressed',String(key===filter))
@@ -156,7 +169,7 @@ export function taskPanel(change,seatName){
    for(const t of tasks){
     const seat=who(t)
     const tag=[t.provider,mode(t),t.ref].filter(Boolean).join(' · ')
-    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),phaseName(t)+(t.queued?' +'+t.queued:''),tag,shortTime(t.updatedAt||t.startedAt),group(t),seat])
+    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),label(t)+(t.queued?' +'+t.queued:''),tag,shortTime(t.updatedAt||t.startedAt),group(t),seat])
    }
   }
   $('#revealSession').hidden=!get(selected)||entries.some(([id])=>id===selected)
@@ -185,8 +198,9 @@ export function taskPanel(change,seatName){
      continue
     }
     const b=element('button',kind==='work'?'running':'')
-    b.dataset.task=id;b.classList.toggle('problem',kind==='issue')
-    if(kind==='issue')b.dataset.issue=get(id)?.status==='出错'?'error':'wait'
+    b.dataset.task=id;b.dataset.state=kind
+    b.classList.toggle('problem',kind==='issue'||kind==='wait')
+    if(kind==='issue'||kind==='wait')b.dataset.issue=kind==='wait'?'wait':'error'
     const line=element('span','agentLine'),icon=element('span','agentIcon','')
     iconFor(icon,title)
     line.append(icon,element('strong','',seat||title),element('span','health',status))
@@ -261,15 +275,15 @@ export function taskPanel(change,seatName){
   $('#dispatch').hidden=!newTask
   $('#run').hidden=!newTask
   $('#run').disabled=disabled||!available||!workspace.value
-  const waiting=task?.status==='等待确认'
+  const waiting=group(task)==='wait',problem=group(task)==='issue'&&diagnose(task)
   $('#steer').hidden=newTask||readOnly||!!task?.stopOnly||waiting||!!task?.tempJob
-  $('#steer').disabled=disabled||busy&&(!working||task?.canSteer===false)
+  $('#steer').disabled=!canSteer(task)
   $('#steer').textContent=(queueOnly||working&&queued)?'排队追加':background&&busy?'中断并追加':'发送消息'
   $('#stop').hidden=queueOnly&&!task?.desktopStop||readOnly||!(busy||task?.worker)
   $('#stop').textContent=task?.desktopStop&&pending.has(selected)?'处理中…':'中断'
   $('#openDesktop').hidden=!queueOnly||!task?.desktop||!busy||readOnly
   $('#openDesktop').disabled=disabled
-  $('#stop').disabled=disabled||!working&&!task?.worker&&task?.status!=='等待确认'
+  $('#stop').disabled=!canStop(task)
   $('#resume').hidden=newTask||readOnly||busy
   $('#resume').textContent=queueOnly?'排队继续':'继续'
   $('#resume').disabled=disabled
@@ -283,7 +297,8 @@ export function taskPanel(change,seatName){
   $('#watchDesk').hidden=!task
   const phase=$('#taskPhase')
   phase.hidden=!task
-  phase.textContent=task?phaseName(task):''
+  phase.textContent=task?label(task):''
+  phase.title=task?phaseName(task):''
   phase.dataset.kind=task?group(task):''
   iconFor($('#taskIcon'),task?.provider)
   $('#taskIcon').hidden=!task&&!newTask
@@ -321,8 +336,11 @@ export function taskPanel(change,seatName){
     deny.onclick=()=>decide('deny')
     allow.onclick=()=>decide('allow')
    }
-  }else if(task?.status==='出错')hint('本轮出错',(task.problem||'查看记录，修改要求后重新发送。').slice(0,140),task.number?'查看日志':'',()=>$('#log').click(),'error')
-  else if(task?.number&&task.status==='已完成')hint('本轮已交付','查看执行结果和代码差异，可接受或返工。','查看交付',()=>showProjects({ref:task.id+'/'+task.round}),'done')
+  }else if(problem)hint(problem.title,problem.advice,task.number?'查看日志':'',()=>$('#log').click(),'error')
+  else if(task?.number&&task.status==='已完成'){
+   const awaiting=group(task)==='review'
+   hint(awaiting?'待验收':'本轮已交付',awaiting?'查看执行结果和代码差异，可接受或返工。':'查看本轮产出','查看交付',()=>showProjects({ref:task.id+'/'+task.round}),'done')
+  }
   else if(task?.tempJob)hint('临时团队执行中','本阶段完成后会自动释放会话。','查看团队',()=>showProjects({tab:2}),'done')
   $('.sendHint').hidden=input.hidden
   $('.sendHint').textContent=(/Mac/.test(navigator.platform)?'⌘':'Ctrl')+' ↵'
@@ -365,13 +383,13 @@ export function taskPanel(change,seatName){
    phase==='wait'?(task.approvals?.[0]?.title||'请在原客户端确认'):'查看会话与错误信息'
    return [id,phase,headline,detail.replace(/\s+/g,' ').slice(0,98)]
   })
-  const token=JSON.stringify([items,ids.length])
+  const token=JSON.stringify([items,ids.length,items.map(([id])=>group(get(id)))])
   if(token===noticeKey)return
   noticeKey=token
   inbox.replaceChildren()
   for(const [id,phase,headline,detail] of items){
    const card=element('div',phase),open=element('button','reportOpen',''),close=element('button','reportDismiss','×')
-   open.append(element('b','',stageNames[phase]),element('strong','',headline),element('span','',detail))
+   open.append(element('b','',label(get(id))),element('strong','',headline),element('span','',detail))
    open.querySelector('strong').translate=false
    if(phase==='done'&&detail!=='查看本轮产出')open.querySelector('span').translate=false
    open.onclick=()=>{
@@ -400,7 +418,7 @@ export function taskPanel(change,seatName){
   }
  }
  let floorKey='',suiteOwner=''
- function sync(snapshot=false){
+ function sync(snapshot=false,externalFresh=false){
   for(const t of all()){preserveName(t.project?.name);preserveName(who(t));record(t)}
   const notices=history.update(all(),performance.now())
   for(const {project} of projects.values())preserveName(project.name)
@@ -413,7 +431,7 @@ export function taskPanel(change,seatName){
   const fallback=!current?(here.find(t=>t.id===lead)||here.find(active)||here[0]):null
   lead=current?.id||fallback?.id||''
   const state={status:'待命',...home,...(current||fallback),image:(current||fallback)?.image,source:(current||fallback)?.source,providers,conversation:lead,cwd:home?.project.cwd}
-  change({online,state,snapshot,workspaces:[...projects.values()],local:home?.project,
+  change({online,state,snapshot,externalFresh,externalUnavailable:syncProblem,workspaces:[...projects.values()],local:home?.project,
    agents:here.filter(t=>t.id!==lead).sort((a,b)=>Number(active(b))-Number(active(a)))
     .map(t=>({id:t.id,project:t.project,provider:t.provider,model:t.model,title:t.current||t.title,number:t.number,
      control:t.control&&!t.stopOnly,busy:active(t),status:t.status,reporting:t.behavior==='report'})),
@@ -430,12 +448,18 @@ export function taskPanel(change,seatName){
    if(!r.ok)throw Error()
    const data=await r.json()
    if(v!==pollVersion)return
+   if(!Array.isArray(data.agents)||data.agents.some(t=>!t?.id))throw Error()
+   // Only successful discovery snapshots can signal that a seat went away.
+   // The scene still needs the old seat to animate the walk to the lift.
+   const incoming=new Map(data.agents.map(t=>[t.id,t]))
+   for(const id of external.keys())if(!incoming.has(id)&&!hidden.has(id)&&!owned.has(id))
+    window.dispatchEvent(new CustomEvent('office-external-left',{detail:id}))
    syncProblem=false
    external.clear()
-   for(const a of data.agents)external.set(a.id,a)
+   for(const [id,t] of incoming)external.set(id,t)
    if(firstScan&&!draftRequested&&!selected&&!input.value&&!owned.size&&all().length)select((all().find(active)||all()[0]).id)
    firstScan=false
-   sync()
+   sync(false,true)
   }catch{
    if(v===pollVersion){syncProblem=true;external.clear();sync()}
   }finally{scanning--}
@@ -579,6 +603,7 @@ export function taskPanel(change,seatName){
  document.addEventListener('visibilitychange',pollActivity)
  render()
  return {redraw:render,select,project,get,send,all,hire,detach,record,workflow,
+  canSteer,canStop,state:group,label,flag,connectInbox(review,refresh){reviewNeeded=review;refreshPending=refresh},
   jobs:()=>[...jobs.values()].sort((a,b)=>Number(b.running)-Number(a.running)||b.startedAt-a.startedAt),scope(key,owner){floorKey=key;suiteOwner=owner;sync()},
   sources:()=>providers,departures:()=>[...past.values()].sort((a,b)=>b.endedAt-a.endedAt),
   detached:()=>[...external.values()].filter(t=>hidden.has(t.id)),lead:()=>lead,projects:()=>[...projects.values()].map(w=>w.project),
@@ -610,6 +635,16 @@ export function management(board,tools,scene){
  const reviewable=(t,r)=>current(t,r)&&tools.reviewable(t)
  const recordKey=(t,ref)=>JSON.stringify([t.project.key,t.id,ref])
  const newest=(a,b)=>(b.at||0)-(a.at||0)
+ const oldest=(a,b)=>newest(b,a)
+ // Deferral belongs to this view only. It never acknowledges a request.
+ const deferred=new Map()
+ const next=btn('下一项',()=>{
+  if(view!=='issues'||!selected)return
+  deferred.set(selected,(Math.max(0,...deferred.values())+1))
+  selected='';note('');render()
+ })
+ next.id='opsNext';next.hidden=true
+ $('#opsSummary').after(next)
  function collect(t,fresh){
   const d=t.delivery
   if(!d&&t.status!=='已完成')return
@@ -634,12 +669,13 @@ export function management(board,tools,scene){
  function pending(tasks){
   const approvals=[],exceptions=[],reviews=[]
   for(const t of tasks){
-   const ref=round(t),base={id:t.id,t,ref,project:t.project,at:t.updatedAt||t.endedAt}
+   const state=board.state(t),ref=round(t),base={id:t.id,t,ref,project:t.project,at:t.updatedAt||t.endedAt}
    if(t.approvals?.length){
     for(const a of t.approvals)approvals.push({...base,a,kind:'approval',key:JSON.stringify(['approval',t.id,ref,a.key]),title:'待审批'})
-   }else if(['等待确认','出错','多个来源','已停止'].includes(t.status)){
-    const wait=t.status==='等待确认',target=wait?approvals:exceptions
-    target.push({...base,kind:wait?'approval':'issue',key:JSON.stringify(['status',t.id,ref,t.status]),title:t.status})
+   }else if(state==='wait'||state==='issue'){
+    const wait=state==='wait',target=wait?approvals:exceptions
+    const diagnostic=diagnose(t)
+    target.push({...base,kind:wait?'approval':'issue',key:JSON.stringify(['status',t.id,ref,t.status,diagnostic?.kind]),title:labels[state]})
    }else if(t.status==='已完成'){
     const r=deliveries.get(recordKey(t,ref))
     if(!r)continue
@@ -647,7 +683,14 @@ export function management(board,tools,scene){
     if(!r.accepted&&reviewable(t,r))reviews.push(r)
    }
   }
-  return [...approvals,...exceptions,...reviews.sort(newest)]
+  // Oldest actionable prompts first, then failures and deliveries. A manual
+  // stop can wait behind actual errors. Keep the active record while it lives.
+  approvals.sort((a,b)=>Number(!!b.a)-Number(!!a.a)||oldest(a,b))
+  exceptions.sort((a,b)=>Number(a.t.status==='已停止')-Number(b.t.status==='已停止')||oldest(a,b))
+  const queue=[...approvals,...exceptions,...reviews.sort(newest)]
+  for(const key of deferred.keys())if(!queue.some(r=>r.key===key))deferred.delete(key)
+  if(deferred.size)queue.sort((a,b)=>(deferred.get(a.key)||0)-(deferred.get(b.key)||0))
+  return queue
  }
  function updateInbox(){
   const queue=pending(board.all()),n=queue.length
@@ -722,9 +765,16 @@ export function management(board,tools,scene){
  }
  function showIssue({t,a,ref}){
   const actions=node('div',null,'ticketActions')
+  const problem=diagnose(t)
+  if(problem){
+   const hint=node('div',null,'opsDiagnosis')
+   hint.dataset.cause=problem.kind
+   hint.append(node('strong',problem.title),node('p',problem.advice))
+   detail.append(hint)
+  }
   if(a){
    section(a.title,a.detail||'客户端未提供请求内容')
-   detail.append(node('p',a.allow?'允许只对本次请求生效。执行命令或修改文件前，请核对目标项目和内容。':'请求没有足够信息，或需要持续授权。这里仅可拒绝。'))
+   if(!a.allow)detail.append(node('p','请求没有足够信息，或需要持续授权。这里仅可拒绝。'))
    const respond=async action=>{
     if(action==='allow'&&!window.confirm(tr('允许这一次操作？')+'\n'+identify(t)+' / '+t.project.name+'\n'+a.title))return
     const live=board.get(t.id)
@@ -738,7 +788,7 @@ export function management(board,tools,scene){
    if(a.allow)actions.append(btn('允许一次',()=>respond('allow'),'ink'))
    actions.append(btn('拒绝',()=>respond('deny')))
   }else{
-   section('当前状态',t.problem||({'出错':t.log?.slice(-1200)||'请检查原客户端的错误信息。','已停止':'可在会话中检查中断位置，并选择是否继续。','等待确认':'此连接没有提供可代办的授权。请返回原客户端确认。','多个来源':'有多个客户端报告了同一会话。请先在原客户端检查连接。'})[t.status])
+   section('当前状态',t.problem||t.officeSignal||(t.status==='出错'?t.log?.slice(-1200):''))
    if(t.desktop&&t.mode==='queue'&&t.busy)actions.append(btn('打开原会话',()=>{go(t.id);$('#openDesktop').click()}))
   }
   actions.append(btn('查看会话',()=>go(t.id)))
@@ -811,12 +861,14 @@ export function management(board,tools,scene){
   $('#opsSummary').textContent=rows.length+({issues:' 项需处理',deliveries:' 份交付',usage:' 条会话'})[view]
   for(const b of dialog.querySelectorAll('[data-ops]'))b.setAttribute('aria-pressed',String(view===b.dataset.ops))
   $('#opsMain').classList.toggle('totals',view==='usage')
+  next.hidden=view!=='issues'||rows.length<2
   if(view==='usage')return usage(tasks)
   const entry=rows.find(o=>o.key===selected)||rows[0]
+  const moved=selected!==entry?.key||!selected
   selected=entry?.key||''
   const sig=JSON.stringify([view,scope.value,selected,rows.map(r=>{
    const t=board.get(r.id)
-   return [r.key,r.title,r.accepted,r.name||identify(r.t),r.a?.detail,r.a?.allow,r.diff?.length,t?.status,t&&round(t),r.kind==='delivery'&&reviewable(t,r)]
+   return [r.key,r.title,t?.officeSignal,t?.problem,r.accepted,r.name||identify(r.t),r.a?.detail,r.a?.allow,r.diff?.length,t?.status,t&&round(t),r.kind==='delivery'&&reviewable(t,r)]
   })])
   if(signature===sig)return
   signature=sig
@@ -843,6 +895,7 @@ export function management(board,tools,scene){
    list.append(b)
    if(focus&&r===entry)b.focus({preventScroll:true})
   }
+  if(moved)list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'})
   const heading=node('h2',entry.name||identify(entry.t))
   const sub=node('small',entry.project.name+(entry.at?'　·　'+new Date(entry.at).toLocaleString(currentLanguage()):''))
   heading.translate=sub.translate=false
@@ -858,7 +911,7 @@ export function management(board,tools,scene){
   detail.scrollTop=0
  }
  function open(next,id){
-  scene.prepare();view=next;signature='';note('')
+  scene.prepare();view=next;signature='';note('');deferred.clear()
   if(!dialog.open||id)scope.value=''
   selected=id?(next==='issues'?pending(board.all()):[...deliveries.values()].reverse()).find(t=>t.id===id)?.key||'':''
   if(!dialog.open)dialog.showModal()
@@ -868,9 +921,11 @@ export function management(board,tools,scene){
  for(const b of dialog.querySelectorAll('[data-ops]'))b.onclick=()=>open(b.dataset.ops)
  $('#openOps').onclick=()=>open('issues')
  $('#openOps').addEventListener('approval',e=>open('issues',e.detail))
- window.addEventListener('office-cards',updateInbox)
- window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')updateInbox()})
- scope.onchange=()=>{selected='';signature='';render()}
+ board.connectInbox(t=>!tools.accepted(t)&&tools.reviewable(t),updateInbox)
+ function syncReviews(){board.redraw();updateInbox()}
+ window.addEventListener('office-cards',syncReviews)
+ window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')syncReviews()})
+ scope.onchange=()=>{selected='';signature='';note('');deferred.clear();render()}
  setInterval(()=>{if(!document.hidden&&dialog.open&&view==='usage')render()},1000)
  function sync(snapshot=false){
   const tasks=board.all()

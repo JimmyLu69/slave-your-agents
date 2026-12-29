@@ -430,7 +430,11 @@ export function exchanges({board,staff,lead,drink,camera,blocked}){
   if(!current){
    if(pause||next>0||!queue.length)return
    next=.75
-   const event=queue.shift()
+   // A lift passenger has no reachable desk yet. Keep this handoff queued
+   // without tying up other teams or consuming the conversation timeout.
+   const ready=queue.findIndex(e=>!staff.arrivals.has(e.from)&&!staff.arrivals.has(e.to))
+   if(ready<0)return
+   const [event]=queue.splice(ready,1)
    if(![event.from,event.to].every(id=>available(id)===event.project))return
    const [a,b]=event.from===board.lead()?[event.to,event.from]:[event.from,event.to]
    const visitor=staff.team.find(m=>m.live===a)
@@ -477,5 +481,5 @@ export function exchanges({board,staff,lead,drink,camera,blocked}){
    quote.textContent=e.text.replace(/\s+/g,' ').slice(0,96)
   }
  }
- return {collect,tick,has:id=>!!current&&(current.a===id||current.b===id),get current(){return current}}
+ return {collect,tick,pending:id=>queue.some(e=>e.from===id||e.to===id),has:id=>!!current&&(current.a===id||current.b===id),get current(){return current}}
 }

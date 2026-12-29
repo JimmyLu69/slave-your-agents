@@ -1,4 +1,5 @@
 import {tr,currentLanguage,ask as confirm} from './language.js'
+import {sessionLabel} from './session-state.js'
 const node=(tag,text='',cls='')=>{
  const n=document.createElement(tag)
  n.textContent=text
@@ -61,7 +62,11 @@ export function pendingReviews(tasks){
  }).map(t=>t.id))
 }
 // Keep deep links from the workbench, 3D rooms and management view on one board.
-const tabs=['任务看板','员工简历','自动招聘','代码验收','项目设置','绩效考核','项目会议','招聘','离职记录']
+const tabs=['任务看板','员工简历','自动招聘','代码验收','项目设置','绩效考核','项目会议','招聘','离职记录','项目时间线','任务依赖']
+const dayOf=at=>{
+ const d=new Date(at)
+ return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')
+}
 const teamPages=[5,1,7,2,8],staffPages={5:'review',7:'hire',8:'history'}
 export function openProjects(api,initial,views={}){
  const existing=document.getElementById('prCenter')
@@ -85,7 +90,9 @@ export function openProjects(api,initial,views={}){
   body.append(view);view.hidden=false
  }
  let key=initial.key,tab=initial.person?1:initial.ref?3:initial.tab??0,person=initial.person,ref=initial.ref
- let refreshing=false
+ let refreshing=false,dependencyDraft,day='',personFilter=''
+ let receipts=new Set()
+ const status=t=>sessionLabel(t,receipts.has(t.id))
  let state,serial=0,sending=false,dragging=false,timer,overlay,signature='',edit='',draft=initial.draft||''
  const action=(name,data={})=>api('project',{...data,key,action:name})
  function tell(message){foot.textContent=message}
@@ -105,11 +112,13 @@ export function openProjects(api,initial,views={}){
  }
  function go(i){
   if(![5,8].includes(i))allStaff=false
+  if(i!==10)dependencyDraft=null
   tab=i;overlay=null;signature='';edit='';tell('')
   return refresh()
  }
  panel.addEventListener('navigate',({detail:d})=>{
   if(locked())return
+  if(d.key&&d.key!==key){dependencyDraft=null;personFilter=''}
   key=d.key||key;ref=d.ref;person=d.person;draft=d.draft||'';allStaff=!!d.allStaff
   go(d.person?1:d.ref?3:d.tab??0)
  })
@@ -121,9 +130,9 @@ export function openProjects(api,initial,views={}){
    b.dataset.view=i
    return b
   }
-  const items=[navItem(0),navItem(views.people?5:1,'团队',team)]
+  const items=[navItem(0,tabs[0],tab===0||tab===10),navItem(views.people?5:1,'团队',team)]
   if(views.tools)items.push(navItem(6))
-  items.push(navItem(3),navItem(4))
+  items.push(navItem(3),navItem(9),navItem(4))
   nav.replaceChildren(...items)
   if(!team)return
   const sub=group('prTeam')
@@ -147,7 +156,8 @@ export function openProjects(api,initial,views={}){
    if(locked()){picker.value=allStaff?'':key;return}
    allStaff=teamView()&&!picker.value
    if(picker.value)key=picker.value
-   ref=person=undefined;draft='';go(teamPages.includes(tab)||tab===6?tab:0)
+   ref=person=undefined;draft='';personFilter='';dependencyDraft=null
+   go(teamPages.includes(tab)||[6,9,10].includes(tab)?tab:0)
   }
   const floors=JSON.parse(localStorage.getItem('office-levels')||'[]')
   for(const p of projects)if(!floors.includes(p.key))floors.push(p.key)
@@ -172,19 +182,22 @@ export function openProjects(api,initial,views={}){
   if(!soft){body.inert=true;nav.inert=true;top.inert=true}
   refreshing=true
   try{
-   const data=await api('projects',{key})
+   const data=await api('projects',{key,view:tab===9?'timeline':tab===10?'dependencies':undefined})
    if(id!==serial||!panel.open||soft&&(overlay||sending||dragging||panel.querySelector('select:focus,textarea:focus,input:focus')))return
    if(key&&key!==data.project.key&&!allStaff){
     release();body.replaceChildren(node('p','该项目已离线，请返回会话列表重新选择。'),button('关闭',()=>panel.close()))
     top.replaceChildren();nav.replaceChildren();return
    }
    data.tasks=visibleSeats(data.tasks)
+   data.dependencies??=[]
    state=data;key=data.project.key
-   const token=JSON.stringify([tab,key,data.tasks.map(t=>[t.id,t.ref,t.status,t.approvals?.map(a=>a.key)]),data.reports,data.jobs,data.spent,cards()])
+   receipts=pendingReviews(data.tasks)
+   const token=JSON.stringify([tab,key,data.tasks.map(t=>[t.id,t.ref,t.status,t.approvals?.map(a=>a.key),tab===9?t.updated:null]),data.reports,data.jobs,data.dependencies,data.spent,cards(),tab===9?dayOf(Date.now()):null])
    if(soft&&signature===token)return
    signature=token
    if(soft&&tab===2){if(!state.project.external)renderJobs();return}
    release()
+   if(!soft)body.scrollTop=0
    body.replaceChildren()
    header()
    if(staffPages[tab]&&views.people){
@@ -200,6 +213,8 @@ export function openProjects(api,initial,views={}){
    if(tab===2)recruit()
    if(tab===3)await review(id)
    if(tab===4)settings()
+   if(tab===9)timeline()
+   if(tab===10)dependencies()
   }catch(e){
    if(id!==serial)return
    tell(e.message)
@@ -226,11 +241,13 @@ export function openProjects(api,initial,views={}){
   }
   const lanes=['待办','进行中','待处理','已完成'].map(s=>group('prLane',node('h3',s)))
   const members=group('prMembers',node('small','项目成员'))
-  body.append(group('prTools',button('＋ 新建待办',()=>editCard(),'primary'),node('small','拖给空闲员工，或点「分配」。')),editor,members,group('prBoard',...lanes))
+  const waiting=state.dependencies.filter(j=>j.state==='waiting')
+  const free=t=>t.canAssign&&!waiting.some(j=>j.target===t.id)
+  body.append(group('prTools',button('＋ 新建待办',()=>editCard(),'primary'),button('任务依赖',()=>go(10)),node('small','拖给空闲员工，或点「分配」。')),editor,members,group('prBoard',...lanes))
   function editCard(c,selected){
    overlay=true
    const text=input('prText','写下目标、范围和验收标准','textarea');text.value=c?.text||''
-   const owner=select([['','稍后分配'],...list.filter(t=>t.canAssign).map(t=>[t.id,t.name])],selected||c?.owner)
+   const owner=select([['','稍后分配'],...list.filter(free).map(t=>[t.id,t.name])],selected||c?.owner)
    owner.id='prOwner'
    const commit=async send=>{
     if(!text.value.trim())throw Error('请填写任务')
@@ -251,13 +268,17 @@ export function openProjects(api,initial,views={}){
     }
     await go(0)
    }
-   editor.replaceChildren(text,line(owner,button('保存待办',()=>submit(()=>commit(false))),button('确认派发',()=>submit(()=>commit(true)),'primary'),button('取消',()=>go(0))))
+   const schedule=button('设置依赖',()=>{
+    dependencyDraft={card:c,owner:owner.value,text:text.value}
+    return go(10)
+   })
+   editor.replaceChildren(text,line(owner,button('保存待办',()=>submit(()=>commit(false))),schedule,button('确认派发',()=>submit(()=>commit(true)),'primary'),button('取消',()=>go(0))))
    text.focus()
   }
   for(const t of list){
-   const b=button(t.name+' · '+(t.canAssign?'空闲':t.status),()=>{person=t.id;go(1)})
-   b.dataset.agent=t.id;b.dataset.free=String(t.canAssign)
-   if(t.canAssign){
+   const b=button(t.name+' · '+status(t),()=>{person=t.id;go(1)})
+   b.dataset.agent=t.id;b.dataset.free=String(free(t))
+   if(free(t)){
     b.ondragover=e=>{e.preventDefault();b.classList.add('target')}
     b.ondragleave=()=>b.classList.remove('target')
     b.ondrop=e=>{
@@ -274,6 +295,7 @@ export function openProjects(api,initial,views={}){
    n.append(node('small',author),title?verbatim('b',title):node('b','未命名任务'),node('small',status,i===2?(status==='待验收'?'prSubmitted':'prNeed'):''),line(...buttons))
    lanes[i].append(n);return n
   }
+  for(const j of waiting)card(0,j.text,j.name,'等待上游',button('任务依赖',()=>go(10)))
   for(const c of rows.filter(c=>!c.nativeKey)){
    if(!c.lane){
     const n=card(0,c.text,list.find(t=>t.id===c.owner)?.name||'未分配','拖拽分配',button('分配',()=>editCard(c)),button('招聘',()=>{draft=c.text;edit=c.id;tab=2;refresh()}),button('删除',()=>{
@@ -288,7 +310,7 @@ export function openProjects(api,initial,views={}){
   }
   for(const t of list){
    const waiting=t.status==='等待确认'
-   if(!t.busy&&!waiting&&t.number)continue
+   if(!t.busy&&!waiting&&(t.number||status(t)==='空闲'&&t.status!=='已完成'))continue
    const matched=ticketFor(rows,t),done=matched?.lane===3
    const n=card(waiting?2:inProgress(t)?1:done?3:2,t.title,t.name,waiting?'等待授权'+(t.approvals?.[0]?.title?' · '+t.approvals[0].title:''):done?'已验收':t.status==='已完成'?'待验收':t.status,sessionButton(t),button('简历',()=>{person=t.id;go(1)}))
    addMonitor(n,t.id)
@@ -340,7 +362,7 @@ export function openProjects(api,initial,views={}){
   const cost=p.usage?.cost??(p.usage?.total!=null&&state.prefs.rate?p.usage.total*state.prefs.rate/1e6:null)
   const skills=new Map()
   for(const row of h)if(row.status==='已完成')skills.set(row.skill,(skills.get(row.skill)||0)+1)
-  body.append(line(pick,node('b',p.model||p.provider),node('small',p.status)),
+  body.append(line(pick,node('b',p.model||p.provider),node('small',state.tasks.some(t=>t.id===p.id)?status(p):'已释放')),
    group('prMetrics',metric('成功率',n?Math.round(m.done/n*100)+'%':'—'),metric('完成 / 失败',m.done==null?'—':m.done+' / '+m.failed),
     metric('中断 / 返工',m.stopped==null?'—':m.stopped+' / '+m.rework),metric('累计成本',money(cost)+(cost!=null&&p.usage?.cost==null?' 估算':''))),
    node('h3','擅长方向 · 按最近成功轮次归类'),
@@ -401,6 +423,134 @@ export function openProjects(api,initial,views={}){
    jobs.append(card)
   }
  }
+ function dependencies(){
+  const jobs=state.dependencies
+  const managed=state.tasks.filter(t=>t.number&&!t.tempJob)
+  const active=jobs.filter(j=>j.state==='waiting')
+  const editor=group('prEditor')
+  const back=button('返回任务看板',()=>go(0))
+  const create=button('新建依赖',()=>compose({}),'primary')
+  body.append(group('prTools',node('h3','任务依赖'),create,back),
+   node('small','仅限本项目常驻的办公室会话。关闭页面后继续等待，关闭服务后计划失效。'),editor)
+  function compose(seed){
+   overlay=true;create.hidden=true
+   const gate=select([['accept','全部验收后'],['complete','全部完成后']])
+   gate.id='prGate'
+   const choices=group('prNeeds')
+   const needs=[]
+   const target=select([['','请选择空闲员工'],...managed.filter(t=>t.canAssign&&!active.some(j=>j.target===t.id||j.needs.some(n=>n.id===t.id))).map(t=>[t.id,t.name+' · #'+t.number])],seed.owner)
+   target.id='prTarget'
+   const text=input('prInstructions','写下目标、范围和验收标准','textarea');text.value=seed.text||''
+   const error=node('small','没有可用的上游任务。请先派发任务或选择尚待验收的交付。')
+   const queue=button('确认安排',()=>submit(async()=>{
+    const t=managed.find(t=>t.id===target.value)
+    const sources=needs.filter(n=>n.check.checked&&!n.check.disabled)
+    if(!t)throw Error('请选择空闲员工')
+    if(!sources.length)throw Error('选择上游任务')
+    if(!text.value.trim())throw Error('请填写任务')
+    const fresh=seed.card&&cards().find(c=>c.id===seed.card.id&&c.project===key&&!c.lane)
+    if(seed.card&&(!fresh||fresh.text!==seed.card.text))throw Error('这项待办已变更，请刷新')
+    if(!window.confirm([tr('确认后台派发？只发送下方指令，可能消耗额度或修改项目。'),state.project.name,
+      sources.map(n=>n.title).join(' + '),tr(gate.value==='accept'?'全部验收后':'全部完成后')+' → '+t.name+' · #'+t.number,text.value].join('\n')))return
+    await action('depend',{target:t.id,round:t.ref,needs:sources.map(n=>n.bound),accept:gate.value==='accept',text:text.value})
+    if(fresh)save(cards().filter(c=>c.id!==fresh.id||c.project!==key||c.lane||c.text!==fresh.text))
+    dependencyDraft=null
+    await go(10)
+   }),'primary')
+   function checkForm(){
+    for(const n of needs){
+     n.row.hidden=n.past&&gate.value!=='accept'
+     n.check.disabled=n.row.hidden||n.bound.id===target.value
+     if(n.check.disabled)n.check.checked=false
+    }
+    error.hidden=needs.some(n=>!n.row.hidden)
+    queue.disabled=!needs.some(n=>n.check.checked)||!target.value||!text.value.trim()
+   }
+   for(const t of managed){
+    const parent=active.find(j=>j.target===t.id)
+    const past=!parent&&!t.busy
+    if(past&&!receipts.has(t.id)||!parent&&!past&&!['工作中','等待确认'].includes(t.status))continue
+    const bound={id:t.id,round:t.ref+(parent?1:0),via:parent?.id}
+    const title=t.name+' · #'+t.number+' / '+bound.round
+    const check=node('input');check.type='checkbox';check.value=t.id;check.onchange=checkForm
+    const row=node('label')
+    row.append(check,verbatim('b',title),node('small',parent?'等待上游':status(t)),verbatim('span',parent?.text||t.title))
+    choices.append(row)
+    needs.push({bound,past,row,title,check})
+   }
+   target.onchange=gate.onchange=text.oninput=checkForm
+   checkForm()
+   editor.append(line(node('b','上游任务'),gate),choices,error,
+    line(node('b','下游员工'),target),text,line(queue,button('取消',()=>{dependencyDraft=null;go(10)})))
+  }
+  if(dependencyDraft||!jobs.length)compose(dependencyDraft||{})
+  if(jobs.length)body.append(node('h3','执行记录'))
+  const labels={waiting:'等待上游',running:'工作中',done:'已完成',failed:'执行出错',cancelled:'已取消'}
+  const reasons={budget:'已达预算，未启动下一阶段',upstream:'上游未通过，未派发',stale:'项目、轮次或人员状态已变化，请刷新'}
+  for(const j of jobs){
+   const card=node('article','','prStep');card.dataset.state=j.state;card.dataset.job=j.id
+   const actions=line(node('b',reasons[j.reason]||labels[j.state]),node('small',time(j.at)))
+   const sources=group('prChain')
+   for(const n of j.needs){
+    const id=n.id+'/'+n.round
+    const text=n.name+' / '+n.round
+    sources.append(state.reports.some(r=>r.ref===id)?button(text,()=>{ref=id;go(3)}):verbatim('span',text))
+   }
+   sources.append(node('small',j.accept?'全部验收后':'全部完成后'),node('span','→'),verbatim('strong',j.name+' / '+(j.round+1)))
+   if(j.state==='waiting')actions.append(button('取消',()=>submit(async()=>{
+    await action('cancel-dependency',{id:j.id})
+    await go(10)
+   })))
+   if(j.ref&&state.reports.some(r=>r.ref===j.ref))actions.append(button('查看交付',()=>{ref=j.ref;go(3)}))
+   if(j.state==='running')actions.append(sessionButton({id:j.target}))
+   card.append(actions,sources,verbatim('p',j.text))
+   body.append(card)
+  }
+ }
+ function timeline(){
+  const history=new Map()
+  const staff=new Map(state.people.map(p=>[p.id,p.name]))
+  for(const t of state.tasks)staff.set(t.id,t.name)
+  for(const p of state.people)for(const h of p.history||[])history.set(p.id+'/'+h.round,{...h,id:p.id,name:p.name})
+  for(const r of state.observations||[]){
+   const row=history.get(r.id+'/'+r.round)
+   if(row)Object.assign(row,r)
+  }
+  for(const r of state.reports){
+   staff.set(r.id,r.name)
+   history.set(r.ref,{...history.get(r.ref),...r,...r.usage})
+  }
+  for(const t of state.tasks)if(t.busy||t.status==='等待确认'){
+   history.set('live/'+t.id,{id:t.id,name:t.name,at:t.updated||Date.now(),title:t.title,status:status(t),live:true})
+  }
+  const date=node('input');date.type='date';date.id='prDay';date.value=day||dayOf(Date.now())
+  const picker=select([['','全部员工'],...staff],personFilter);picker.id='prPerson'
+  const list=group('prTimeline')
+  body.append(group('prTools',node('h3','项目时间线'),label('本机日期',date),picker),node('small','本次服务期间可查看任务和交付，历史仅保留分类与用量。'),list)
+  function render(){
+   const rows=[...history.values()].filter(r=>dayOf(r.at)===date.value&&(!picker.value||r.id===picker.value)).sort((a,b)=>b.at-a.at)
+   list.replaceChildren()
+   if(!rows.length){list.append(node('p','未找到记录'));return}
+   for(const r of rows){
+    const el=group('prEvent')
+    el.dataset.agent=r.id
+    const at=new Date(r.at).toLocaleTimeString(currentLanguage())
+    const heading=line(verbatim('strong',r.name),node('small',r.accepted?'已验收':r.rolled?'已回滚':r.reworked?'已返工':r.status))
+    const detail=group('prActivity',heading,r.title?verbatim('p',r.title):node('p',r.skill||r.status))
+    if(r.changes?.length)detail.append(verbatim('small',r.changes.join(' · ')))
+    const side=group('prCost')
+    if(!r.live){
+     side.append(node('span',(r.total?.toLocaleString(currentLanguage())??'—')+' tokens'),node('small',money(r.cost)))
+     if(r.ref)heading.append(button('查看交付',()=>{ref=r.ref;go(3)}))
+     else if(!r.title)heading.append(node('small','仅保留历史统计'))
+    }else heading.append(sessionButton(r))
+    el.append(node('time',at),detail,side);list.append(el)
+   }
+  }
+  date.onchange=()=>{day=date.value;if(!day)date.value=dayOf(Date.now());render()}
+  picker.onchange=()=>{personFilter=picker.value;render()}
+  render()
+ }
  function mark(r,on,blocked=false){
   const all=cards(),nativeKey=key+'/'+r.ref
   const c=all.find(c=>c.project===key&&c.owner===r.id&&(c.round===r.round||c.nativeKey===nativeKey))
@@ -408,6 +558,78 @@ export function openProjects(api,initial,views={}){
   else if(c)Object.assign(c,{lane:on?3:2,blocked})
   else if(on||blocked)all.unshift({id:crypto.randomUUID(),nativeKey,owner:r.id,project:key,projectName:state.project.name,lane:on?3:2,blocked})
   save(all)
+ }
+ function compare(r,stamp){
+  const older=state.reports.slice(state.reports.findIndex(t=>t.ref===r.ref)+1)
+  const previous=older.find(t=>t.id===r.id&&t.round<r.round)
+  const baseline=select([['','无对比基准'],...older.map(t=>[t.ref,t.name+' / '+t.round+' · '+t.title])],previous?.ref)
+  baseline.id='prBaseline';baseline.disabled=!older.length
+  const media=group('prCompare'),terminal=group('prCompare')
+  body.append(line(node('b','对比基准'),baseline),media,node('h3','运行结果'),terminal,node('h3','代码差异'))
+  function shot(report,before){
+   const image=report?.image
+   const caption=node('small',before?'变更前':'本轮')
+   const tile=group('prPhoto',caption)
+   const placeholder=node('small','未提供图片')
+   const path=image?.url||''
+   if(!/^\/conversation-image\/[0-9a-f]{32}$/.test(path)&&!(path.startsWith('/output/'+key+'/')&&/^\d+$/.test(path.split('/')[3])&&path.split('/').length===4)){
+    tile.append(placeholder);return tile
+   }
+   const viewer=button('',()=>viewer.classList.toggle('expanded'))
+   const img=node('img')
+   img.alt=tr('截图对比')
+   img.onerror=()=>viewer.replaceWith(placeholder)
+   img.src=path;img.decoding='async'
+   viewer.append(img)
+   const name=verbatim('small',image.name||'')
+   tile.append(viewer,image.shared?node('small','项目共享图片'):name)
+   return tile
+  }
+  function log(report,before){
+   const caption=node('small',before?'变更前':'本轮')
+   return group('prRun',caption,report?.terminal?verbatim('pre',report.terminal):node('p','执行器未回传命令输出，无法确认测试是否通过。'))
+  }
+  async function render(){
+   const next=baseline.value
+   media.replaceChildren();terminal.replaceChildren()
+   try{
+    const prior=next?await action('read',{ref:next}):null
+    if(serial!==stamp||baseline.value!==next)return
+    if(r.image||prior?.image)media.append(shot(prior,true),shot(r,false))
+    if(prior)terminal.append(log(prior,true))
+    terminal.append(log(r,false))
+   }catch(e){if(stamp===serial)tell(e.message)}
+  }
+  baseline.onchange=render
+  render()
+ }
+ function splitPatch(text){
+  const view=group('prPatch',node('small','变更前'),node('small','变更后'))
+  const diff=node('div','','prDiff')
+  diff.dir='ltr';diff.translate=false
+  const deleted=[],added=[]
+  function row(before,after,change){
+   const pair=group('prPair',node('code',before||' ',change&&before?'minus':''),node('code',after||' ',change&&after?'plus':''))
+   diff.append(pair)
+  }
+  function flush(){
+   const n=Math.max(deleted.length,added.length)
+   for(let i=0;i<n;i++)row(deleted[i],added[i],true)
+   deleted.length=added.length=0
+  }
+  const lines=text.split('\n')
+  if(lines.length>1500){
+   // Do not inflate very large patches into thousands of DOM nodes.
+   return verbatim('pre',text)
+  }
+  for(const line of lines){
+   if(line.startsWith('-'))deleted.push(line)
+   else if(line.startsWith('+'))added.push(line)
+   else{flush();row(line,line,false)}
+  }
+  flush()
+  view.append(diff)
+  return view
  }
  async function review(stamp){
   if(!state.reports.length){body.append(node('p','暂无本次运行的交付。代码验收仅展示办公室会话实际回传的变更和执行结果。'));return}
@@ -426,12 +648,12 @@ export function openProjects(api,initial,views={}){
   if(r.status==='已完成'&&!r.rolled&&!r.reworked)head.append(button(ok?'撤回验收':'接受',()=>submit(async()=>{
    await action('accept',{ref,accepted:!ok});mark(r,!ok);await go(3)
   }),'primary'))
-  body.append(head,verbatim('p',r.title),node('h3','交付内容'),node('pre',r.text||'没有文本回复'),
-   node('h3','运行结果'),node('pre',r.terminal||'执行器未回传命令输出，无法确认测试是否通过。'),node('h3','代码差异'))
+  body.append(head,verbatim('p',r.title),node('h3','交付内容'),r.text?verbatim('pre',r.text):node('p','没有文本回复'))
+  compare(r,stamp)
   const live=state.tasks.find(t=>t.id===r.id)
   if(live)head.append(sessionButton(live))
   const free=!live||live.ref===r.round&&!live.busy
-  if(!r.files.length)body.append(node('pre',r.patch||'没有本轮文件差异'))
+  if(!r.files.length)body.append(r.patch?splitPatch(r.patch):node('p','没有本轮文件差异'))
   for(const f of r.files){
    const tools=line(verbatim('strong',f.path))
    if(f.canUndo)tools.append(button('回滚此文件',()=>submit(async()=>{
@@ -439,9 +661,7 @@ export function openProjects(api,initial,views={}){
     await action('undo',{ref,file:f.key});mark(r,false,true);await go(3)
    }),'danger'))
    else tools.append(node('small',f.note))
-   const diff=node('pre','','prDiff')
-   for(const s of f.diff.split('\n'))diff.append(node('span',s+'\n',s.startsWith('+')?'plus':s.startsWith('-')?'minus':''))
-   body.append(tools,diff)
+   body.append(tools,splitPatch(f.diff))
   }
   if(free&&r.status==='已完成'&&!r.reworked){
    const text=input('prRevision','写下需要修改的地方','textarea');text.maxLength=4000
@@ -493,5 +713,5 @@ export function openProjects(api,initial,views={}){
  },{once:true})
  panel.showModal()
  refresh()
- timer=setInterval(()=>{if(!document.hidden&&!overlay&&!dragging&&!sending&&[0,2].includes(tab))refresh(true)},2300)
+ timer=setInterval(()=>{if(!document.hidden&&!overlay&&!dragging&&!sending&&[0,2,9,10].includes(tab))refresh(true)},2300)
 }

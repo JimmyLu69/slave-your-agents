@@ -141,9 +141,11 @@ try{
  const results=p.locator('#coBody [data-session]')
  assert.equal(await results.count(),1)
  assert.equal(await results.first().getAttribute('data-session'),ids[1])
- await p.selectOption('#coFilter','busy')
+ await p.selectOption('#coFilter','work')
  assert.equal(await results.count(),0)
  await p.selectOption('#coFilter','idle')
+ assert.equal(await results.count(),0)
+ await p.selectOption('#coFilter','review')
  assert.equal(await results.count(),1)
  assert(await p.evaluate(()=>{
   const b=document.querySelector('[data-session] button')

@@ -47,6 +47,7 @@ export function office(projects,available,emit,hooks={}){
   let priorUsage,departing=false
   function close(){
    disposed=true;queue.length=0;acp?.close();rpc?.close();tasks.delete(id)
+   hooks.closed?.(id)
    const record={id,provider,model:state.model,number:state.number,project:{key:project.key,name:project.name},
     hireName:state.hireName,hiredAt:state.hiredAt,endedAt:Date.now(),elapsed:state.elapsed,usage:state.usage,
     metrics:state.metrics,status:state.status,dismissed:departing}

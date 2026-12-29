@@ -114,7 +114,7 @@ try{
  await p.click('#coExit')
  await pose(1.48,.85,.56,-.16)
  await p.waitForFunction(()=>qa.exchange.current?.time>1.4,null,{timeout:48000}).catch(async e=>{
-  console.log(await p.evaluate(()=>({cur:qa.exchange.current?.age,lead:qa.drawRig.status,rep:qa.drink.reporter,at:qa.staff.team.map(m=>[m.phase,m.visiting,m.activity,m.at,m.goal]),jobs:qa.board.jobs().map(j=>j.lines.length)})))
+  console.log(await p.evaluate(()=>JSON.stringify({cur:qa.exchange.current?.age,lead:qa.drawRig.status,rep:qa.drink.reporter,arrivals:[...qa.staff.arrivals.values()].map(r=>r.phase),at:qa.staff.team.map(m=>[m.phase,m.visiting,m.activity,m.at,m.goal,m.home,m.path.length,m.path[0],m.arriving,m.stuck]),jobs:qa.board.jobs().map(j=>j.lines.length)})))
   throw e
  })
  const space=await p.evaluate(()=>{
@@ -132,7 +132,7 @@ try{
  await p.evaluate(id=>qa.board.send('steer',id,'approval-check'),ids[0])
  await p.waitForFunction(()=>qa.scene.getObjectByName('Desk / alert'))
  await p.keyboard.press('o')
- await p.selectOption('#coFilter','risk')
+ await p.selectOption('#coFilter','wait')
  await p.getByRole('button',{name:'查看审批',exact:true}).first().click()
  await p.locator('#opsDetail').getByText('允许一次',{exact:true}).click()
  await p.waitForFunction(()=>!qa.scene.getObjectByName('Desk / alert'))

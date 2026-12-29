@@ -37,7 +37,7 @@ try{
  // The project should stay closed through polls. Search reveals matches
  // temporarily and restoring the unfiltered list restores the disclosure.
  const section=desktop.locator('#people details').first()
- assert.equal(await desktop.locator('#filters span').allTextContents().then(values=>values.join(',')),'1,1,0,0')
+ assert.equal(await desktop.locator('#filters span').allTextContents().then(values=>values.join(',')),'1,1,1,0,0,0,0')
  await section.locator('summary').click()
  await desktop.waitForResponse(r=>r.url().endsWith('/desk/snapshot'))
  assert(!await section.locator('button').first().isVisible())
@@ -57,6 +57,30 @@ try{
  await photo(desktop,'meter')
  assert(!files.some(url=>/three\.|room\.js|\.glb|\/assets\//.test(url)))
  console.log('PASS no scene assets in management mode, live counters and dispatch')
+ const routing=await browser.newPage({viewport:{width:1000,height:750}})
+ const snapshot=await desktop.evaluate(()=>fetch('/desk/snapshot',{method:'POST',headers:{'Content-Type':'text/plain'},body:'{}'}).then(r=>r.json()))
+ const wait=snapshot.tasks[0]
+ snapshot.tasks=[
+  {...wait,id:'a',status:'已完成',review:'accepted',busy:false,approvals:[]},
+  {...wait,id:'b',status:'已完成',busy:false,approvals:[]},
+  {...wait,id:'c',status:'工作中',busy:true,approvals:[]},
+  {...wait,id:'d',status:'出错',text:'insufficient_quota',busy:false,approvals:[]},
+  wait
+ ]
+ await routing.route('**/desk/snapshot',r=>r.fulfill({json:snapshot}))
+ await routing.goto(base+'/manage')
+ await routing.waitForSelector('#people button[aria-pressed=true]')
+ assert.deepEqual(await routing.locator('#people button').evaluateAll(rows=>rows.map(b=>b.dataset.state)),['wait','issue','review','work','idle'])
+ await routing.click('#filters [data-status=pending]')
+ assert.equal(await routing.locator('#people button').count(),3)
+ snapshot.tasks.pop()
+ await routing.waitForSelector('#detail [data-cause=quota]')
+ assert.equal(await routing.getAttribute('#people button[aria-pressed=true]','data-id'),'d')
+ snapshot.tasks.at(-1).status='工作中';snapshot.tasks.at(-1).busy=true
+ snapshot.tasks.at(-1).updated=Date.now()-11*60000
+ await routing.waitForSelector('#detail [data-cause=stall]')
+ await routing.close()
+ console.log('PASS management five-state order, smart next item, quota and long-running diagnosis')
  await tab('存档')
  await desktop.evaluate(()=>{
   localStorage['office-decor:']=JSON.stringify({地板:'1',墙面:'0',灯光:'2',items:[{x:2,z:3,turn:1}]})
@@ -90,6 +114,8 @@ try{
  mobile.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
  mobile.setDefaultTimeout(15000)
  await mobile.goto(link)
+ assert.equal((await mobile.request.get(link+'/session-state.js')).status(),200)
+ assert.equal((await mobile.request.get(link+'/projects.js')).status(),404)
  await mobile.selectOption('select[data-typeface]','editorial')
  await mobile.evaluate(()=>document.fonts.ready)
  assert(await mobile.evaluate(()=>document.fonts.check('575 26px "Office Song"','连接办公室')))

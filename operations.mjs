@@ -4,6 +4,8 @@ import {join} from 'node:path'
 import {readFileSync,mkdirSync,writeFileSync,renameSync} from 'node:fs'
 import {revisions} from './delivery.mjs'
 import {dayKey} from './company.js'
+import {dependencies} from './dependencies.mjs'
+import {visibleText} from './conversation.mjs'
 
 export function category(text){
  for(const [k,re] of [
@@ -30,6 +32,10 @@ export function operations({projects,available,fixture,home=homedir()}){
  const ledgers=new Map(),review=revisions(),reports=new Map(),jobs=new Map(),turns=new Map()
  const automatic=new Map(),reserved=new Set()
  let manager,notify=()=>{},storageError=false
+ const steps=dependencies({
+  get:id=>manager.get(id),report:ref=>reports.get(ref),over:key=>spent(key).over,
+  send:j=>manager.control(j.target,'steer',j.text,j.round)
+ })
  function register(key){
   if(ledgers.has(key)||!(/^[0-9a-f]{20}$/i.test(key)))return
   let old={}
@@ -38,7 +44,7 @@ export function operations({projects,available,fixture,home=homedir()}){
  }
  for(const {key} of projects)register(key)
  // Baseline discovered sessions. Only a terminal transition actually observed here counts.
- const external=new Map()
+ const external=new Map(),observedReports=new Map()
  function observe(data){
   const seen=new Set()
   for(const t of data.agents){
@@ -67,7 +73,7 @@ export function operations({projects,available,fixture,home=homedir()}){
     if(Number.isFinite(t.usage?.[field])&&Number.isFinite(prev.usage[field]))
      usage[field]=(usage[field]||0)+Math.max(0,t.usage[field]-prev.usage[field])
    }
-   turns.set(t.id,{request:'',skill:prev.skill,usage:p?.usage||{}})
+   turns.set(t.id,{request:process.env.SYA_PREVIEWS==='off'?'':visibleText(prompt),skill:prev.skill,usage:p?.usage||{}})
    finish({...t,metrics,round,usage,startedAt:prev.at,endedAt:at,elapsed:(p?.elapsed||0)+at-prev.at,external:true})
   }
   for(const id of external.keys())if(!seen.has(id))external.delete(id)
@@ -88,6 +94,7 @@ export function operations({projects,available,fixture,home=homedir()}){
  }
  function begin(t,text){
   turns.set(t.id,{request:text,skill:category(text),usage:{...t.usage},seen:new Set()})
+  steps.check()
  }
  function report(t){
   const turn=turns.get(t.id)
@@ -118,10 +125,22 @@ export function operations({projects,available,fixture,home=homedir()}){
   for(const old of Object.values(l.people).sort((a,b)=>b.endedAt-a.endedAt).slice(180))delete l.people[old.id]
   persist(key)
   const ref=t.id+'/'+t.round
+  // Keep paths and image references in the bounded in-memory report only.
+  // Shared project files are not attributed to a particular employee.
+  const preview=process.env.SYA_PREVIEWS!=='off'
+  const delivery=!t.external&&preview&&t.delivery?.round===t.round?t.delivery:null
+  const image=delivery?.image||delivery?.sharedImage
+  const changes=preview&&Array.isArray(t.changed)?t.changed.slice(0,32).map(path=>visibleText(path).slice(-250)).filter(Boolean):[]
   const result={ref,key,id:t.id,round:t.round,name:person.name,status:t.status,at:t.endedAt,provider:t.provider,
+   started:t.startedAt,changes,usage:delta,skill:turn.skill,
+   image:image?{url:image.url,name:image.name,shared:!delivery.image}:undefined,
    title:turn.request.slice(0,2000),text:t.answer||t.problem||'',terminal:t.terminal,patch:t.patch,job:t.tempJob}
-  if(!t.external)reports.set(ref,result)
+  if(t.external){
+   if(preview)observedReports.set(key+'/'+ref,{key,id:t.id,round:t.round,title:turn.request.slice(0,130),changes})
+   if(observedReports.size>240)observedReports.delete(observedReports.keys().next().value)
+  }else reports.set(ref,result)
   if(reports.size>240)reports.delete(reports.keys().next().value)
+  if(!t.external)steps.complete(result)
   if(l.alerts&&t.status!=='已停止')notify(t,t.status==='已完成'?'任务完成':'执行出错')
   const done=automatic.get(t.id)
   if(done){automatic.delete(t.id);done(result)}
@@ -211,6 +230,8 @@ export function operations({projects,available,fixture,home=homedir()}){
  async function action(data){
   const {key,ref}=data,l=get(key)
   if(data.action==='configure')return configure(data)
+  if(data.action==='depend')return steps.create(data)
+  if(data.action==='cancel-dependency')return steps.cancel(data)
   if(data.action==='preview')return preview(data)
   if(data.action==='recruit')return recruit(data)
   if(data.action==='cancel'){
@@ -242,14 +263,18 @@ export function operations({projects,available,fixture,home=homedir()}){
    r.accepted=false;r.rolled=true
   }else throw Error('不支持的项目操作')
   manager.review?.(r)
+  steps.check()
   return {ok:true}
  }
- function snapshot(key){
+ function snapshot(key,view=''){
   const l=get(key)
+  const timeline=view==='timeline'
   return {prefs:l.prefs,alerts:l.alerts,storageError,spent:spent(key),
    people:Object.values(l.people).map(t=>({...t,amount:rates(t.usage,l.prefs.rate)})),
    jobs:[...jobs.values()].filter(j=>j.key===key).reverse(),
-   reports:[...reports.values()].filter(r=>r.key===key).reverse().map(({patch,terminal,text,...r})=>({...r,title:r.title.slice(0,130)}))}
+   observations:timeline?[...observedReports.values()].filter(r=>r.key===key):undefined,
+   dependencies:steps.list(key).map(j=>view==='dependencies'?j:{...j,text:j.text.slice(0,140)}),
+   reports:[...reports.values()].filter(r=>r.key===key).reverse().map(({patch,terminal,text,image,changes,...r})=>({...r,title:r.title.slice(0,130),changes:timeline?changes:undefined}))}
  }
- return {begin,report,finish,observe,record:review.record,action,snapshot,init(m,alert){manager=m;notify=alert},busy:()=>reserved.size>0}
+ return {begin,report,finish,observe,closed:steps.check,record:review.record,action,snapshot,init(m,alert){manager=m;notify=alert},busy:()=>reserved.size>0||steps.busy()}
 }

@@ -75,7 +75,7 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
     for(const t of view.tasks)if(!view.projects.some(p=>p.key===t.key))
      view.projects.push({key:t.key,name:t.project,external:true})
     const project=view.projects.find(p=>p.key===data.key)||view.projects[0]
-    return {projects:view.projects,providers:view.providers,project,tasks:view.tasks.filter(t=>t.key===project.key),...ops.snapshot(project.key)}
+    return {projects:view.projects,providers:view.providers,project,tasks:view.tasks.filter(t=>t.key===project.key),...ops.snapshot(project.key,data.view)}
    }
    case 'assign':{
     const t=(await snapshot()).tasks.find(t=>t.id===data.id)

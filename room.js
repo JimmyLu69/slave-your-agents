@@ -1,4 +1,5 @@
 import {tr,currentLanguage,canvasSans,typographyKey} from './language.js'
+import {commandMenu,employeeMenu,sceneMemory,hitSafety} from './office-actions.js'
 import {district,avenue,annexX,destinations,exchanges} from './immersion.js'
 import {frameGovernor,framePacer,hiddenByWall} from './performance.js'
 import {director} from './director.js'
@@ -7,6 +8,7 @@ import {workstationProps} from './workspace-props.js'
 import {createInteriors} from './interiors.js'
 import {landing} from './tower-lift.js'
 import {circulation} from './circulation.js'
+import {officeLife} from './office-life.js'
 import {premises} from './premises.js'
 import {penthouse,skyX,insidePH,privateLanding} from './penthouse.js'
 import {personnel} from './personnel.js'
@@ -29,7 +31,7 @@ const profiles=[
  {label:'高',ratio:1.35,pixels:3700000,mirror:1920,pc:23}
 ]
 let world,weatherLevel=0,cloudLevel=0,dayLevel=1
-const ceilingLights=[]
+const ceilingLights=[],deskLighting=[]
 let quality=['0','1','2'].includes(localStorage.officeQuality)?Number(localStorage.officeQuality):1
 let autoQuality=!['0','1','2'].includes(localStorage.officeQuality)
 const governor=frameGovernor()
@@ -206,7 +208,6 @@ function daylight(){
  dayLevel=day
  sky.uniforms.rain.value=Math.max(weatherLevel,cloudLevel*.52)
  sun.position.set(-18*Math.sin(hour),4+16*Math.max(0,Math.sin(alt)),-7-9*Math.cos(hour))
- for(const lamp of ceilingLights)lamp.intensity=2.3+(1-day)*2.4+weatherLevel*.84
  sun.color.set(0xfff9ed).lerp(new T.Color(0xffc295),gold*.72)
  sun.intensity=(.23+day*1.32)*(1-.77*Math.max(weatherLevel,cloudLevel*.82))
  // Maintain a neutral task light after dark. Keep window and screen textures independent.
@@ -450,7 +451,9 @@ window.addEventListener('office-language',()=>{localClock=clockFormat();officeLi
 for(let x=-20;x<=20;x+=10){
  for(const z of [podZ(x/10+2,0),podZ(x/10+2,1)]){
  box(x,3.178,z,6.71,.072,.154,0x292b2a)
- box(x,3.139,z,6.623,.01,.118,officeStrips)
+ const material=officeStrips.clone()
+ box(x,3.139,z,6.623,.01,.118,material)
+ deskLighting.push({x,z,material})
  for(const off of [-2.9,0,2.9])rod([x+off,3.208,z],[x+off,3.59,z],.005,black)
  }
  for(const z of [-15.99]){
@@ -1624,7 +1627,8 @@ try{
  if(saved&&typeof saved==='object'&&!Array.isArray(saved))deskPrefs=saved
 }catch{}
 function defaultDesk(id){return deskStyles[id===14?0:(id+Math.floor(id/5))%deskStyles.length]}
-function savedDesk(id){return deskStyles.find(s=>s.id===deskPrefs[id])||defaultDesk(id)}
+function assignedDesk(id){return desks.find(d=>(d.occupant?.profile.id??(d.real?14:60+d.index))===id)}
+function savedDesk(id,d=assignedDesk(id)){return deskStyles.find(s=>s.id===(deskPrefs[id]||d?.projectFinish))||defaultDesk(id)}
 function frameParts(style){
  const g=new T.Group(),{id,top,base,face,pull,mat}=style
  const part=(x,y,z,w,h,d,c,r=0)=>box(x,y,z,w,h,d,c,r,g)
@@ -1699,7 +1703,7 @@ function refreshDesks(){
  for(const d of desks){
  const id=d.occupant?.profile.id??(d.real?14:60+d.index)
  const shared=!d.pod.active&&!deskPrefs[id]
- const s=deskDraft?.id===id?deskDraft.style:shared?deskStyles[1]:savedDesk(id)
+ const s=deskDraft?.id===id?deskDraft.style:shared?deskStyles[1]:savedDesk(id,d)
  d.finish=s.id
  transform.makeRotationY(d.reverse?Math.PI:0).setPosition(d.x,0,d.z)
  d.frameIndex=s.count;d.frameBatches=s.batches
@@ -2775,11 +2779,11 @@ function updateExecutive(){
  const byProject=new Map()
  const sessions=taskBoard?.all()||[]
  const flows=taskBoard?.jobs().filter(j=>j.running)||[]
- const stamp=JSON.stringify([typographyKey(),atrium.level,online,pods.filter(p=>p.active).length,sessions.map(t=>[t.id,t.provider,t.project.key,t.project.name,t.status,t.busy,t.approvals?.length]),flows.map(j=>[j.id,j.lines.length])])
+ const stamp=JSON.stringify([typographyKey(),atrium.level,online,pods.filter(p=>p.active).length,sessions.map(t=>[t.id,t.provider,t.project.key,t.project.name,taskBoard.state(t),t.busy,t.approvals?.length]),flows.map(j=>[j.id,j.lines.length])])
  if(executive.last===stamp)return
  executive.last=stamp
  for(const task of sessions){
- const {project}=task,working=task.busy??['工作中','停止中'].includes(task.status)
+ const {project}=task,working=taskBoard.state(task)==='work'
  const row=byProject.get(project.key)||{key:project.key,name:project.name,total:0,running:0,id:task.id}
  if(working&&!row.running)row.id=task.id
  row.total++;if(working)row.running++
@@ -2814,14 +2818,14 @@ function updateExecutive(){
  if(rows.length)text(tr('点击项目进入会话'),460,530,24,'#d1d1d6',458)
  text(tr(rows.length>5?'另有 '+(rows.length-5)+' 个项目':'G    全员会议'),986,530,25)
  executive.led.map.needsUpdate=true
- const issues=sessions.filter(t=>t.approvals?.length||['等待确认','出错'].includes(t.status))
+ const issues=sessions.filter(t=>['wait','issue','review'].includes(taskBoard.state(t)))
  for(const [i,screen] of executive.wings.entries()){
   const mat=screen.material,c=mat.map.image.getContext('2d')
   c.fillStyle='#1c1c1e';c.fillRect(0,0,512,768)
   const line=(s,y,size,color='#fcf6e8')=>{c.fillStyle=color;c.font='500 '+size+'px '+canvasSans();c.fillText(s,34,y,444)}
   line(tr(i?'协作流程':'待处理'),78,42)
   line(String(i?flows.length:issues.length),224,119,i?'#aed5ff':'#ffbf87')
-  const list=i?flows.map(j=>[j.project,j.lines.at(-1)?.role||'等待派发']):issues.map(t=>[t.project.name,t.provider+' · '+t.status])
+  const list=i?flows.map(j=>[j.project,j.lines.at(-1)?.role||'等待派发']):issues.map(t=>[t.project.name,t.provider+' · '+taskBoard.label(t)])
   list.slice(0,4).forEach(([k,v],j)=>{line(k,310+j*95,31);line(tr(v),349+j*95,25,'#c7c7cc')})
   if(!list.length)line(tr(i?'暂无运行中的流程':'暂无待处理事项'),332,29)
   line(tr(i?'查看运营中心   ↗':'查看待处理   ↗'),670,29)
@@ -3023,7 +3027,7 @@ function equip(i){
  stow();chosen=i;drink.gear=collection[i]
  scene.add(drink.gear.item)
  audioStart()
- say(gearHint(drink.gear)+' · 命中会给对应会话发送「继续干活」')
+ say(gearHint(drink.gear)+' · '+(safeHits()?'防误操作已开启，命中不会发送指令。':'命中会给对应会话发送「继续干活」'))
 }
 
 // Panoramic dual-chamber workstation. Fabrication dimensions below are in mm.
@@ -3851,6 +3855,7 @@ onkeydown=e=>{
  if(projectDialog.open||$('#playback').open||$('#nativeGame').open)return
  if($('#projectsPanel').open)return
  if(drawer.hidden&&tour.hidden&&!drink.stationView&&!document.querySelector('dialog[open]')){
+  if(exitShot?.started&&!staff.exits.some(e=>e.id===exitShot.id))exitShot=null
   if(exitShot){if(e.key==='Escape')exitShot=null;return}
   if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
    if(e.code==='F8'){e.preventDefault();company?.show('radio','');return}
@@ -4109,6 +4114,7 @@ function free(x,z,ground=false){
 let target=null,msg='',until=0
 function say(line){msg=line;until=performance.now()+3000}
 const staff=drawRig.staff
+const life=officeLife({scene,staff,drink,desks,lamps:ceilingLights,strips:deskLighting})
 const props=workstationProps({scene,desks,hardware,seatBatches,limits,staff,drink,cam,say,audio:effectSound,nearTrace,shade,level:()=>atrium.level})
 const providers=['Claude','Codex','Antigravity','DeepSeek']
 const fixed=desks.find(d=>d.real)
@@ -4402,6 +4408,7 @@ function replan(){
  replacePanel(pod.sign,signPanel(title,'0'+(pod.zone+1),1536,144))
  }
  }
+ if(taskBoard)life.sync(taskBoard)
  refreshDesks()
  for(const m of staff.team)m.lit=null
  groups=[]
@@ -4581,7 +4588,8 @@ function employeeLabels(){
  placed.push({left,top,right:left+width,bottom:top+height})
  r.draw=true
  const working=visitTask?.busy??(m?m.onDuty:busy)
- const status=visitTask?.status||(m?m.liveStatus:phaseName(state))
+ const occupying=visitTask||taskBoard?.get(m?m.live:taskBoard.lead())
+ const status=occupying?taskBoard.label(occupying):m?m.liveStatus:phaseName(state)
  const task=visitTask?visitTask.title||status:m?(working?(m.live?(m.liveTitle||(m.linked?'本机任务 · 联动':'本机任务 · 只读')):m.task||m.profile.problem):status):
  busy?state.current||state.title||status:status
  put(r.provider,label)
@@ -4605,7 +4613,7 @@ function employeeLabels(){
 }
 const badges=employeeLabels()
 function converse(m){
- if(m?.live){taskBoard.select(m.live);openPanel(true)}
+ if(m?.live)quickEmployee.open(m.live)
 }
 function nearby(p){
  let closest=null,best=1.97
@@ -4639,7 +4647,7 @@ function interact(){
  if(!target)return
  if(target.desk)return target.screenId?toolsUI.watchDesk(target.screenId):reviews.inspect(target.desk)
  if(target.employee)return converse(target.employee)
- if(target.name==='Alex'){taskBoard.select(taskBoard.lead());openPanel(true);return}
+ if(target.name==='Alex')return quickEmployee.open(taskBoard.lead())
  if(target.machine){
  stow()
  const m=target.machine
@@ -4937,6 +4945,7 @@ function urge(){
 $('#urge').onclick=urge
 // Coalesce repeated impacts on one seat. Keep the existing live-session guard.
 // Bind once at impact. Never route to the selected chat or a replacement occupant.
+const safeHits=hitSafety(say)
 const recalls=new Map()
 async function recallWorker(m){
  const id=m?m.live:taskBoard.lead(),name=m?.name||drink.leadName||'Alex'
@@ -4948,6 +4957,7 @@ async function recallWorker(m){
     m.recalled=true
   staff.work(m,m.task||m.pausedTask||m.liveTitle||m.profile.problem)
  }else drawRig.recall()
+ if(safeHits())return say('防误操作已开启，命中不会发送指令。')
  if(!id)return say(name+' · 没有绑定会话')
  const t=taskBoard.get(id)
  const warn=reason=>say(name+' · 未发送 · '+reason)
@@ -5871,9 +5881,9 @@ for(const style of deskStyles){
  button.onclick=()=>chooseDesk(style)
  $('#deskSamples').append(button)
 }
-function chooseDesk(style){
+function chooseDesk(style,reset=false){
  const id=Number(staffChoice.value)
- deskDraft={id,style:style||savedDesk(id)}
+ deskDraft={id,style:style||savedDesk(id),reset}
  for(const [i,button] of [...$('#deskSamples').children].entries())button.setAttribute('aria-pressed',deskStyles[i]===deskDraft.style)
  $('#saveDesk').textContent=id<60?'保存给 '+staffNumber(id):'保存到空席 '+(id-59)
  refreshDesks()
@@ -5892,11 +5902,14 @@ function openDeskStyles(){
 }
 staffChoice.onchange=()=>chooseDesk()
 $('#styleDesk').onclick=openDeskStyles
-$('#resetDesk').onclick=()=>chooseDesk(defaultDesk(deskDraft.id))
+$('#resetDesk').onclick=()=>{
+ const {id}=deskDraft
+ chooseDesk(deskStyles.find(s=>s.id===assignedDesk(id)?.projectFinish)||defaultDesk(id),true)
+}
 $('#cancelDesk').onclick=()=>deskDialog.close()
 $('#saveDesk').onclick=()=>{
  const {id,style}=deskDraft
- if(style===defaultDesk(id))delete deskPrefs[id]
+ if(deskDraft.reset)delete deskPrefs[id]
  else deskPrefs[id]=style.id
  try{localStorage.officeDeskStyles=JSON.stringify(deskPrefs)}catch{
  $('#deskCaption').textContent='本机未能保存，请检查浏览器存储权限'
@@ -5937,14 +5950,17 @@ function previewDesk(){
 drink.liftDoors=liftDoors
 drink.reportQueue=[]
 let visit=null,nextVisit=0,exchange
-function agentWaiting(id){return ['等待确认','出错'].includes(taskBoard.get(id)?.status)}
+function agentWaiting(id){
+ const t=taskBoard.get(id)
+ return !!t&&t.status!=='已停止'&&['wait','issue'].includes(taskBoard.state(t))
+}
 function visitors(ms){
  const queue=drink.reportQueue,eye=cam.position
  const inLift=!!drink.stairs||Math.hypot(eye.x-landing.x,eye.z-landing.z)<1.45||
   (Math.abs(eye.x-14.52)<1.28&&eye.z>2.4&&eye.z<4.95)
  if(visit){
   const {id,m,anchor}=visit
-  const ended=taskBoard.get(id)?.status!==visit.status
+  const ended=taskBoard.get(id)?.status!==visit.status||visit.help!==agentWaiting(id)
   const moved=inLift||(visit.knock?eye.x<14.5||eye.z>-14.3:Math.hypot(eye.x-anchor.x,eye.z-anchor.z)>2.1)
   const changed=m?m.live!==id||!m.visiting:taskBoard.lead()!==id
   if(meeting||ended||changed||moved||drink.reporter!==id||ms>visit.until){
@@ -5962,7 +5978,7 @@ function visitors(ms){
    const near=Math.hypot(at.x-eye.x,at.z-eye.z)<1.92
    drink.arrival=(visit.knock||near)&&(m?m.phase==='break'&&!m.path.length:drawRig.reporting)
    if(drink.arrival&&!visit.met){
-    visit.met=true;visit.until=agentWaiting(id)?Infinity:ms+20000
+    visit.met=true;visit.until=visit.help&&visit.knock?Infinity:ms+20000
     if(visit.knock){
      visit.actor.userData.knock=ms
      visit.tap=0
@@ -5974,7 +5990,8 @@ function visitors(ms){
    }
   }
  }
- if(visit||exchange?.current||!queue.length||eye.x< -100||inLift||meeting||ms<nextVisit||drink.air||drink.crawl||drink.action&&!atDesk()||drink.gear)return
+ // Give the player time to read a workbench or complete a dialog before an approach.
+ if(visit||exchange?.current||!queue.length||!drawer.hidden||!tour.hidden||eye.x< -100||inLift||meeting||ms<nextVisit||drink.air||drink.crawl||drink.action&&!atDesk()||drink.gear||document.querySelector('dialog[open]'))return
  nextVisit=ms+1200
  const knock=eye.x>14.52&&eye.z< -14.75
  // Other floors retain their place without blocking a visitor on this floor.
@@ -5982,7 +5999,7 @@ function visitors(ms){
   const task=taskBoard.get(queue[i])
   if(!task||task.status!=='已完成'&&!agentWaiting(queue[i]))queue.splice(i,1)
  }
- const index=queue.findIndex(id=>!exchange?.has(id)&&(knock||!agentWaiting(id))&&(taskBoard.lead()===id||staff.team.some(m=>m.live===id)))
+ const index=queue.findIndex(id=>!staff.arrivals.has(id)&&!exchange?.pending(id)&&(taskBoard.lead()===id||staff.team.some(m=>m.live===id)))
  if(index<0)return
  const [id]=queue.splice(index,1),task=taskBoard.get(id)
  const m=staff.team.find(m=>m.live===id)
@@ -5996,7 +6013,7 @@ function visitors(ms){
  }
  drink.reporter=id
  drink.knocking=knock?id:null
- visit={id,m,actor:m?.actor||drawRig.actor,knock,status:task.status,anchor:eye.clone(),until:ms+60000}
+ visit={id,m,actor:m?.actor||drawRig.actor,knock,help:agentWaiting(id),status:task.status,anchor:eye.clone(),until:ms+60000}
 }
 // Pause only the 3D loop. Events, approvals and server workflows remain live.
 let frameHandle,pausedAt=null
@@ -6217,6 +6234,7 @@ function frame(ms){
  roomVisibility(drink.camera||cam)
  atrium.visibleFrom(drink.camera||cam)
  props.tick(t,dt,drink.camera||cam,quality)
+ life.tick(drink.camera||cam,quality,dayLevel,weatherLevel)
  hardware.update(drink.camera||cam,dt)
  if(ms>=nextShadow){
  renderer.shadowMap.needsUpdate=true;nextShadow=ms+[800,180,33][quality]
@@ -6321,6 +6339,24 @@ function paintOutputs(){
 $('#dismiss').onclick=()=>$('#viewer').close()
 replan()
 let floorsReady=false
+const seatedSessions=new Set()
+let activityBaseline=0
+function sessionArrivals(data){
+ const all=taskBoard.all()
+ // Loading or changing floors is a snapshot, never an employment event.
+ if(floorsReady&&data.online&&!data.snapshot&&!drink.reseatingFloor&&!meeting){
+  for(const t of all){
+   if(seatedSessions.has(t.id))continue
+   if(!t.number&&(!data.externalFresh||!activityBaseline||!t.busy||!(t.startedAt>=activityBaseline-4000)))continue
+   const m=staff.team.find(m=>m.live===t.id)
+   if(m||t.id===drink.leadId)drawRig.arrive(t.id,m)
+  }
+ }
+ if(data.externalUnavailable)activityBaseline=0
+ else if(data.externalFresh)activityBaseline=Date.now()
+ seatedSessions.clear()
+ for(const t of all)seatedSessions.add(t.id)
+}
 taskBoard=taskPanel(data=>{
  // Coalesce session events into the very next rendered frame, including transit.
  nextDeckUpdate=0
@@ -6337,6 +6373,7 @@ taskBoard=taskPanel(data=>{
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=!drink.hasLead||!!meeting
  busy=state.busy??['工作中','停止中'].includes(state.status)
  if(data.local)applyActivity({local:data.local,agents:data.agents})
+ sessionArrivals(data)
  updateExecutive()
  if(fixed.provider!==(state.provider||'Codex'))markDesk(fixed,null,state.project||localProject)
  const tally=$('#tally'),count=data.count+' / '+data.total
@@ -6347,7 +6384,7 @@ taskBoard=taskPanel(data=>{
   const task=taskBoard.get(m.live)
   if(!task)continue
   m.behavior=task.behavior
-  m.liveStatus=phaseName(task)
+  m.liveStatus=taskBoard.label(task)
   syncConversationDesk(m,task)
  }
  if(meeting)tickMeeting(performance.now())
@@ -6357,6 +6394,8 @@ taskBoard=taskPanel(data=>{
  world?.sync()
  peopleUI?.sync()
  company?.sync()
+ quickEmployee.sync()
+ restoreScene(data.snapshot)
  exchange?.collect(data.snapshot)
  if(!floorsReady&&data.snapshot){
   floorsReady=true
@@ -6420,7 +6459,7 @@ function patrolDesk(d,ms){
  const work=t.current||t.title||t.messages?.findLast(m=>m.role==='user')?.text||'等待任务'
  const latest=t.stream||t.answer||t.messages?.at(-1)?.text||t.log||''
  const name=(taskBoard.who(t)||t.provider)+'  /  '+t.project.name
- const status=[t.number?'#'+t.number:t.ref,t.provider,online?phaseName(t):'离线',t.usage?.total!=null?t.usage.total.toLocaleString(currentLanguage())+' Token':''].filter(Boolean).join('   ·   ')
+ const status=[t.number?'#'+t.number:t.ref,t.provider,online?taskBoard.label(t):'离线',t.usage?.total!=null?t.usage.total.toLocaleString(currentLanguage())+' Token':''].filter(Boolean).join('   ·   ')
  const stamp=JSON.stringify([typographyKey(),id,name,status,work.slice(0,160),latest.slice(-180)])
  if(stamp===patrolStamp)return
  patrolStamp=stamp
@@ -6439,6 +6478,15 @@ function patrolDesk(d,ms){
  const lines=latest.slice(-135).match(/.{1,29}/gu)||[]
  lines.slice(-4).forEach((line,i)=>g.fillText(line,34,254+i*42,700))
  patrolScreen.map.needsUpdate=true
+}
+window.addEventListener('office-external-left',({detail:id})=>leaveOffice(id))
+window.addEventListener('office-closed',({detail:t})=>{if(!t.dismissed)leaveOffice(t.id)})
+function leaveOffice(id){
+ // A normal session close uses the same packing and boarding animation,
+ // without forcing a follow camera or delaying the player's floor change.
+ if(meeting||drink.traffic?.away(id))return
+ const member=staff.team.find(m=>m.live===id)
+ if(member||taskBoard.lead()===id)drawRig.depart(id,member,true)
 }
 window.addEventListener('office-depart',({detail:id})=>{
  const member=staff.team.find(m=>m.live===id)
@@ -6491,7 +6539,8 @@ world=officeWorld({
   else drink.leadName=''
   return people
  },
- rename({m,d},name){
+ rename({id,m,d,style},name){
+  life.preference(id,style)
   if(m){m.name=name;m.sessionView=null;syncConversationDesk(m,taskBoard.get(m.live))}
   else drink.leadName=name
   if(d&&(!m||m===d.occupant))markDesk(d,m,{key:d.projectKey,name:d.project})
@@ -6511,6 +6560,7 @@ building=premises({scene,renderer,staff,cam,box,oval,oakFloor,roomPaint,wall,bou
  inPrivateOffice:()=>insidePH(cam.position.x),privateLift,
  board:taskBoard,doors:liftDoors,seats:currentSeats,ride:rideElevator,
  scopeFloor(f){
+  drawRig.resetTrips()
   drink.reseatingFloor=true
   try{taskBoard.scope(f.project||f.key,f.owner)}finally{drink.reseatingFloor=false}
  },
@@ -6574,6 +6624,44 @@ company=director(taskBoard,{...building,say,seats:currentSeats,jumpFloor,
  show(id){openPanel(true);taskBoard.select(id)},recruit:peopleUI.recruit,
  binding:reviews.binding,play:reviews.play,pin:reviews.pin})
 $('#quickTask').disabled=false
+function releaseForMenu(){
+ if(transit||exitShot||drink.stationView||props.carried||drink.air||drink.crawl||drink.stairs)return false
+ closeMenus();releaseControls();unlock()
+ freeMouse=false
+}
+window.addEventListener('office-cards',()=>queueMicrotask(updateExecutive))
+window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')queueMicrotask(updateExecutive)})
+const quickEmployee=employeeMenu(taskBoard,releaseForMenu,id=>{taskBoard.select(id);openPanel(true)})
+commandMenu(()=>({
+ projects:taskBoard.projects(),
+ tasks:taskBoard.all().map(t=>({id:t.id,provider:t.provider,model:t.model,number:t.number,project:t.project.name,
+  key:t.project.key,name:taskBoard.who(t)||t.hireName,title:t.current||t.title}))
+}),{
+ prepare:releaseForMenu,
+ destinations:()=>[
+  ...building.directory().map(f=>({name:f.num+'F · '+f.name,hint:tr('楼层'),go:()=>jumpFloor(f.key)})),
+  ...routes.map(([name],i)=>({name:i<5?routeButtons[i].textContent||name:name.split('\n')[0],go:()=>routeButtons[i].click()}))
+ ]
+})
+const restoreScene=sceneMemory(taskBoard,()=>{
+ const {x,z}=cam.position
+ if(!floorsReady||meeting||transit||oldAngle||drink.action||drink.air||drink.crawl||drink.stairs||
+    drink.rise||drink.stationView||props.carried||$('#liftTrip').open||!free(x,z,true))return
+ return {floor:insidePH(x)?'@roof':building.floor(),x,z,yaw,pitch,third:!!drink.third,orbit,elevation}
+},pose=>{
+ if(!drawer.hidden||!tour.hidden||document.querySelector('dialog[open]'))return
+ if(pose.floor&&!(pose.floor==='@roof'||building.directory().some(f=>f.key===pose.floor)))return
+ if(pose.floor!==building.floor()&&!jumpFloor(pose.floor))return
+ if(insidePH(pose.x)!==(pose.floor==='@roof')||!free(pose.x,pose.z,true))return
+ resetHeight()
+ cam.position.set(pose.x,1.58,pose.z)
+ yaw=pose.yaw;pitch=pose.pitch
+ drink.third=pose.third===true
+ orbit=Number.isFinite(pose.orbit)?pose.orbit:0
+ elevation=Number.isFinite(pose.elevation)?T.MathUtils.clamp(pose.elevation,-.48,1.13):.23
+ cam.rotation.set(pitch,yaw,0,'YXZ')
+ target=null;positionUpdate=nextShadow=0
+})
 window.dispatchEvent(new CustomEvent('office-ready',{detail:{projects:{people:peopleUI,tools:toolsUI},all:taskBoard.all,open(fresh){if(fresh)taskBoard.select();openPanel(true)}}}))
 // A dossier is scoped to a project identity, never a seat number.
 function createReview(){

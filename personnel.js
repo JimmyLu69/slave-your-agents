@@ -70,7 +70,7 @@ export function personnel(board,scene){
    const who=cell('td',''),name=history?(t.hireName||t.provider):(board.who(t)||t.provider)
    who.append(cell('strong',name),cell('small',[t.provider,t.number?'#'+t.number:t.ref||'外部',t.model===t.provider?'':t.model].filter(Boolean).join(' · ')))
    who.title=task(t)
-   const status=history?(t.number?(t.dismissed?'已裁员':'已关闭'):'已移出'):t.departing?'离职中':t.status
+   const status=history?(t.number?(t.dismissed?'已裁员':'已关闭'):'已移出'):t.departing?'离职中':board.label(t)
    tr.dataset.session=t.id
    tr.append(who,cell('td',t.project.name),cell('td',status))
    for(const n of [m.done,m.rework,m.failed,m.stopped,t.usage?.total])tr.append(cell('td',fmt(n)))

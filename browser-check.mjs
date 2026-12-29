@@ -273,6 +273,8 @@ try{
   await p.waitForFunction(()=>document.querySelector('aside pre').textContent.includes('fixture long'))
  }
  await newJob(0,1)
+ // Wait for the actual walk from the elevator before checking keyboard animation.
+ await p.waitForFunction(()=>!qa.staff.arrivals.has(qa.board.lead()),null,{timeout:75000})
  // The first occupant of the initially empty lead seat must animate physical keys.
  await p.waitForFunction(()=>qa.desks[14].lastStrike!=null&&qa.desks[14].keyboard.depth>0)
  await newJob(0,2)
@@ -348,6 +350,8 @@ try{
  console.log('PASS: chair, lamp, skeletal hand pose, seated task switching and controls, stand up')
  await p.reload();await ready();await active(2)
  await p.evaluate(id=>qa.converse(qa.staff.team.find(m=>m.live===id)),ids[2])
+ assert.deepEqual(await p.locator('#employeeMenu .employeeActions button').allTextContents(),['查看进度','追加任务','中断工作'])
+ await p.click('#employeeMenu .mainAction')
  await p.waitForFunction(id=>qa.drink.viewingSession===id,ids[2])
  assert.equal(await p.getAttribute('#taskRows [aria-pressed=true]','data-task'),ids[2])
  await p.click('#stop');await active(1)

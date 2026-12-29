@@ -1,4 +1,5 @@
 import {tr,currentLanguage,ask as confirm} from './language.js'
+import {commandMenu} from './office-actions.js'
 import {designs,saveDesign} from './saves.js'
 
 const $=id=>document.getElementById(id)
@@ -16,7 +17,7 @@ async function api(path,data={}){
  if(!response.ok)throw Error(value.error||'操作失败')
  return value
 }
-export function install(scene){
+export function install(scene,read){
  if(location.hash==='#office-window')sessionStorage.trayWindow='1'
  const route=to=>{
   if(to==='hide'&&sessionStorage.trayWindow==='1')window.close()
@@ -36,6 +37,10 @@ export function install(scene){
   const {id,message}=JSON.parse(e.data)
   new Notification('Slave Your Agents',{body:message.replace(/[^·]+$/,suffix=>tr(suffix)),tag:id})
  })
+ if(!scene){
+  const sheet=node('link');sheet.rel='stylesheet';sheet.href='/office-actions.css';document.head.append(sheet)
+  commandMenu(read)
+ }
  const views={}
  if(scene)window.addEventListener('office-ready',e=>Object.assign(views,e.detail.projects))
  const projects=async e=>{

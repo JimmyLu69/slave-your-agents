@@ -1183,7 +1183,7 @@ function staffFloor(scene,desks,library,limits,resources){
   }
  }
  function report(m,eye,yaw,knock){
-  if(m.waitForSeat||m.destination||m.use||m.phase==='in'||m.phase==='return')return false
+  if(m.arriving||m.waitForSeat||m.destination||m.use||m.phase==='in'||m.phase==='return')return false
   if(m.phase==='work')selectSide(m)
   const dest=approachReport(['work','out'].includes(m.phase)?m.home:m.at,eye,yaw,m,knock)
   if(!dest)return false
@@ -1222,6 +1222,7 @@ function staffFloor(scene,desks,library,limits,resources){
    return
   }
  }
+ if(arrivals.get(m.live)?.phase==='waiting'){bindSeat(m,d);return}
  if(m.destination===d)return
  if(m.d===d&&!m.destination)return
  if(['work','in','out'].includes(m.phase)){
@@ -1246,6 +1247,7 @@ function staffFloor(scene,desks,library,limits,resources){
  returnHome(m)
  }
  function rest(m,manual=true){
+ if(m.arriving)return
  if(m.task)m.pausedTask=m.task
  m.recalled=false
  m.manual=manual;m.task='';m.until=Infinity;m.returning=false
@@ -1449,8 +1451,9 @@ function staffFloor(scene,desks,library,limits,resources){
  drink.sidestep=sidestep
  const frustum=new T.Frustum(),clip=new T.Matrix4(),bounds=new T.Sphere(new V(),1.38)
  // Keep departure independent of the vacant rig, which can be reassigned on the same frame.
- const exits=[]
- function depart(id,actor,legs,base){
+ const exits=[],commuters=[],arrivals=new Map()
+ function depart(id,actor,legs,base,ordinary=false,desk){
+  if(ordinary&&commuters.length>=4)return
   const start=actor.position.clone(),destination=new V(14.5,0,1.75)
   if(Math.abs(start.x)>24)return
   let path
@@ -1470,6 +1473,10 @@ function staffFloor(scene,desks,library,limits,resources){
   actor.traverse(o=>{attrs.push([o,o.userData]);o.userData={}})
   let body
   try{body=clone(actor)}finally{for(const [o,data] of attrs)o.userData=data}
+  // Cloning a half-turn through a quaternion can encode it as X=Z=π, Y=0.
+  // Restore a pure heading before solving knees, elbows and the parcel in local space.
+  const forward=new V(0,0,1).applyQuaternion(actor.quaternion)
+  body.rotation.set(0,Math.atan2(forward.x,forward.z),0)
   const box=new T.Group()
   function part(w,h,d,y,z,color){
    const o=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color,roughness:.83}))
@@ -1483,18 +1490,37 @@ function staffFloor(scene,desks,library,limits,resources){
   part(.086,.008,.002,-.024,.161,0x574432)
   part(.055,.005,.002,-.042,.161,0x574432)
   body.visible=true
-  scene.add(body,box)
-  exits.push({id,body,j:bones(body),legs,base,box,start,path,age:0,inside:0})
+  const folder=new T.Group()
+  for(const [width,depth,y,color] of [[.194,.133,.002,0x394850],[.174,.123,.006,0xf6f2e9],[.193,.132,.01,0x6e8fa0]]){
+   const sheet=new T.Mesh(new T.BoxGeometry(width,.004,depth),new T.MeshStandardMaterial({color}))
+   sheet.position.y=y;folder.add(sheet)
+  }
+  scene.add(body,box,folder)
+  const owner=ordinary?commuters:exits
+  owner.push({id,body,j:bones(body),legs,base,box,folder,desk,start,path,age:0,inside:0,owner})
+ }
+ function removeExit(e){
+  scene.remove(e.body,e.box,e.folder)
+  for(const o of [...e.box.children,...e.folder.children]){o.geometry.dispose();o.material.dispose()}
+  e.owner.splice(e.owner.indexOf(e),1)
+ }
+ function clearCommuters(){
+  for(const e of [...commuters]){
+   if(e.boarding)for(const door of drink.liftDoors)door.open=false
+   removeExit(e)
+  }
  }
  function updateDepartures(t,dt,cam){
   const doors=drink.liftDoors
-  for(const e of [...exits]){
-   const {body,j,base,legs,box,path}=e
+  const leaving=[...exits,...commuters]
+  for(const e of leaving){
+   const {body,j,base,legs,box,folder,path,desk}=e
    e.age+=dt
-   const sit=smooth(legs.ground-e.start.y,.03,.25)*(1-smooth(e.age,0,.55))
+   const delay=desk?1.22:0
+   const sit=smooth(legs.ground-e.start.y,.03,.25)*(1-smooth(e.age,delay,delay+.65))
    const p=body.position
    if(!path.length&&!e.boarding){
-    if(exits.find(other=>other.boarding&&other!==e))continue
+    if(drink.doorPassenger||leaving.some(other=>other.boarding&&other!==e))continue
     for(const door of doors)door.open=true
     if(doors.every(o=>o.t>.95)){
      e.boarding=true;path.push(new V(14.52,0,3.78))
@@ -1505,14 +1531,12 @@ function staffFloor(scene,desks,library,limits,resources){
     for(const door of doors)door.open=!!path.length||!clear
     if(!path.length)e.inside+=dt
     if(!path.length&&(doors.every(o=>o.t<.04)||e.inside>4)){
-     scene.remove(body,box)
-     for(const o of box.children){o.geometry.dispose();o.material.dispose()}
-     exits.splice(exits.indexOf(e),1)
+     removeExit(e)
      continue
     }
    }
    let step=0
-   if(path.length&&sit<.1){
+   if(path.length&&sit<.1&&e.age>delay){
     const x=path[0].x-p.x,z=path[0].z-p.z,dist=Math.hypot(x,z)
     const turn=Math.atan2(x,z)-body.rotation.y
     if(dist>.025)body.rotation.y+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-5*dt,5*dt)
@@ -1524,27 +1548,45 @@ function staffFloor(scene,desks,library,limits,resources){
    const walk=gait(body,legs,takes,step,dt,!sit)
    p.y=mix(legs.ground,e.start.y,sit)+walk.bob
    const local=v=>v.applyAxisAngle(new V(0,1,0),body.rotation.y)
-   balance(j,base,walk,local,.04)
+   const gather=desk?smooth(e.age,.22,.94):1
+   balance(j,base,walk,local,.04+(desk?.18*Math.sin(Math.PI*gather):0))
+   j.Neck?.rotateX(.31*(1-smooth(e.age,.91,1.49)))
    if(walk.weight)locomotion(body,j,legs,walk,0)
    box.rotation.y=body.rotation.y
    box.position.copy(pos(j.Hips)).add(local(new V(0,.115,.347)))
-   box.scale.setScalar(.001+.999*smooth(e.age,0,.38))
+   const stack=box.position.clone().add(local(new V(0,.14,0)))
+   if(desk){
+    const s=desk.reverse?-1:1
+    const baseY=.788+(desk.rise||0)
+    const resting=new V(desk.x-.096*s,baseY+.196,desk.z+.231*s)
+    box.position.lerp(resting,1-smooth(e.age,1.1,1.76))
+    stack.copy(box.position).add(local(new V(0,.14,0)))
+    folder.position.set(desk.x+.339*s,baseY+.02,desk.z+.372*s)
+    folder.position.lerp(stack,gather)
+    folder.position.y+=.174*Math.sin(Math.PI*gather)
+   }else folder.position.copy(stack)
+   folder.rotation.y=body.rotation.y+.2*(1-gather)
+   folder.rotation.x=.28*Math.sin(Math.PI*gather)
+   box.scale.setScalar(.001+.999*smooth(e.age,0,.24))
    for(const [side,s] of [['Left',1],['Right',-1]]){
     const bone=n=>j[side+n]
     if(!walk.weight){
-     const dirs=[new V(s*.075,-1,0),new V(0,-1,0),new V(0,legs.toe,1)]
-     if(sit)foldLeg(dirs,s,legs,seatedTransfer(legs,1.003,sit))
+     const dirs=[new V(s*.075,sit===1?legs.pitch:-1,sit),new V(0,-1,.07*sit),new V(0,legs.toe,1)]
+     if(sit>.001&&sit<.999)foldLeg(dirs,s,legs,seatedTransfer(legs,.608-e.start.y,sit))
      const chain=['UpLeg','Leg','Foot','ToeBase']
      dirs.forEach((dir,k)=>aim(bone(chain[k]),bone(chain[k+1]),local(dir)))
     }
-    reachArm(bone,box.position.clone().add(local(new V(s*.221,-.074,-.053))),local(new V(s*.58,-1,-.45)))
-    aim(bone('Hand'),bone('HandMiddle1'),local(new V(-s*.14,0,1)))
-    fingers(j,side,.2,t)
+    const grip=box.position.clone().add(local(new V(s*.221,-.074,-.053)))
+    if(s===-1&&desk)grip.lerp(folder.position.clone().add(local(new V(-.084,.042,-.036))),1-smooth(e.age,.95,1.21))
+    reachArm(bone,grip,local(new V(s*.58,-1,-.45)))
+    const touch=desk&&s===-1?1-smooth(e.age,.95,1.21):0
+    aim(bone('Hand'),bone('HandMiddle1'),local(new V(-s*(.16+.44*touch),-.14*touch,1)))
+    fingers(j,side,.23+.16*(1-touch),t)
    }
   }
  }
  function update(t,dt,cam){
- if(exits.length)updateDepartures(t,dt,cam)
+ if(exits.length||commuters.length)updateDepartures(t,dt,cam)
  // Clear keys even when a worker has left, moved desks or been culled.
  const view=drink.camera||cam
  for(const d of desks){
@@ -1559,6 +1601,7 @@ function staffFloor(scene,desks,library,limits,resources){
  if(drink.traffic?.away(m.live)&&!meeting){habits.release(actor,d);actor.visible=false;m.drawn=false;continue}
  // A new session can claim a desk while its previous owner is standing up.
  // Let the outgoing animation finish before drawing the incoming worker there.
+ if(!meeting&&arrivals.get(m.live)?.phase==='waiting'){actor.visible=m.cup.visible=false;continue}
  if(!meeting&&m.waitForSeat){
  const old=m.waitForSeat
  if(old.live&&old.d===d&&old.destination&&old.phase==='out'){
@@ -1574,7 +1617,7 @@ function staffFloor(scene,desks,library,limits,resources){
  }
  const face=sign===1?Math.PI:0
  let dsTravel=0,sit=0,moving=false,angle=face,roll=0,activity=null,transfer=false,lean=0,withdraw=0
- const pass=!meeting&&(m.phase==='break'||m.phase==='return')&&!m.talking&&!m.use&&sidestep(m,at,dt,cam.position)
+ const pass=!meeting&&!m.arriving&&(m.phase==='break'||m.phase==='return')&&!m.talking&&!m.use&&sidestep(m,at,dt,cam.position)
  if(meeting){
   const f=meeting.sit
   sit=f;angle=meeting.yaw||0;activity={conference:true};transfer=f>0&&f<1;withdraw=1
@@ -1620,20 +1663,22 @@ function staffFloor(scene,desks,library,limits,resources){
  const nextLeg=m.path[1]
  const bend=nextLeg?dir.dot(nextLeg.clone().sub(to).normalize())/Math.max(.001,distance):1
  const stop=nextLeg?1-.46*(1-smooth(distance,.06,.61))*(1-smooth(bend,-.6,.94)):.23+.77*smooth(distance,.01,.64)
- const pace=(m.recalled&&m.phase==='return'?3.25:1.19+.035*(i%7))*stop*(.18+.82*smooth(turn,-.1,.93))
+ const pace=(m.recalled&&m.phase==='return'?3.25:m.arriving?1.66:1.19+.035*(i%7))*stop*(.18+.82*smooth(turn,-.1,.93))
  m.speed=T.MathUtils.damp(m.speed||0,pace,10,dt)
  const length=Math.min(distance,dt*m.speed)
  const next=at.clone().addScaledVector(dir,length/Math.max(.0001,distance))
  const observer=cam.position.clone();observer.y=0
  const closing=(point,limit)=>point.distanceToSquared(next)<limit*limit&&point.distanceToSquared(next)<point.distanceToSquared(at)
- const blocked=(!grid[tile(next)]&&grid[tile(at)])||closing(observer,.56)||(drink.lead&&closing(drink.lead,.57))||
+ const inCab=m.arriving&&drink.doorPassenger?.m===m
+ const doorsClosed=inCab&&drink.liftDoors.some(d=>d.t<.92)
+ const blocked=(inCab?doorsClosed:!grid[tile(next)]&&grid[tile(at)])||closing(observer,.56)||(drink.lead&&closing(drink.lead,.57))||
  team.some(n=>n!==m&&closing(n.at,n.place?.kind==='drink'?.67:.55))
  if(!blocked){
  at.copy(next);m.stuck=0;dsTravel=length;moving=length>.0001
  if(distance<=length+.001)m.path.shift()
  }else{
  m.stuck=(m.stuck||0)+dt
- if(m.stuck>.36+i*.015){
+ if(!inCab&&m.stuck>.36+i*.015){
  if(m.phase==='return'&&m.home.distanceTo(observer)<.64)selectSide(m)
  const path=route(m.at,m.phase==='return'?m.home:m.goal,[observer,...(drink.lead?[drink.lead]:[]),...team.filter(n=>n!==m).map(n=>n.at)])
  if(path?.length)m.path=path
@@ -1780,6 +1825,7 @@ function staffFloor(scene,desks,library,limits,resources){
  }
  }
  function detach(m){
+  m.arriving=false
   habits.release(m.actor,m.d)
   m.visiting=false;m.peer=null;m.spin=0;delete m.actor.userData.peer
   if(!m.waitForSeat){m.d.chair.position.z=0;m.d.chair.userData.seat=m.d.chair.userData.velocity=0}
@@ -1797,7 +1843,7 @@ function staffFloor(scene,desks,library,limits,resources){
    d.chair.position.z=d.chair.userData.seat=d.chair.userData.velocity=0
   }
  }
- return {team,work,rest,update,depart,exits,rebuild,places,relocate,detach,join,report,dismiss,approachReport,route,release,grid,walkGrid,point,tile}
+ return {team,work,rest,update,depart,exits,commuters,arrivals,clearCommuters,rebuild,places,relocate,detach,join,report,dismiss,approachReport,route,release,grid,walkGrid,point,tile}
 }
 
 // Single scene pass with depth-aware background defocus. Allocate lazily and
@@ -1930,7 +1976,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  const blend=x=>T.MathUtils.smoothstep(x,0,1)
  const lerp=T.MathUtils.lerp
  function report(eye,angle,knock){
-  if(phase!=='desk')return false
+  if(phase!=='desk'||arrivals.has(drink.leadId))return false
   const dest=staff.approachReport(new V(1,0,-.86),eye,angle,null,knock)
   if(!dest)return false
   trips['汇报']=[[1,-.86],...dest.path.map(p=>[p.x,p.z])]
@@ -1944,9 +1990,83 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
   yaw=Math.PI;at.set(0,0,-1.58);cup.visible=false
   delete alex.userData.physics;delete alex.userData.knock;delete alex.userData.peer
  }
+ // Session arrivals own the shared lift only while crossing its threshold.
+ // Once clear, walk the same path and use the same chair transfer as a
+ // returning employee. Background work never waits for this animation.
+ const arrivals=staff.arrivals,lobby=new V(14.5,0,1.75)
+ function arrive(id,m){
+  if(arrivals.has(id)||arrivals.size>=5||drink.traffic?.away(id)||drink.conferenceSeat)return
+  if(m){
+   staff.release(m);m.path=[];m.at.set(30,0,0)
+   m.actor.visible=false;m.arriving=true
+   m.phase='work';m.age=0;m.until=Infinity
+  }
+  arrivals.set(id,{id,m,phase:'waiting'})
+ }
+ function clearEntry(r){
+  arrivals.delete(r.id)
+  if(r.m&&r.m.live===r.id)r.m.arriving=false
+  if(drink.doorPassenger===r){
+   drink.doorPassenger=null
+   for(const door of drink.liftDoors)door.open=r.wasOpen
+  }
+ }
+ function resetTrips(){
+  for(const r of arrivals.values())clearEntry(r)
+  if(trip==='入职')resetSeat()
+  staff.clearCommuters()
+ }
+ function checkIns(cam){
+  // Release the door only at the lobby waypoint. Movement must consult the
+  // same reservation so a short frame cannot strand a passenger outside.
+  const nearDoor=p=>Math.abs(p.x-14.52)<.68&&p.z>lobby.z+.005&&p.z<4.26
+  for(const r of arrivals.values()){
+   const {id,m}=r
+   if((m?m.live:drink.leadId)!==id||drink.traffic?.away(id)||m?.meeting||(!m&&drink.conferenceSeat)){
+    clearEntry(r)
+    if(m?.meeting&&r.phase==='waiting')m.at.copy(m.seat)
+    if(!m&&trip==='入职')resetSeat()
+    continue
+   }
+   if(r.phase!=='waiting'){
+    if(drink.doorPassenger===r&&!nearDoor(m?m.at:at)){
+     drink.doorPassenger=null
+     for(const door of drink.liftDoors)door.open=r.wasOpen||nearDoor(cam.position)
+     r.phase='walking'
+    }
+    if(m?m.phase==='work':phase==='desk'){
+     clearEntry(r)
+     if(m&&!m.atWork)staff.rest(m,true)
+    }
+    continue
+   }
+   if(drink.doorPassenger||nearDoor(cam.position)||staff.exits.some(e=>e.boarding)||
+      staff.commuters.some(e=>e.boarding)||staff.team.some(n=>nearDoor(n.at))||nearDoor(at))continue
+   const destination=m?m.home:new V(1,0,-.86)
+   const route=staff.route(lobby,destination,[cam.position,...staff.team.map(n=>n.at)])||staff.route(lobby,destination)
+   if(!route){
+    clearEntry(r)
+    if(m)m.at.copy(m.seat)
+    continue
+   }
+   r.wasOpen=drink.liftDoors[0].open
+   r.phase='threshold';drink.doorPassenger=r
+   const cabin=new V(14.5,0,3.72)
+   if(m){
+    m.at.copy(cabin);m.phase='return';m.angle=Math.PI;m.speed=m.spin=0
+    m.path=[lobby,...route];m.waitForSeat=null
+   }else{
+    resetSeat();at.copy(cabin)
+    trips['入职']=[lobby,...route].reverse().map(p=>[p.x,p.z])
+    trip='入职';index=route.length;switchTo('back')
+   }
+  }
+  if(drink.doorPassenger)for(const door of drink.liftDoors)door.open=true
+ }
  function updatePeople(cam,t,dt,open,busy){
+ if(arrivals.size)checkIns(cam)
  const conference=drink.conferenceSeat
- alex.visible=!!drink.hasLead&&(!drink.traffic?.away(drink.leadId)||!!conference)
+ alex.visible=!!drink.hasLead&&arrivals.get(drink.leadId)?.phase!=='waiting'&&(!drink.traffic?.away(drink.leadId)||!!conference)
  if(!alex.visible)resetSeat()
  if(!conference)age+=dt
  if(phase==='desk'){recalled=false;holdDesk=Math.max(alex.userData.hosting?1:0,holdDesk-dt)}
@@ -1955,7 +2075,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  let sit=0,w=0,sip=0,heading=Math.PI,rolling=1,lean=0,withdraw=1
  const route=trips[trip]
  if(phase==='desk'){sit=1;rolling=0;withdraw=0}
- const pass=!conference&&(phase==='go'||phase==='back')&&drink.sidestep(pedestrian,at,dt,cam.position)
+ const pass=!conference&&drink.doorPassenger?.id!==drink.leadId&&(phase==='go'||phase==='back')&&drink.sidestep(pedestrian,at,dt,cam.position)
  if(conference){
   sit=conference.sit;heading=conference.yaw||0;yaw=heading;withdraw=1;lean=.28*Math.sin(Math.PI*sit)
  }else if(pass){w=pass.length;heading=pass.angle}
@@ -1981,9 +2101,10 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  heading=Math.atan2(way.x,way.z)
  const next=at.clone().addScaledVector(way,length/dist)
  const closing=p=>Math.hypot(next.x-p.x,next.z-p.z)<.57&&Math.hypot(next.x-p.x,next.z-p.z)<Math.hypot(at.x-p.x,at.z-p.z)
- if(!closing(cam.position)&&!staff.team.some(m=>closing(m.at))){
+ if(trip==='入职'&&drink.doorPassenger?.id===drink.leadId&&drink.liftDoors.some(d=>d.t<.92))pedestrian.speed=0
+ else if(!closing(cam.position)&&!staff.team.some(m=>closing(m.at))){
  at.copy(next);w=length;blockedTime=0
- }else if(trip==='汇报'&&(blockedTime+=dt)>.38){
+ }else if((trip==='汇报'||trip==='入职'&&drink.doorPassenger?.id!==drink.leadId)&&(blockedTime+=dt)>.38){
   blockedTime=0
   // Replan around a colleague who stepped into the aisle after the initial route.
   // Keep the traversed prefix so recall can still retrace it without crossing desks.
@@ -2194,7 +2315,16 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
   poseForearms(j)
  }
  const member={actor:alex,joints:b,legs,base:rest,cup,hip:.998,at}
- return {render,transitFrame,roam,member,cmd,resetSeat,at,staff,depart(id,m){staff.depart(id,m?.actor||alex,m?.legs||legs,m?.base||rest)},recall,report,yieldDevice,actor:alex,get reporting(){return trip==='汇报'&&phase==='pause'},get away(){return phase!=='desk'},get status(){return phase==='desk'?'在岗':(phase==='back'||phase==='sit'?'返回工位':trip+'中')}}
+ return {render,transitFrame,roam,member,cmd,resetSeat,at,staff,arrive,resetTrips,depart(id,m,ordinary){
+  const r=arrivals.get(id)
+  if(r)clearEntry(r)
+  if(r?.phase==='waiting'&&ordinary)return
+  // Closing can follow a stop by one frame, just as the chair starts to
+  // move. Use the physical distance to the seat, not the old task status.
+  const d=m?.d||desks[14],p=m?.at||at
+  const seated=Math.hypot(p.x-d.x,p.z-d.z-(d.reverse?-.71:.71))<.25
+  staff.depart(id,m?.actor||alex,m?.legs||legs,m?.base||rest,ordinary,seated?d:null)
+ },recall,report,yieldDevice,actor:alex,get reporting(){return trip==='汇报'&&phase==='pause'},get away(){return phase!=='desk'},get status(){return phase==='desk'?'在岗':(phase==='back'||phase==='sit'?'返回工位':trip+'中')}}
 }
 
 

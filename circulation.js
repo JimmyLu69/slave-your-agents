@@ -24,7 +24,7 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
  const idle=t=>t&&!t.busy&&!t.approvals?.length&&!['等待确认','工作中','停止中','出错'].includes(t.status)
  const ready=t=>{
   const m=local(t.id)
-  return idle(t)&&m&&!jobs.has(t.id)&&!m.meeting&&!m.visiting&&!m.talking&&!m.recalled&&
+  return idle(t)&&m&&!staff.arrivals.has(t.id)&&!jobs.has(t.id)&&!m.meeting&&!m.visiting&&!m.talking&&!m.recalled&&
    !m.actor.userData.physics&&drink.reporter!==t.id&&!drink.reportQueue?.includes(t.id)&&!blocked(t.id)
  }
  function lookup(id){

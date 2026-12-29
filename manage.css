@@ -141,6 +141,9 @@ pre{
  overflow-wrap:anywhere;max-height:42dvh;overflow:auto;border-radius:12px;background:var(--mist);
  padding:16px;margin:8px 0 18px
 }
+.diagnosis{margin:20px 0}
+.diagnosis b{font-weight:610}
+.diagnosis p{margin:5px 0;color:var(--muted)}
 .review{background:var(--mist);border-radius:16px;padding:20px 22px;margin-bottom:16px}
 .review b{font-size:16px;font-weight:600}
 .review pre{padding:0;background:transparent;margin:10px 0 16px;color:#424247}

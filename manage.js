@@ -1,4 +1,5 @@
 import {tr,currentLanguage,initLanguage,preserveName,ask as confirm} from './language.js'
+import {diagnose,labels,stateOrder,sessionState} from './session-state.js'
 await initLanguage()
 const $=id=>document.getElementById(id)
 const remote=location.protocol==='https:',parked=location.pathname==='/park'
@@ -37,18 +38,23 @@ function name(t){
  if(!remote)try{return JSON.parse(localStorage.getItem('office-staff:'+t.id))?.name||t.name}catch{}
  return t.name
 }
-const waiting=t=>t.status==='等待确认'||!!t.approvals?.length
-const issue=t=>['出错','多个来源'].includes(t.status)||(!remote&&t.status==='已停止')
-const running=t=>t.busy&&!waiting(t)&&!issue(t)
-const idle=t=>!t.busy&&!waiting(t)&&!issue(t)
 const projectsUI=remote?null:await import('/projects.js')
 let reviewIds=new Set()
-const pending=t=>waiting(t)||issue(t)||reviewIds.has(t.id)
-const filters=[['全部',()=>true],...(remote?[['待审批',waiting],['异常',issue]]:[['待处理',pending]]),
- ['进行中',running],['已结束',t=>idle(t)&&!reviewIds.has(t.id)]]
-const priority=t=>waiting(t)?0:issue(t)?1:reviewIds.has(t.id)?2:running(t)?3:4
-const statusText=t=>waiting(t)?'待审批':reviewIds.has(t.id)?'待验收':t.status==='已完成'&&t.number?'已交付':t.status
-const statusClass=t=>['warn','error','warn','running','idle'][priority(t)]
+const kind=t=>sessionState(t,remote?undefined:reviewIds.has(t.id))
+const waiting=t=>kind(t)==='wait',issue=t=>kind(t)==='issue',running=t=>kind(t)==='work'
+const pending=t=>['wait','issue','review'].includes(kind(t))
+const filters=[['全部',()=>true],['待处理',pending],...stateOrder.map(k=>[labels[k],t=>kind(t)===k])]
+const priority=t=>stateOrder.indexOf(kind(t))
+const statusText=t=>labels[kind(t)]
+const statusClass=t=>({wait:'warn',issue:'error',review:'warn',work:'running',idle:'idle'})[kind(t)]
+function order(a,b){
+ const rank=priority(a)-priority(b)
+ if(rank)return rank
+ const stamp=(a.updated||0)-(b.updated||0)
+ if(waiting(a))return Number(!!b.approvals?.length)-Number(!!a.approvals?.length)||stamp
+ if(issue(a))return Number(a.status==='已停止')-Number(b.status==='已停止')||stamp
+ return kind(a)==='review'?-stamp:0
+}
 function badge(t){
  const icon=el('i',t.provider==='Codex'?'':t.provider?.slice(0,1)||'·')
  icon.className='avatar'
@@ -115,22 +121,27 @@ function paint(){
  $('filters').hidden=firstTask
  const q=$('find').value.trim().toLowerCase()
  const filtered=tasks.filter(t=>(!key||t.key===key)&&[t.project,name(t),t.provider,t.title,t.model].join(' ').toLowerCase().includes(q))
- const list=filtered.filter(filters[filter][1]).sort((a,b)=>priority(a)-priority(b))
- const t=list.find(t=>t.id===current)||list[0]
+ const list=filtered.filter(filters[filter][1]).sort(order)
+ // Keep the highlighted conversation while its item is open. Once an
+ // approval resolves, any other urgent prompt takes precedence over review.
+ const selected=list.find(t=>t.id===current)
+ const advance=filter===1&&selected&&$('view').dataset.current===selected.id&&$('view').dataset.kind!==kind(selected)
+ const t=advance?list[0]:selected||list[0]
  if(!creating)switchTo(t?.id)
  $('openProjects').dataset.key=(creating&&$('project').value)||key||t?.key||projects[0]?.key||''
  // Reuse the controls so the live poll cannot interrupt keyboard navigation.
+ const distinct=new Set(filtered.filter(pending).map(kind)).size
  filters.forEach(([text,test],i)=>{
   const count=filtered.filter(test).length
   let b=$('filters').children[i]
   if(!b){
    b=button(text,()=>{filter=i;creating=false;paint()})
-   b.append(el('span',''))
+   b.dataset.status=['all','pending',...stateOrder][i];b.append(el('span',''))
    $('filters').append(b)
   }
   if(b.lastChild.textContent!==String(count))b.lastChild.textContent=count
   // An empty selected filter must remain visible until the user switches away.
-  b.hidden=i!==0&&i!==filter&&!count
+  b.hidden=i!==0&&i!==filter&&(!count||i>=2&&i<=4&&distinct<2)
   b.setAttribute('aria-pressed',String(i===filter))
  })
  const jobs=flows.filter(f=>f.running&&(!key||f.key===key))
@@ -172,7 +183,7 @@ function paint(){
     const status=el('em',statusText(entry))
     status.className=statusClass(entry)
     b.append(badge(entry),el('b',name(entry)),status,el('span',entry.title||entry.model||entry.provider))
-    b.dataset.id=entry.id;b.title=entry.title||entry.name;section.append(b)
+    b.dataset.state=kind(entry);b.dataset.id=entry.id;b.title=entry.title||entry.name;section.append(b)
    }
    sections.push(section)
   }
@@ -187,6 +198,7 @@ function paint(){
  for(const b of people.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.id===current&&!creating))
  $('create').hidden=!creating;$('view').hidden=creating||!t;$('empty').hidden=creating||!!t
  if(creating||!t)return
+ $('view').dataset.current=t.id;$('view').dataset.kind=kind(t)
  const sig=JSON.stringify([t,name(t),label(t.key),statusText(t)])
  if($('detail').dataset.sig===sig)return
  $('detail').dataset.sig=sig
@@ -228,6 +240,16 @@ function paint(){
   detail.append(box)
  }
  if(waiting(t)&&!t.approvals?.length)detail.append(el('p','请在原客户端处理审批。'))
+ if(issue(t)){
+  const problem=diagnose(t)
+  if(problem){
+   const hint=el('section','')
+   hint.className='diagnosis';hint.dataset.cause=problem.kind
+   hint.append(el('b',problem.title),el('p',problem.advice))
+   detail.append(hint)
+  }
+ }
+ if(remote&&kind(t)==='review')detail.append(el('p','在电脑端查看交付并验收。'))
  if(!waiting(t)&&t.text){
   if(running(t)&&t.title?.trim()===t.text.trim())detail.append(el('small','正在执行，等待首次输出…'))
   else detail.append(el('h3',issue(t)?'异常信息':t.status==='已完成'?'本轮回复':'最新进度'),el('pre',t.text))
@@ -258,6 +280,9 @@ async function refresh(){
  try{
   const data=await call('snapshot')
   if(key!==request)return
+  let minutes=10
+  if(!remote)try{minutes=JSON.parse(localStorage.getItem('office-company-v1'))?.prefs?.minutes||10}catch{}
+  for(const t of data.tasks)if(t.busy&&diagnose(t,Date.now(),minutes)?.kind==='stall')t.officeSignal='stall'
   const first=!model
   model=data
   if(first)creating=!data.tasks.length
@@ -334,7 +359,7 @@ $('dispatch').onsubmit=e=>{
 }
 if(!remote){
  const {install}=await import('/system.js')
- install(false)
+ install(false,()=>model?{tasks:projectsUI.visibleSeats(model.tasks).map(t=>({...t,name:name(t)})),projects:model.projects}:null)
  window.addEventListener('office-cards',()=>{paint();refresh()})
  window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1'||e.key==='office-detached-v1'){paint();refresh()}})
  $('local').hidden=parked

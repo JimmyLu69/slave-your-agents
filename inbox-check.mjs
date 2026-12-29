@@ -7,6 +7,28 @@ import {createServer} from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright-core'
+import {diagnose,sessionState,sessionLabel} from './session-state.js'
+
+for(const [t,state] of [
+ [{status:'工作中',busy:true},'work'],
+ [{status:'工作中',busy:true,approvals:[{key:'one'}]},'wait'],
+ [{status:'已完成',round:2,delivery:{round:1,review:'accepted'}},'review'],
+ [{status:'已完成',review:'closed'},'idle'],
+ [{status:'已完成',review:'accepted'},'idle'],
+ [{status:'已停止'},'issue'],[{status:'多个来源'},'issue'],
+ [{status:'工作中',busy:true,officeSignal:'10 分钟未观察到新输出'},'issue']
+])assert.equal(sessionState(t),state)
+assert.equal(sessionLabel({status:'已完成'},false),'空闲')
+for(const [problem,cause] of [['insufficient_quota','quota'],['429 too many requests','rate'],['401 unauthorized','auth'],['EACCES permission denied','permission'],['ECONNRESET','network'],['Build failed','unknown']]){
+ assert.equal(diagnose({status:'出错',problem}).kind,cause)
+ assert.equal(diagnose({status:'已完成',answer:problem}),null)
+}
+assert.equal(diagnose({status:'工作中',updatedAt:1},600000),null)
+assert.equal(diagnose({status:'工作中',updatedAt:1},600001).kind,'stall')
+assert.equal(diagnose({status:'工作中',updatedAt:1},600001,20),null)
+assert.equal(diagnose({status:'等待确认',busy:true,updatedAt:1},600001).kind,'approval')
+assert.equal(diagnose({status:'工作中',officeSignal:'相同错误连续出现 3 次'}).kind,'loop')
+console.log('PASS five states, turn-scoped review, causes, configurable stall diagnosis and no answer false positives')
 
 const root=await mkdtemp(join(tmpdir(),'office-inbox-'))
 const dirs=['Harbor','Maple'].map(name=>join(root,name))
@@ -60,12 +82,26 @@ try{
  assert.deepEqual(await rows.evaluateAll(bs=>bs.map(b=>b.dataset.kind)),['approval','issue','delivery'])
  assert.match(await page.innerText('#opsDetail'),/node --test/)
  if(process.env.SYA_TEST_SHOTS)await page.screenshot({path:join(process.env.SYA_TEST_SHOTS,'inbox.jpg'),quality:94})
+ await page.waitForSelector('#opsDetail [data-cause=approval]')
+ await page.click('#opsNext')
+ await page.waitForSelector('#opsDetail [data-cause=unknown]')
+ assert.equal(await rows.first().getAttribute('data-kind'),'issue')
+ assert.equal((await api('snapshot')).tasks.find(t=>t.id===permission).approvals.length,1)
+ assert.equal(marks.length,0)
  await scope(b)
  assert.equal(await rows.count(),1)
  assert.match(await page.innerText('#opsDetail'),/Maple/)
  await action('查看会话')
  await page.waitForSelector('aside:not([hidden])')
  assert.equal(await page.getAttribute('#taskRows [aria-pressed=true]','data-task'),issue)
+ assert.equal(await page.innerText('#taskPhase'),'异常')
+ for(const [id,state] of [[issue,'issue'],[permission,'wait'],[review,'review']]){
+  const button=page.locator('#filters [data-status='+state+']')
+  await button.click()
+  assert.equal(await page.locator('#taskRows button').count(),1)
+  assert.equal(await page.locator('#taskRows button').getAttribute('data-task'),id)
+ }
+ await page.click('#filters [data-status=all]')
  await page.click('#close')
  await page.click('#attention')
  await scope(a)
@@ -107,10 +143,13 @@ try{
  await action('允许一次')
  await item('delivery','approval-check').waitFor()
  assert.equal(await item('approval','Harbor').count(),0)
+ await page.waitForSelector('#opsList button[data-kind=issue][aria-pressed=true]')
+ assert.equal(await page.locator('#opsDetail [data-cause]').getAttribute('data-cause'),'unknown')
  assert.equal(await rows.count(),3)
  assert(!(await api('projects',{key:a})).reports.find(r=>r.id===permission).accepted)
  await api('command',{action:'close',id:issue,ref:1})
  await count(2)
+ await page.waitForSelector('#opsList button[data-kind=delivery][aria-pressed=true]')
  for(const text of ['第二轮交付','approval-check']){
   await item('delivery',text).click()
   await action('验收通过')
@@ -131,6 +170,50 @@ try{
  assert.equal(await rows.count(),0)
  assert.deepEqual(errors,[])
  console.log('PASS another client can revoke and restore review through the live service')
+ const external={id:'manual',provider:'Codex',status:'已完成',project:{key:a,name:'Harbor'},turnKey:'one',busy:false,answer:'External delivery'}
+ let activity=[external]
+ await page.route('**/activity',r=>activity?r.fulfill({json:{agents:activity}}):r.fulfill({status:503}))
+ await page.evaluate(()=>{
+  window.exits=[]
+  window.addEventListener('office-external-left',e=>window.exits.push(e.detail))
+ })
+ await page.waitForSelector('#opsList button[data-kind=delivery]')
+ await action('验收通过')
+ await count(0)
+ await page.waitForSelector('#taskRows [data-task=manual][data-state=idle]',{state:'attached'})
+ external.turnKey='two'
+ await count(1)
+ await page.waitForSelector('#taskRows [data-task=manual][data-state=review]',{state:'attached'})
+ external.status='出错';external.problem='ECONNRESET';external.updatedAt=Date.now()-20000
+ await page.waitForSelector('#opsDetail [data-cause=network]')
+ assert.deepEqual(errors,[])
+ console.log('PASS external acceptance, new round and network diagnosis reflected in both workbench and inbox')
+ await run(b,'approval-check')
+ await count(2)
+ await run(a,'approval-check')
+ await count(3)
+ await run(b,'error-check')
+ await count(4)
+ const order=()=>rows.evaluateAll(items=>items.map(el=>el.dataset.kind+'/'+el.querySelector('bdi').textContent))
+ assert.deepEqual(await order(),['approval/Maple','approval/Harbor','issue/Harbor','issue/Maple'])
+ // A list update should never replace a visible request while it is being read.
+ assert.equal(await page.locator('#opsList [aria-pressed=true]').getAttribute('data-kind'),'issue')
+ await pending()
+ assert.match(await page.innerText('#opsDetail'),/Maple/)
+ await page.click('#opsNext')
+ assert.match(await page.innerText('#opsDetail'),/Harbor/)
+ assert.equal((await api('snapshot')).tasks.filter(t=>t.approvals?.length).length,2)
+ console.log('PASS oldest-first sorting for equal priority, preserved current item and explicit deferral')
+ activity=null
+ await count(3)
+ assert.deepEqual(await page.evaluate(()=>window.exits),[])
+ activity=[external]
+ await count(4)
+ activity=[]
+ await count(3)
+ assert.deepEqual(await page.evaluate(()=>window.exits),['manual'])
+ assert.deepEqual(errors,[])
+ console.log('PASS failed discovery is not an external exit, later removal emits exactly once')
 }finally{
  await browser?.close()
  server.kill()

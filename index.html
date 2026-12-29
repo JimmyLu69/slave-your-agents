@@ -2,6 +2,7 @@
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/office.css">
 <link rel="stylesheet" href="/workbench.css">
+<link rel="stylesheet" href="/office-actions.css">
 <div id="ammo" hidden><b></b><small></small></div>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <defs>
@@ -64,6 +65,7 @@
 <strong>键鼠操作</strong>
 <div><kbd>W A S D</kbd>移动</div><div><kbd>Shift</kbd>奔跑</div><div><kbd>C</kbd>蹲下</div><div><kbd>Space</kbd>跳跃 / 持械使用</div>
 <div><kbd>E</kbd>互动</div><div><kbd>V</kbd>切换视角</div><div><kbd>N</kbd>员工标识</div><div><kbd>H</kbd><span id="watchKey">看手</span></div><div><kbd>R</kbd><span id="resetKey">归位</span></div>
+<div><kbd>Ctrl K</kbd>快速查找</div>
 <div><kbd>J</kbd>查看提醒</div><div><kbd>Tab</kbd>工作台</div><div><kbd>Esc</kbd>释放鼠标</div>
 <div><kbd>Q</kbd>轻推空椅或摆件 / 收起装备</div>
 <div><kbd>F8</kbd>全员广播</div>
@@ -92,6 +94,7 @@
 <button aria-controls="systemTools" aria-pressed="false">设置</button>
 </div>
 <div id="teamTools">
+<button id="commandButton" disabled>快速查找<kbd>Ctrl K</kbd></button>
 <button data-meeting title="全员会议 G"><span>全员会议</span><kbd>G</kbd></button>
 <button data-broadcast>全员广播<kbd>F8</kbd></button>
 <button id="inspect" title="查验成果 I">项目成果<kbd>I</kbd></button>
@@ -108,6 +111,7 @@
 <button hidden data-trip="咖啡">请 Alex 喝咖啡</button><button hidden data-trip="饮水">让 Alex 去饮水</button><button hidden data-trip="休息">让 Alex 休息</button>
 </div>
 <div id="systemTools" hidden>
+<button id="safeHits" disabled aria-pressed="false" title="开启后，命中员工只触发游戏动作，不发送指令。"><span>防误操作</span><b></b></button>
 <button id="immersiveMode" disabled aria-pressed="false"><span>沉浸模式</span><kbd>F9</kbd></button>
 <select data-language aria-label="Language · 语言"></select>
 <button id="graphics" title="点击切换画质">画质 · 中</button>
@@ -154,7 +158,7 @@
 <div id="agentList">
 <label id="agentQuery"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input type="search" id="agentSearch" placeholder="搜索项目、员工或消息" aria-label="搜索会话"></label>
 <div id="filters" role="group" aria-label="筛选会话">
-<button data-status="all" aria-pressed="true">全部</button><button data-status="work">工作中</button><button data-status="idle">空闲</button><button data-status="issue">需关注</button></div>
+<button data-status="all" aria-pressed="true">全部</button><button data-status="wait">待审批</button><button data-status="issue">异常</button><button data-status="review">待验收</button><button data-status="work">工作中</button><button data-status="idle">空闲</button></div>
 <button id="revealSession" hidden>当前会话已被筛掉　清除筛选</button>
 <div id="taskRows" aria-label="按项目分组的会话"></div></div>
 <div id="taskDetail">

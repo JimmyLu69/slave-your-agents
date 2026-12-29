@@ -25,7 +25,7 @@ for(const code of 'en zh-TW ja ko es pt-BR fr de nl pl ar he'.split(' '))files['
 const modules={'/Reflector.js':'objects/Reflector.js','/GLTFLoader.js':'loaders/GLTFLoader.js','/utils/BufferGeometryUtils.js':'utils/BufferGeometryUtils.js','/SkeletonUtils.js':'utils/SkeletonUtils.js'}
 const types={css:'text/css;charset=utf-8',wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
 for(const f of ["herringbone_parquetDiffuse.jpg","herringbone_parquetnor_gl.jpg","terrazzo_tilesDiffuse.jpg","terrazzo_tilesnor_gl.jpg","white_oak_veneerDiffuse.jpg","white_oak_veneernor_gl.jpg","manhattan.jpg","view9.jpg","view117.jpg","view28.jpg","view81.jpg","view70.jpg","view119.jpg","left.glb","right.glb","motion.json"])files['/assets/'+f]='assets/'+f
-for(const file of ['theme.css','workbench.css','projects.js','projects.css','boot.js','manage.js','manage.css','system.js','system.css','saves.js'])files['/'+file]=file
+for(const file of ['theme.css','workbench.css','projects.js','projects.css','session-state.js','office-actions.js','office-actions.css','office-life.js','boot.js','manage.js','manage.css','system.js','system.css','saves.js'])files['/'+file]=file
 files['/manage']=files['/park']='manage.html'
 files['/qr.js']='node_modules/qrcode-generator/dist/qrcode.mjs'
 files['/performance.js']='performance.js'
