@@ -13,6 +13,30 @@
 }
 #prCenter:dir(rtl){--fade:linear-gradient(to left,var(--mist) var(--rail),var(--paper) var(--rail))}
 #prCenter[open]{display:grid}
+#prCenter [hidden]{display:none!important}
+#prCenter .prTeam{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-block:0 22px}
+#prCenter .prTeam button{background:none;box-shadow:none;color:var(--muted);padding:7px 11px}
+#prCenter .prTeam button.sel{background:var(--mist);color:var(--ink);font-weight:620}
+#prCenter .prTeam button:hover{background:var(--mist)}
+#prCenter #people{width:auto;height:auto}
+#prCenter #hrRoster{display:flex;min-height:0;gap:10px}
+#prCenter #hrSummary{padding:12px 0}
+#prCenter #hrScroll{flex:initial;max-height:49dvh;overflow:auto}
+#prCenter #hrScroll button{min-height:30px;box-shadow:none;margin-inline:2px;padding:4px 7px}
+#prCenter #hrHeadline{margin-inline-end:auto}
+#prCenter #hireForm .hrPair:first-of-type{grid-template-columns:1fr}
+#prCenter #briefMembers textarea:disabled{display:none}
+#prCenter #briefGrid{margin-top:18px}
+#prCenter #briefMembers article{border:0}
+#prCenter #briefGrid .ink,#prCenter #hireSend{background:var(--accent);color:white}
+#prCenter>.prLine .prClose{grid-column:-2}
+@media(max-width:620px){
+ #prCenter .prTeam{gap:2px;margin-bottom:14px}
+ #prCenter .prTeam button{padding:6px 8px;font-size:13px}
+ #prCenter #hrSummary strong{font-size:22px}
+ #prCenter #hrScroll{max-height:54dvh}
+ #prCenter .hrPair{grid-template-columns:1fr}
+}
 #prCenter::backdrop{background:#10121a52;backdrop-filter:blur(5px)}
 #prCenter *{box-sizing:border-box;min-inline-size:0}
 #prCenter :is(h2,h3,p){margin:0;padding:0;color:inherit}
@@ -67,11 +91,11 @@
 #prCenter .prTabs button:hover{background:#1d1d1f0a}
 #prCenter .prTabs button.sel{background:#0066cc14;color:var(--accent);font-weight:620}
 #prCenter .prTabs button::before{content:"";display:block;flex:none;width:18px;height:18px;background:currentColor}
-#prCenter .prTabs button:nth-child(1)::before{clip-path:path(evenodd,"M4 1H14Q17 1 17 4V14Q17 17 14 17H4Q1 17 1 14V4Q1 1 4 1ZM4 2.5H14Q15.5 2.5 15.5 4V14Q15.5 15.5 14 15.5H4Q2.5 15.5 2.5 14V4Q2.5 2.5 4 2.5ZM4.5 5H6V11H4.5ZM8.25 5H9.75V13H8.25ZM12 5H13.5V9H12Z")}
-#prCenter .prTabs button:nth-child(2)::before{clip-path:path(evenodd,"M9 1a4 4 0 1 1 -.01 0ZM9 2.5a2.5 2.5 0 1 1 -.01 0ZM1.5 16Q1.5 10 9 10T16.5 16Q16.5 17 15.5 17H2.5Q1.5 17 1.5 16ZM3 15.5Q3.5 11.5 9 11.5T15 15.5Z")}
-#prCenter .prTabs button:nth-child(3)::before{clip-path:path(evenodd,"M6.5 1a4 4 0 1 1 -.01 0ZM6.5 2.5a2.5 2.5 0 1 1 -.01 0ZM0 16Q0 10 6.5 10H9V11.5H6.5Q1.5 11.5 1.5 16V17H0ZM13 8H14.5V11.5H18V13H14.5V16.5H13V13H9.5V11.5H13Z")}
-#prCenter .prTabs button:nth-child(4)::before{clip-path:path(evenodd,"M5 3.5L6.2 4.7L2.2 9L6.2 13.3L5 14.5L0 9ZM13 3.5L11.8 4.7L15.8 9L11.8 13.3L13 14.5L18 9ZM10 1H11.5L8 17H6.5Z")}
-#prCenter .prTabs button:nth-child(5)::before{clip-path:path(evenodd,"M1 3H4a2.6 2.6 0 0 1 5 0H17V4.5H9a2.6 2.6 0 0 1-5 0H1ZM6.5 2.5a1.25 1.25 0 1 1-.01 0ZM1 8.25H9a2.6 2.6 0 0 1 5 0H17V9.75H14a2.6 2.6 0 0 1-5 0H1ZM11.5 7.75a1.25 1.25 0 1 1-.01 0ZM1 13.5H4a2.6 2.6 0 0 1 5 0H17V15H9a2.6 2.6 0 0 1-5 0H1ZM6.5 13a1.25 1.25 0 1 1-.01 0Z")}
+#prCenter .prTabs button[data-view="0"]::before{clip-path:path(evenodd,"M4 1H14Q17 1 17 4V14Q17 17 14 17H4Q1 17 1 14V4Q1 1 4 1ZM4 2.5H14Q15.5 2.5 15.5 4V14Q15.5 15.5 14 15.5H4Q2.5 15.5 2.5 14V4Q2.5 2.5 4 2.5ZM4.5 5H6V11H4.5ZM8.25 5H9.75V13H8.25ZM12 5H13.5V9H12Z")}
+#prCenter .prTabs button:is([data-view="1"],[data-view="5"])::before{clip-path:path(evenodd,"M9 1a4 4 0 1 1 -.01 0ZM9 2.5a2.5 2.5 0 1 1 -.01 0ZM1.5 16Q1.5 10 9 10T16.5 16Q16.5 17 15.5 17H2.5Q1.5 17 1.5 16ZM3 15.5Q3.5 11.5 9 11.5T15 15.5Z")}
+#prCenter .prTabs button[data-view="6"]::before{clip-path:path(evenodd,"M6.5 1a4 4 0 1 1 -.01 0ZM6.5 2.5a2.5 2.5 0 1 1 -.01 0ZM0 16Q0 10 6.5 10H9V11.5H6.5Q1.5 11.5 1.5 16V17H0ZM13 8H14.5V11.5H18V13H14.5V16.5H13V13H9.5V11.5H13Z")}
+#prCenter .prTabs button[data-view="3"]::before{clip-path:path(evenodd,"M5 3.5L6.2 4.7L2.2 9L6.2 13.3L5 14.5L0 9ZM13 3.5L11.8 4.7L15.8 9L11.8 13.3L13 14.5L18 9ZM10 1H11.5L8 17H6.5Z")}
+#prCenter .prTabs button[data-view="4"]::before{clip-path:path(evenodd,"M1 3H4a2.6 2.6 0 0 1 5 0H17V4.5H9a2.6 2.6 0 0 1-5 0H1ZM6.5 2.5a1.25 1.25 0 1 1-.01 0ZM1 8.25H9a2.6 2.6 0 0 1 5 0H17V9.75H14a2.6 2.6 0 0 1-5 0H1ZM11.5 7.75a1.25 1.25 0 1 1-.01 0ZM1 13.5H4a2.6 2.6 0 0 1 5 0H17V15H9a2.6 2.6 0 0 1-5 0H1ZM6.5 13a1.25 1.25 0 1 1-.01 0Z")}
 #prCenter>section{
   grid-row:2;grid-column:2;overflow:auto;overscroll-behavior:contain;
   padding:14px var(--pad) 34px;min-height:0;scrollbar-width:thin;scroll-padding:16px;

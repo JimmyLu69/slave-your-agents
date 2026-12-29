@@ -82,6 +82,8 @@ try{
  assert.deepEqual(tracker.update([a,t],24500),[])
  a.status='出错'
  assert.deepEqual(tracker.update([t,a],25000),['a'])
+ const wait={id:'approval',status:'等待确认'}
+ assert.deepEqual(tracker.update([t,a,wait],25100),['approval','a'])
  assert.deepEqual(tracker.update([],26000),[])
  assert.deepEqual(tracker.update([t],27000),[])
  console.log('PASS: tool phases, privacy, task alerts and one-shot completion reports')

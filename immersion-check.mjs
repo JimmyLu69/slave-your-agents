@@ -38,6 +38,7 @@ try{
  await p.click('#enterOffice')
  const nav=async name=>{
   await p.keyboard.press('m')
+  await p.click('#allPlaces')
   await p.locator('#floorPlan button').filter({hasText:name}).first().click()
   await p.waitForTimeout(500)
  }
@@ -53,7 +54,7 @@ try{
    assert(await p.evaluate(([x,i])=>!qa.annex.free(x+(i===2?2.28:0),i===2?4.36:5.65),[x,i]))
    await pose(x,8.62,Math.PI)
    await p.keyboard.press('e')
-   await p.waitForSelector(i===0?'#planning[open]':i===1?'#company[open][data-page=finance]':'#company[open][data-page=overview]')
+   await p.waitForSelector(i===0?'#prCenter #planning':i===1?'#company[open][data-page=finance]':'#company[open][data-page=overview]')
    await p.keyboard.press('Escape')
   }
   console.log('PASS',name)
@@ -83,6 +84,7 @@ try{
  await p.keyboard.press('Escape')
  console.log('PASS seated click surfaces and powered blinds')
  await p.click('#officeMore summary')
+ await p.click('[aria-controls=spaceTools]')
  await p.click('#atmosphere')
  if(!weather)await p.route('**/weather/manhattan',route=>route.fulfill({status:503,json:{}}))
  await p.selectOption('.floorCard select','manhattan')

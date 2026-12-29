@@ -124,6 +124,7 @@ try{
  await run('error-check')
  await p.waitForFunction(()=>['任务完成','执行出错','等待审批'].every(s=>notices.some(n=>n.endsWith(s))))
  assert.equal(await p.evaluate(()=>notices.filter(n=>n.endsWith('等待审批')).length),1)
+ await tab('团队')
  await tab('员工简历')
  await panel.getByText('工程开发',{exact:false}).first().waitFor()
  assert((await panel.innerText()).includes('100%'))
@@ -133,6 +134,7 @@ try{
  await p.fill('#prtokens','0')
  await tab('保存项目配置')
  await panel.locator('output').filter({hasText:'已保存'}).waitFor()
+ await tab('团队')
  await tab('自动招聘')
  await p.fill('#prGoal','重构搜索模块，补齐测试并复核')
  await tab('预览人员方案')
@@ -194,6 +196,16 @@ try{
  await panel.getByText('待验收',{exact:true}).waitFor()
  assert.equal(await p.inputValue('#prScope'),b)
  assert.equal(await p.inputValue('#prReview'),second+'/1')
+ const pending=p.locator('#filters button').nth(1)
+ assert.match(await pending.innerText(),/待处理/)
+ const before=Number(await pending.locator('span').innerText())
+ assert(before>0)
+ await tab('接受')
+ await panel.getByText('撤回验收').waitFor()
+ await p.waitForFunction(n=>Number(document.querySelector('#filters button:nth-child(2) span').textContent)===n,before-1)
+ await tab('撤回验收')
+ await p.waitForFunction(n=>Number(document.querySelector('#filters button:nth-child(2) span').textContent)===n,before)
+ assert.equal(await p.innerText('#detail em'),'待验收')
  await tab('打开会话')
  await p.waitForSelector('#people [data-id="'+second+'"][aria-pressed=true]')
  assert.equal(await p.inputValue('#scope'),b)
@@ -216,15 +228,21 @@ try{
  console.log('PASS project filters, isolated drafts, delivery round trip and team brief')
  if(process.argv.includes('--rooms')){
   p.setDefaultTimeout(65000)
+  // Reproduce a quick trip from management before the 3D scene can listen.
+  let resumeRoom
+  const hold=new Promise(resolve=>{resumeRoom=resolve})
+  await p.route('**/room.js',async r=>{await hold;await r.continue()},{times:1})
   await p.click('#fullMode')
   await p.click('#enterOffice')
   await p.click('#openProjects')
   await panel.locator('#prScope').selectOption(b)
   await panel.getByText('control',{exact:true}).waitFor()
   await photo('3d')
-  await panel.getByText('前往楼层',{exact:false}).click()
+  try{await panel.getByText('前往楼层',{exact:false}).click()}finally{resumeRoom()}
   await p.waitForFunction(()=>document.querySelector('#coFloor').textContent.includes('Harbor'))
-  console.log('PASS 3D project panel and direct floor travel')
+  assert.equal(await p.locator('#liftTrip').evaluate(el=>el.open),false)
+  assert.match(await p.innerText('#location'),/^70F/)
+  console.log('PASS project jump requested before 3D startup, no elevator delay')
  }
  await p.close();p=null
  const background='OFFLINE_PIPELINE_background'

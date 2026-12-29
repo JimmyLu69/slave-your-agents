@@ -143,6 +143,14 @@ body > aside #boardBody {
   min-height: 0;
   overflow: hidden;
 }
+body > aside #boardBody:has(#agentList[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+body > aside #boardBody:has(#agentList[hidden]) #taskDetail {
+  width: min(100%, 780px);
+  margin-inline: auto;
+  box-sizing: border-box;
+}
 body > aside #agentList {
   container: roster / inline-size;
   height: auto;
@@ -166,7 +174,9 @@ body > aside #taskDetail #composer:not(:has(textarea[hidden])):focus-within {
 body > aside #agentSearch { padding-block: 8px; font: 400 14px/1.45 var(--sans) }
 body > aside #agentSearch::placeholder { color: #65656c }
 :root body > aside #agentList #filters {
-  grid-template-columns: repeat(4,minmax(0,1fr));
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   align-items: stretch;
   margin: 12px 13px 4px;
   gap: 2px;
@@ -476,3 +486,12 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
     body > aside:not([hidden]) #agentList { flex-basis: 240px }
   }
 }
+
+/* A single action queue, with state and project next to each other. */
+#opsList small em { font-style: normal; font-weight: 570; color: var(--ink) }
+#opsList [data-kind=approval] em { color: var(--amber) }
+#opsList [data-kind=issue] em { color: var(--danger) }
+#opsList [data-kind=delivery] span { font-weight: 400 }
+#opsMain:not(.totals):has(.opsEmpty) { display: block }
+#opsMain:has(.opsEmpty) #opsList { display: none }
+#opsDetail .opsEmpty { margin-top: min(14dvh,120px); text-align: center; font-size: 16px }

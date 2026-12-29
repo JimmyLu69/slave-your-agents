@@ -241,6 +241,7 @@ export function operations({projects,available,fixture,home=homedir()}){
    review.undo({id:r.id,round:r.round,key:data.file,project:key},ws.project.cwd)
    r.accepted=false;r.rolled=true
   }else throw Error('不支持的项目操作')
+  manager.review?.(r)
   return {ok:true}
  }
  function snapshot(key){

@@ -21,6 +21,8 @@ import {furnish,tumbler} from './rig.js'
 import * as T from './three.module.js'
 const $=s=>document.querySelector(s),scene=new T.Scene(),cam=new T.PerspectiveCamera(66,1,.04,100),renderer=new T.WebGLRenderer({antialias:true})
 document.body.append(renderer.domElement)
+let immersive=localStorage.officeImmersive==='1'
+document.body.classList.toggle('immersive',immersive)
 const profiles=[
  {label:'低',ratio:.73,pixels:920000,mirror:576,pc:6},
  {label:'中',ratio:1,pixels:1944000,mirror:1024,pc:15},
@@ -191,7 +193,6 @@ vista.frustumCulled=false;vista.renderOrder=-100
 vista.onBeforeRender=(_r,_s,c)=>{vista.matrixWorld.setPosition(c.position)}
 const clockFormat=()=>new Intl.DateTimeFormat(currentLanguage(),{hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'})
 let localClock=clockFormat()
-window.addEventListener('office-language',()=>{localClock=clockFormat();officeLight()})
 const smooth=T.MathUtils.smoothstep
 function daylight(){
  const now=new Date(),n=(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())-Date.UTC(now.getFullYear(),0,0))/86400000
@@ -442,7 +443,9 @@ function officeLight(){
  const night=1-dayLevel
  officeStrips.color.set(0xdadfe0).lerp(new T.Color(0xffe0b7),night)
 }
+localClock=clockFormat()
 officeLight();setInterval(officeLight,1000)
+window.addEventListener('office-language',()=>{localClock=clockFormat();officeLight()})
 // Low-profile suspended lights along the project tables. Recessed air returns over the aisle.
 for(let x=-20;x<=20;x+=10){
  for(const z of [podZ(x/10+2,0),podZ(x/10+2,1)]){
@@ -1335,7 +1338,7 @@ function activate(s){
  if(s.type==='tube')return rideTube()
  if(s.type==='privateLift')return privateLift(!insidePH(cam.position.x))
  if(s.type==='annex'){
-  if(s.mode==='meeting')return toolsUI.open('meeting',building.floor())
+  if(s.mode==='meeting')return toolsUI.open('meeting',$('#openProjects').dataset.key)
   return company.show(s.mode,'')
  }
  if(s.type==='radio')return company.show('radio','')
@@ -1356,7 +1359,7 @@ function activate(s){
  activate(s)
  })
  }
- if(s.type==='locked'||s.type==='panorama')return company.show('lift')
+ if(s.type==='locked'||s.type==='panorama')return company.show('lift',undefined,true)
  if(s.type==='elevator'){
  if(cam.position.z>2.3)return say('请退后一步')
  for(const door of liftDoors)door.open=!door.open
@@ -2821,7 +2824,7 @@ function updateExecutive(){
   const list=i?flows.map(j=>[j.project,j.lines.at(-1)?.role||'等待派发']):issues.map(t=>[t.project.name,t.provider+' · '+t.status])
   list.slice(0,4).forEach(([k,v],j)=>{line(k,310+j*95,31);line(tr(v),349+j*95,25,'#c7c7cc')})
   if(!list.length)line(tr(i?'暂无运行中的流程':'暂无待处理事项'),332,29)
-  line(tr(i?'查看运营中心   ↗':'查看审批与异常   ↗'),670,29)
+  line(tr(i?'查看运营中心   ↗':'查看待处理   ↗'),670,29)
   mat.map.needsUpdate=true
  }
 }
@@ -3535,7 +3538,9 @@ function syncDecks(ms){
  nextDeckUpdate=ms+1800
  if(atrium.level===68)lobbyOak.color.copy(oakFloor.color)
  atrium.sync(building.directory(),taskBoard.all(),atrium.level,quality)
+ if(!tour.hidden)refreshFloorPicker()
 }
+window.addEventListener('office-typography',()=>{nextDeckUpdate=0})
 // Isolate switchable equipment from permanent building geometry when batching.
 for(const [id,pod] of pods.entries()){
  pod.id=id
@@ -3746,16 +3751,34 @@ drawer.addEventListener('keydown',e=>{
  drink.action.desk.stroke++
 })
 $('#state').onclick=()=>openPanel(true)
+$('#quickTask').onclick=()=>{
+ openPanel(true)
+ $('#newTask').click()
+}
+$('#attention').onclick=()=>{closeMenus();$('#openOps').click()}
 function closeMenus(except){
  for(const popup of popups)if(popup!==except)popup.open=false
+}
+const immersiveHint='按 F9 或 Esc 恢复界面'
+const immersiveControls=document.querySelectorAll('#immersiveMode,#immersiveHelp')
+function setImmersive(enabled){
+ immersive=enabled
+ document.body.classList.toggle('immersive',enabled)
+ for(const b of immersiveControls)b.setAttribute('aria-pressed',String(enabled))
+ localStorage.officeImmersive=enabled?'1':'0'
+ closeMenus()
+ if(enabled)say(immersiveHint)
+ else if(msg===immersiveHint)until=0
+}
+for(const b of immersiveControls){
+ b.setAttribute('aria-pressed',String(immersive))
+ b.onclick=()=>setImmersive(!immersive)
+ b.disabled=false
 }
 document.addEventListener('pointerdown',e=>closeMenus(e.target.closest('.pop')))
 for(const popup of popups)popup.addEventListener('toggle',()=>{
  if(popup.open){closeMenus(popup);unlock();keys.clear()}
 })
-$('#officeMore').addEventListener('click',e=>{
- if(e.target.closest('button')&&!e.target.closest('#graphics,#frameRate'))closeMenus()
-},true)
 $('#deskMore').addEventListener('click',e=>{if(e.target.closest('button'))closeMenus()})
 $('#close').onclick=()=>openPanel(false)
 // Inspect the real batched chassis without teleporting the player or changing the collision camera.
@@ -3805,8 +3828,25 @@ onkeydown=e=>{
  if(deskDialog.open)return
  if(transit){if(e.code==='Escape'){if(transit.finish)transit.finish();else transit=null}return}
  if(e.key==='Escape'&&pendingUse){pendingUse=null;return}
+ if(e.code==='F9'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing&&
+  drawer.hidden&&tour.hidden&&!exitShot&&!drink.stationView&&!document.querySelector('dialog[open]')&&
+  !e.target.closest?.('textarea,input,select,[contenteditable=true]')){
+  e.preventDefault()
+  if(!e.repeat)setImmersive(!immersive)
+  return
+ }
+ // Keep menu selection, scrolling and keyboard activation out of the game controls.
+ const popup=popups.find(p=>p.open)
+ if(popup&&e.key==='Escape'){
+  e.preventDefault();closeMenus();popup.querySelector('summary').focus({preventScroll:true});return
+ }
+ if(popup&&(e.key==='Tab'||popup.contains(e.target)&&(e.target.tagName==='SELECT'||e.key.length!==1||e.key===' ')))return
+ if(!tour.hidden&&tour.contains(e.target)&&e.key!=='Escape'&&(e.target.tagName==='SELECT'||e.key!=='m'&&e.key!=='M'))return
  if($('#vinyl').open)return
- if(e.key==='Escape'&&freeMouse&&!props.carried){freeMouse=false;return}
+ if(e.key==='Escape'&&freeMouse&&!props.carried){
+  freeMouse=false
+  if(!immersive||uiActive())return
+ }
  if($('#review').open)return reviews.keydown(e)
  if(projectDialog.open||$('#playback').open||$('#nativeGame').open)return
  if($('#projectsPanel').open)return
@@ -3873,7 +3913,7 @@ onkeydown=e=>{
  if(e.code==='KeyG')return toggleMeeting()
  if(meeting&&e.code==='KeyB')return
  if(e.code==='KeyB')return openDeskStyles()
- if(e.code==='KeyN'){badges.cycle();return}
+ if(e.code==='KeyN'){if(!immersive)badges.cycle();return}
  if(e.code==='KeyH'&&drink.gear){
  keys.add(e.code);inspectGear();return
  }
@@ -3926,7 +3966,12 @@ onkeydown=e=>{
  if(['KeyM','KeyR','Tab'].includes(e.code))endAction()
  else return
  }
- if(e.key==='Escape'){openPanel(false);$('#tour').hidden=true}
+ if(e.key==='Escape'){
+  if(immersive&&!e.repeat&&drawer.hidden&&tour.hidden&&!document.querySelector('dialog[open]')){
+   setImmersive(false);return
+  }
+  openPanel(false);$('#tour').hidden=true
+ }
  if(e.key==='Tab'&&!['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName)){e.preventDefault();openPanel(drawer.hidden);return}
  if(!drawer.hidden||$('#viewer').open)return
  if(e.code==='KeyE'&&!e.repeat)interact();if(e.code==='KeyM')$('#map').click()
@@ -4217,7 +4262,7 @@ function leaveMeeting(){
  if(!free(origin.x,origin.z,true))reset()
  document.body.classList.remove('gathered')
  for(const b of document.querySelectorAll('[data-meeting] span'))b.textContent='全员会议'
- $('#guide [data-meeting]').title='全员会议 G'
+ $('#returnMeeting').hidden=true
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=!drink.hasLead
  say('散会 · 返回办公室')
 }
@@ -4239,7 +4284,7 @@ function toggleMeeting(invited,project){
  else{cam.position.set(suiteX,1.58,meeting.count>5?5.54:3.56);yaw=0;pitch=.03}
  document.body.classList.add('gathered')
  for(const b of document.querySelectorAll('[data-meeting] span'))b.textContent='散会返回'
- $('#guide [data-meeting]').title='散会返回 G'
+ $('#returnMeeting').hidden=false
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=true
  say((invited?'项目会议 · '+project:'全员会议')+' · '+meeting.count+' 人　原会话继续运行')
 }
@@ -4428,7 +4473,7 @@ setInterval(()=>{if(!document.hidden&&$('#projectsPanel').open)refreshSeats()},2
 $('#leaveProjects').onclick=()=>$('#projectsPanel').close()
 function applyActivity(data){
  const token=JSON.stringify([data,!!busy,state.conversation,state.provider,state.project?.key,state.project?.name])
- if(token===previousActivity)return
+ if(!drink.reseatingFloor&&token===previousActivity)return
  localProject=data.local
  const roster=data.agents.slice(0,pool.length)
  const active=new Set(roster.map(a=>a.id))
@@ -4484,7 +4529,7 @@ function employeeLabels(){
  const visible=[],placed=[],point=new T.Vector3()
  const put=(node,value)=>{if(node.textContent!==value)node.textContent=value}
  function draw(){
- host.hidden=!mode||!drawer.hidden||!tour.hidden||!!drink.stationView||!!drink.inspect||!!drink.look||!!transit||!!document.querySelector('dialog[open]')
+ host.hidden=immersive||!mode||!drawer.hidden||!tour.hidden||!!drink.stationView||!!drink.inspect||!!drink.look||!!transit||!!document.querySelector('dialog[open]')
  if(host.hidden)return
  const view=drink.camera||cam,w=innerWidth,h=innerHeight,zoomed=drink.ads>.35
  visible.length=placed.length=0
@@ -4611,11 +4656,13 @@ $('#prompt').onclick=interact
 const tour=$('#tour'),routeButtons=[]
 const compass=$('#bearing'),locationName=$('#location'),meetingSize=$('#staffCount')
 let lastBearing,positionUpdate=0,privateBadge=0
+window.addEventListener('office-language',()=>{nextDeckUpdate=positionUpdate=0})
 function labelFloor(f){
  $('.floorTitle small').textContent='MANHATTAN   /   '+f.num+' F'
  $('#coFloor').textContent=f.num+'F · '+f.name
  $('#coFloor').hidden=!f.key
- $('#openProjects').dataset.key=f.key
+ // A suite belongs to its owner's project. A vacant gallery has no project.
+ $('#openProjects').dataset.key=f.project||(f.key?.startsWith('@')?'':f.key||'')
 }
 function locationIndex(){
  const {x,z}=cam.position
@@ -4662,7 +4709,56 @@ $('#map').onclick=()=>{
  unlock();closeMenus();tour.hidden=!tour.hidden;keys.clear()
  refreshMap()
 }
+for(const choice of [$('#quickPlaces'),$('#allPlaces')]){
+ choice.onclick=()=>{
+  for(const button of choice.parentElement.children)button.setAttribute('aria-pressed',String(button===choice))
+  $('#floorPlan').scrollTop=0
+ }
+}
+const floorJump=$('#floorJump')
+let floorOptions=''
+function refreshFloorPicker(){
+ if(!building)return
+ const list=building.directory()
+ const entries=[...list,{num:list.at(-1).num+1,key:'@roof',name:'老板私人楼层'}]
+ const stamp=JSON.stringify([currentLanguage(),entries.map(f=>[f.num,f.key,f.name])])
+ if(floorOptions!==stamp){
+  floorOptions=stamp
+  floorJump.replaceChildren(...entries.map(f=>{
+   const name=!f.key||f.key.startsWith('@')?tr(f.name):f.name
+   const option=new Option(f.num+'F  ·  '+name,f.key)
+   option.translate=false
+   return option
+  }))
+ }
+ floorJump.value=building.inPrivateOffice()?'@roof':building.floor()
+}
+// Map and project links are shortcuts. Only using a lift starts a ride.
+function jumpFloor(key){
+ if(transit||!building)return false
+ const roof=key==='@roof'
+ const f=roof?{num:building.topFloor(),key:'',name:'老板私人楼层'}:building.directory().find(f=>f.key===key)
+ if(!f||staff.exits.length||drink.air||drink.crawl||drink.stationView||props.carried){
+  say('请先结束当前动作再切换楼层')
+  return false
+ }
+ leaveMeeting();endAction();releaseControls();resetSight()
+ if(!roof&&!building.cross(f.num)){say('请先结束当前动作再切换楼层');return false}
+ tour.hidden=true;openPanel(false);resetHeight()
+ if(roof||insidePH(cam.position.x))skyOffice.close(roof)
+ if(roof){
+  cam.position.set(skyX-5.86,1.58,-1.33);yaw=0;pitch=.095
+ }else{
+  cam.position.set(landing.x,1.58,landing.z);yaw=Math.PI/2;pitch=-.06
+ }
+ cam.rotation.set(pitch,yaw,0,'YXZ')
+ target=null;travelSpeed=positionUpdate=nextShadow=0
+ labelFloor(f);updateLocation(performance.now())
+ return true
+}
+floorJump.onchange=()=>{if(!jumpFloor(floorJump.value))refreshFloorPicker()}
 function refreshMap(){
+ refreshFloorPicker()
  if(drink.traffic)refreshExcursions()
  const here=meeting?-2:locationIndex()
  $('#youAreHere').textContent='当前位置　'+locationLabel(here)
@@ -4673,7 +4769,7 @@ function refreshMap(){
   b.querySelector('strong').textContent=name
   b.title=name
   b.querySelector('small').textContent=seats?n+' / '+seats+' 工作中':'未启用'
-  b.classList.toggle('occupied',!!seats)
+  b.classList.toggle('occupied',zone===2&&drink.hasLead||staff.team.some(m=>m.reserved.zone===zone))
  }
  routeButtons.forEach((button,i)=>button.classList.toggle('here',i===here))
 }
@@ -4705,7 +4801,7 @@ for(const [name,x,z,y,angle] of routes){
  btn.onclick=()=>{
   if(transit)return
   leaveMeeting();tour.hidden=true;openPanel(false)
-  if(id===44&&!insidePH(cam.position.x))return privateLift(true,null,true)
+  if(id===44&&!insidePH(cam.position.x))return jumpFloor('@roof')
   if(id===43&&insidePH(cam.position.x)){
    resetHeight();cam.position.set(skyX,1.58,5.159);yaw=Math.PI;pitch=.228;target=null;return
   }
@@ -4726,6 +4822,8 @@ for(let i=0;i<zones.length;i++){
  button.dataset.index='0'+(i+1)
  $('#islands').append(button)
 }
+// Use the same live buttons for both views so a route can never go stale.
+for(const id of [36,40,37,30,31,44,6,9,18,32])routeButtons[id].dataset.quick=''
 // Keep navigation order separate from route IDs shared by seats and game walls.
 for(const [label,ids] of [
  ['中庭',[36,39,40,37,38,30]],['总部',[31,41,42,5,15,19]],['空中会所',[43,44,32,33,34,35]],['生活',[6,7,8,29,9]],['设施',[21,18,11,12,22,23]],
@@ -5586,10 +5684,47 @@ function effects(dt){
 }
 
 let transit=null,last=0,travelSpeed=0
-function privateLift(up,destination,command=false){
+// The cabin and slide own the camera, but the office keeps running. Use the
+// same clock and roster as the walking view without a second render pass.
+function drawTransit(ms,dt,view,kind){
+ const t=ms/1000
+ syncDecks(ms)
+ view.aspect=cam.aspect;view.updateProjectionMatrix()
+ roomVisibility(view)
+ skyOffice.tick(t,view,atrium.top+1)
+ atrium.visibleFrom(view)
+ const previous=drink.camera
+ drink.camera=view
+ try{
+  props.tick(t,dt,view,quality)
+  hardware.update(view,dt)
+  world?.tick(t,dt,view,quality,0)
+  drawRig.transitFrame(view,t,dt,busy||['wait','error','report'].includes(drink.workPhase),kind)
+  if(ms>=nextShadow){
+   renderer.shadowMap.needsUpdate=true;nextShadow=ms+[800,180,80][quality]
+  }
+  renderer.render(scene,view)
+  window.officeFrame?.(ms)
+ }finally{drink.camera=previous}
+}
+function rideLabel(level,name){
+ const text=level+'F · '+tr(name)
+ if(locationName.textContent!==text)locationName.textContent=text
+}
+function privateLift(up,destination){
  if(transit||meeting||drink.air||drink.crawl||drink.action||staff.exits.length)return say('请先结束当前动作再乘电梯')
  const panel=$('#liftTrip'),view=cam.clone(),carried=drink.gear?.item
  const from=atrium.level,roof=building.topFloor(),to=destination?.num??from
+ const change=!up&&destination?building.crossing(to):null
+ if(destination&&!change)return say('请先结束当前动作再切换楼层')
+ let switched=false
+ function switchCabin(){
+  if(switched)return
+  switched=true
+  change?.()
+  labelFloor(up?{num:roof,key:'',name:'老板私人楼层'}:building.directory().find(f=>f.num===atrium.level))
+  privateBadge=up?roof:0
+ }
  releaseControls();resetSight();resetHeight();roomVisibility(cam)
  drink.avatar.visible=false
  if(carried)carried.visible=false
@@ -5605,29 +5740,34 @@ function privateLift(up,destination,command=false){
   if(carried)carried.visible=true
   drink.avatar.visible=true
   const [x,z]=skyOffice.close(up)
-  const ok=up||!destination||building.cross(to)
-  cam.position.set(command?skyX-5.86:x,1.58,command?-1.33:z)
-  yaw=0;pitch=command?.095:-.092
+  switchCabin()
+  cam.position.set(x,1.58,z)
+  yaw=0;pitch=-.092
   positionUpdate=nextShadow=0;target=null
   panel.close()
-  say(up?'已抵达老板私人楼层':ok?'已返回 '+to+'F':'目标楼层已变更，返回原楼层')
+  updateLocation(performance.now())
+  say(up?'已抵达老板私人楼层':'已返回 '+to+'F')
  }
- transit=ms=>{
+ transit=(ms,dt)=>{
   const done=skyOffice.ride(up,(ms-start)/1000,view,roof)
-  view.aspect=cam.aspect;view.updateProjectionMatrix()
-  renderer.render(scene,view)
+  cam.position.copy(view.position)
+  if(insidePH(view.position.x)===up)switchCabin()
+  rideLabel(building.level(),'私人电梯')
+  drawTransit(ms,dt,view,'private')
   if(done)finish()
  }
  transit.finish=finish
 }
-function rideElevator(from,to,panel,arrive){
+function rideElevator(from,to,panel,pass,arrive){
  drink.traffic?.cancel('lift')
  const begin=performance.now(),view=cam.clone()
  const carried=drink.gear?.item
  releaseControls();resetSight();roomVisibility(cam)
  drink.avatar.visible=false
  if(carried)carried.visible=false
- let focus=from,done=false
+ $('#prompt').hidden=reticle.hidden=true
+ $('#employeeLabels').hidden=true
+ let done=false
  const list=building.directory()
  panel.oncancel=e=>{e.preventDefault();finish()}
  function finish(){
@@ -5641,22 +5781,17 @@ function rideElevator(from,to,panel,arrive){
   cam.position.set(landing.x,1.58,landing.z)
   yaw=Math.PI/2;pitch=-.06
   nextShadow=positionUpdate=0
+  updateLocation(performance.now())
   say('已到达 '+to+'F · 观光电梯')
  }
- transit=ms=>{
+ transit=(ms,dt)=>{
   const elapsed=Math.max(0,ms-begin)/1000
-  const result=atrium.lift.ride(from,to,elapsed,view)
-  const next=Math.round(result.current)
-  if(next!==focus){
-   focus=next
-   atrium.sync(list,taskBoard.all(),focus,quality)
-  }
+  const result=atrium.lift.ride(from,to,elapsed,view,pass)
+  const next=atrium.level
+  rideLabel(next,'观光电梯')
   const text=next+'F   '+(from<to?'↑':'↓')+'   '+to+'F  '+(list.find(f=>f.num===to)?.name||'')+'     ·     Esc 跳过'
   if(text!==panel.textContent)panel.textContent=text
-  view.aspect=cam.aspect;view.updateProjectionMatrix()
-  atrium.visibleFrom(view)
-  drink.traffic?.tick(ms/1000,view,'lift')
-  renderer.render(scene,view)
+  drawTransit(ms,dt,view,'lift')
   if(result.done)finish()
  }
  transit.finish=finish
@@ -5666,7 +5801,8 @@ function rideTube(){
  drink.traffic?.cancel('slide')
  const start=cam.position.clone(),initialYaw=yaw,initialPitch=pitch
  start.y+=atrium.stairs.height
- if(!building.cross(68))return say('暂时无法滑行，请先结束当前互动')
+ const toLobby=building.crossing(68)
+ if(!toLobby)return say('暂时无法滑行，请先结束当前互动')
  releaseControls();resetSight();resetHeight()
  // Keep the held item clear of the tube. Third person follows a separate dolly.
  const carried=drink.gear?.item
@@ -5678,11 +5814,15 @@ function rideTube(){
  const delta=Math.atan2(Math.sin(initialYaw),Math.cos(initialYaw))
  const leadIn=.28+Math.min(.38,start.distanceTo(entry.position)*.18+Math.abs(delta)*.08)
  const begin=performance.now()
- // Leave the interactive camera at the exit to reserve a clear landing.
- cam.position.copy(landing.position)
- yaw=landing.yaw;pitch=0
- cam.rotation.set(pitch,yaw,0,'YXZ')
+ function reachLobby(){
+  if(atrium.level===68)return
+  toLobby()
+  cam.position.copy(landing.position)
+  yaw=landing.yaw;pitch=0
+  cam.rotation.set(pitch,yaw,0,'YXZ')
+ }
  function finish(){
+  reachLobby()
   transit=null
   keys.clear()
   if(carried)carried.visible=true
@@ -5693,24 +5833,28 @@ function rideTube(){
    if(free(x,landing.position.z,true)){cam.position.x=x;break}
   }
   positionUpdate=0;nextShadow=0;travelSpeed=0
+  updateLocation(performance.now())
   say('抵达 68F · 中庭')
  }
  $('#prompt').hidden=reticle.hidden=true
  $('#employeeLabels').hidden=true
  $('#note').textContent='69F → 68F　·　Esc 跳过滑行'
- locationName.textContent='中庭滑梯'
- transit=ms=>{
+ rideLabel(69,'滑梯入口')
+ transit=(ms,dt)=>{
   const elapsed=Math.max(0,(ms-begin)/1000)
   const mix=T.MathUtils.smootherstep(elapsed,0,leadIn)
   const u=T.MathUtils.clamp((elapsed-leadIn)/duration,0,1),a=pose(u)
   view.aspect=cam.aspect
   view.fov=cam.fov+10*Math.sin(Math.PI*u)**2;view.updateProjectionMatrix()
+  // Use the sliding surface, not the third-person camera, as the sensor.
+  if(atrium.level===69&&atrium.tube.bed(u).y-.62<=stairs.height/2)reachLobby()
+  const offset=(68-atrium.level)*stairs.height
   view.position.lerpVectors(start,a.position,mix)
+  view.position.y+=offset
   view.rotation.set(a.pitch+initialPitch*(1-mix),a.yaw+delta*(1-mix),a.roll,'YXZ')
-  if(drink.third)atrium.tube.rider(drink.avatar,u,0,view)
-  atrium.visibleFrom(view)
-  drink.traffic?.tick(ms/1000,view,'slide')
-  renderer.render(scene,view)
+  if(drink.third)atrium.tube.rider(drink.avatar,u,offset,view)
+  rideLabel(atrium.level,'中庭滑梯')
+  drawTransit(ms,dt,view,'slide')
   if(u===1)finish()
  }
  transit.finish=finish
@@ -5885,7 +6029,10 @@ function frame(ms){
  tickMeeting(ms)
  if((document.pointerLockElement===canvas||freeMouse)&&uiActive()){unlock();freeMouse=false;pressed=aimHeld=false}
  if(deskDialog.open){last=ms;previewDesk();return}
- if(transit){last=ms;transit(ms);return}
+ if(transit){
+  const elapsed=Math.max(0,Math.min((ms-last)/1000,.05))
+  last=ms;transit(ms,elapsed);return
+ }
  if(projectDialog.open||$('#playback').open||$('#nativeGame').open){last=ms;return}
  const dt=Math.max(0,Math.min((ms-last)/1000,.05)),t=ms/1000;last=ms
  syncDecks(ms)
@@ -6035,12 +6182,23 @@ function frame(ms){
  const facility=deviceOf(target)
  const occupying=facility?.occupant?.name||(leadOn(facility)?drink.leadName||'Alex':'')
  if(target)$('#prompt').lastChild.textContent='　'+(pendingUse?'正在让出位置…':occupying?'优先使用 · '+(target.machine?.name||target.name)+'　/　'+occupying+' 让位':target.name==='Alex'?(drink.hasLead?'与'+(drink.leadName||'陈致远 · Alex')+' 对话　/　I 查验':'打开工作台　/　I 查验'):target.name)
- $('#note').textContent=drink.action?message:attack?.primed&&!attack.done&&pressed?gearHint(attack.held):ms<until?msg:drink.crawl?'桌下低姿 · S 后退离开':bay&&!drink.air&&!drink.gear?'对准桌左侧空位 · C + W 钻入 · 空格 + W 跳上':drink.gear?gearHint(drink.gear):!meeting&&drawRig.away?(drink.leadName||'Alex')+'  /  '+drawRig.status:''
- if(ms>=until&&!meeting&&!drink.gear&&!drink.action&&!drink.kind&&!drink.air&&!drink.crawl&&!drink.stairs){
-  const hint=props.hint()
-  if(hint)$('#note').textContent=hint
+ // Keep transient action feedback and nearby affordances, but omit passive HUD tips.
+ let hint=''
+ if(drink.action)hint=message
+ else if(attack?.primed&&!attack.done&&pressed)hint=gearHint(attack.held)
+ else if(ms<until)hint=msg
+ else if(drink.crawl)hint='桌下低姿 · S 后退离开'
+ else if(!immersive){
+  if(bay&&!drink.air&&!drink.gear)hint='对准桌左侧空位 · C + W 钻入 · 空格 + W 跳上'
+  else if(drink.gear)hint=gearHint(drink.gear)
+  else if(!meeting&&drawRig.away)hint=(drink.leadName||'Alex')+'  /  '+drawRig.status
  }
- if(caseDesk&&!props.carried)$('#note').textContent='F　近看机箱'+($('#note').textContent?'　·　'+$('#note').textContent:'')
+ if(ms>=until&&!meeting&&!drink.gear&&!drink.action&&!drink.kind&&!drink.air&&!drink.crawl&&!drink.stairs){
+  hint=props.hint()||hint
+ }
+ if(caseDesk&&!props.carried)hint='F　近看机箱'+(hint?'　·　'+hint:'')
+ const note=$('#note')
+ if(note.textContent!==hint)note.textContent=hint
  if(drink.arrival&&drawer.hidden&&tour.hidden){
   $('#prompt').hidden=false
   $('#prompt').lastChild.textContent=agentWaiting(drink.reporter)?'　处理 '+(visit?.m?.name||drink.leadName||'Alex')+' 的求助':'　查收 '+(visit?.m?.name||drink.leadName||'Alex')+' 的工作汇报'
@@ -6162,7 +6320,11 @@ function paintOutputs(){
 // conversation the user is reading. Other jobs use regular movable seats.
 $('#dismiss').onclick=()=>$('#viewer').close()
 replan()
+let floorsReady=false
 taskBoard=taskPanel(data=>{
+ // Coalesce session events into the very next rendered frame, including transit.
+ nextDeckUpdate=0
+ drink.traffic?.invalidate()
  const last=state,connected=online
  online=data.online;drink.connected=online
  state=data.state
@@ -6177,10 +6339,10 @@ taskBoard=taskPanel(data=>{
  if(data.local)applyActivity({local:data.local,agents:data.agents})
  updateExecutive()
  if(fixed.provider!==(state.provider||'Codex'))markDesk(fixed,null,state.project||localProject)
- $('#tally').textContent=online?data.count+' / '+data.total+' 工作中':'连接中断'
+ const tally=$('#tally'),count=data.count+' / '+data.total
+ if(tally.dataset.count!==count)tally.dataset.count=count
+ tally.textContent=online?count+' 工作中':'连接中断'
  $('#state').dataset.online=String(online)
- $('#attention').hidden=!online||!data.issues
- $('#attention').textContent=data.issues?data.issues+' 需关注':''
  for(const m of staff.team)if(m.live){
   const task=taskBoard.get(m.live)
   if(!task)continue
@@ -6196,6 +6358,10 @@ taskBoard=taskPanel(data=>{
  peopleUI?.sync()
  company?.sync()
  exchange?.collect(data.snapshot)
+ if(!floorsReady&&data.snapshot){
+  floorsReady=true
+  window.dispatchEvent(new Event('office-floors-ready'))
+ }
  if($('#welcome').open)window.dispatchEvent(new Event('office-sessions'))
  if(last.terminal!==state.terminal||last.patch!==state.patch||last.display!==state.display)return paintOutputs()
  if(connected!==online||last.id!==state.id||last.behavior!==state.behavior||last.stream!==state.stream||last.messages?.at(-1)?.text!==state.messages?.at(-1)?.text||last.status!==state.status||last.log!==state.log||last.revision!==state.revision||last.answer!==state.answer||last.image?.url!==state.image?.url)paintOutputs()
@@ -6344,6 +6510,10 @@ const currentSeats=()=>[
 building=premises({scene,renderer,staff,cam,box,oval,oakFloor,roomPaint,wall,bounce,ceilingLights,limits,free,
  inPrivateOffice:()=>insidePH(cam.position.x),privateLift,
  board:taskBoard,doors:liftDoors,seats:currentSeats,ride:rideElevator,
+ scopeFloor(f){
+  drink.reseatingFloor=true
+  try{taskBoard.scope(f.project||f.key,f.owner)}finally{drink.reseatingFloor=false}
+ },
  changeLevel(f){atrium.change(f.num);drink.floor=f.num;interiors.change(f);nextDeckUpdate=0;target=null;positionUpdate=0;nextShadow=0},
  checkTrip:()=>!meeting&&!drink.action&&!drink.air&&!drink.crawl&&!drink.stationView,
  enter(){
@@ -6383,10 +6553,9 @@ window.addEventListener('office-session',e=>{
 })
 window.addEventListener('project-trip',e=>{
  if(!drawer.hidden)openPanel(false)
- const floor=building.floors([...taskBoard.projects(),...taskBoard.all().map(t=>t.project)]).find(f=>f.key===e.detail)
- if(floor&&floor.key!==building.floor())try{building.travel(floor)}catch(err){say(err.message)}
+ if(building.inPrivateOffice()||e.detail!==building.floor())jumpFloor(e.detail)
 })
-company=director(taskBoard,{...building,say,seats:currentSeats,
+company=director(taskBoard,{...building,say,seats:currentSeats,jumpFloor,
  destinations:destinations.map(([name],i)=>({name,go:()=>routeButtons[32+i].click()})),
  request(id){
   if(drink.reporter===id&&visit?.status===taskBoard.get(id)?.status)return
@@ -6404,7 +6573,8 @@ company=director(taskBoard,{...building,say,seats:currentSeats,
  prepare(){closeMenus();keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
  show(id){openPanel(true);taskBoard.select(id)},recruit:peopleUI.recruit,
  binding:reviews.binding,play:reviews.play,pin:reviews.pin})
-window.dispatchEvent(new CustomEvent('office-ready',{detail:{all:taskBoard.all,open(fresh){if(fresh)taskBoard.select();openPanel(true)}}}))
+$('#quickTask').disabled=false
+window.dispatchEvent(new CustomEvent('office-ready',{detail:{projects:{people:peopleUI,tools:toolsUI},all:taskBoard.all,open(fresh){if(fresh)taskBoard.select();openPanel(true)}}}))
 // A dossier is scoped to a project identity, never a seat number.
 function createReview(){
  const dialog=$('#review'),playback=$('#playback'),wallSelection=new Map(),pins=new Map()
@@ -6524,7 +6694,11 @@ function createReview(){
  archiveScreen(catalog(fixed.projectKey))
  if(!state.log&&!state.image&&!state.source&&!state.answer)paintOutputs()
  const buttons=routeButtons,layout=assignments()
+ // Reserve one shortcut for an actual playable project. With no game, offer the meeting room.
+ const game=layout.findIndex(p=>playable(p.key))
+ buttons[32].toggleAttribute('data-quick',game===-1)
  for(const w of walls3D){
+ buttons[24+w.studio].toggleAttribute('data-quick',w.studio===game)
  const i=w.studio,p=layout[i],linked=playable(p.key),build=buildsByKey.get(p.key)
  const pinned=taskBoard?.get(pins.get(i))
  const photo=pinned?(pinned.image||pinned.delivery?.image||pinned.messages?.findLast(m=>m.image)?.image):catalog(p.key).find(r=>r.url)

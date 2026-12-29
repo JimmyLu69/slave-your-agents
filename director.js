@@ -227,7 +227,10 @@ export function director(board,api){
   query.setAttribute('aria-label','搜索会话')
   const filter=pick('coFilter',[['all','全部状态'],['risk','需关注'],['busy','运行中'],['idle','空闲']])
   filter.setAttribute('aria-label','会话状态')
-  const bar=line(query,filter,count,action('发广播',()=>show('radio')),action('打开手机',()=>show('phone')))
+  const bar=line(query,filter,count,action('打开任务看板',()=>{
+   dialog.close()
+   window.dispatchEvent(new CustomEvent('office-projects',{detail:{key}}))
+  }))
   body.append(cards,workflows,bar,list)
   function search(){
    const q=query.value.trim().toLowerCase(),tasks=all()
@@ -599,7 +602,7 @@ export function director(board,api){
     }))
     if(chief)tools.append(action('去主管办公室',()=>{
      valid();const f=suites().find(f=>f.owner===t.id)
-     if(f&&api.floor()!==f.key){api.travel(f);dialog.close()}
+     if(f&&api.floor()!==f.key&&api.jumpFloor(f.key))dialog.close()
     },'ink'))
     const card=block(row,el('p','完成 '+done+'　失败 '+failed+'　返工 '+rework+'　年度奖金 '+points+' 积分','coExcerpt'),tools)
     card.dataset.member=t.id
@@ -607,20 +610,24 @@ export function director(board,api){
    }
   }
  }
- function floors(){
+ function floors(physical){
   suites()
   const list=api.directory()
   const upstairs=api.inPrivateOffice()
   body.append(block(line(el('strong',list.at(-1).num+1+'F　老板私人楼层'),el('small','全景办公室 · 公司指挥中心'),
-   action(upstairs?'返回办公区':'乘私人电梯',()=>{dialog.close();api.privateLift(!upstairs)},'ink'))))
+   action(upstairs?'返回办公区':physical?'乘私人电梯':'切换楼层',()=>{
+    if(physical){dialog.close();api.privateLift(!upstairs)}
+    else if(api.jumpFloor(upstairs?'':'@roof'))dialog.close()
+   },'ink'))))
   body.append(el('p','68F 为总部。东侧观光电梯可直达项目层，西侧旋转楼梯可逐层步行。装饰按楼层保存，切换楼层不会中断会话。','coHint'))
   body.append(line(el('strong','空中会所'),...api.destinations.map(d=>action(d.name,()=>{dialog.close();d.go()}))))
   for(const f of list){
    const ts=board.all().filter(t=>f.owner?t.id===f.owner:!f.key||f.key===t.project.key)
    body.append(block(line(el('strong',f.num+'F　'+f.name),el('small',ts.length+' 人 · '+ts.filter(t=>t.busy).length+' 人工作中'),
-    action(!upstairs&&api.floor()===f.key?'当前楼层':'乘电梯',()=>{
+    action(!upstairs&&api.floor()===f.key?'当前楼层':physical?'乘电梯':'切换楼层',()=>{
      if(!upstairs&&api.floor()===f.key)return
-     api.travel(f);dialog.close()
+     if(physical){api.travel(f);dialog.close()}
+     else if(api.jumpFloor(f.key))dialog.close()
     },!upstairs&&api.floor()===f.key?'':'ink'))))
   }
  }
@@ -645,7 +652,9 @@ export function director(board,api){
   scene.onSelect=id=>target.value=id
   clean=scene.close
  }
- function show(next,preferred){
+ let usingLift=false
+ function show(next,preferred,physical=false){
+  usingLift=next==='lift'&&physical
   clean();clean=paint=()=>{};page=next;note('')
   const ps=projects()
   const any=!['lead','chain','interview','handoff'].includes(page)
@@ -665,17 +674,20 @@ export function director(board,api){
   $('coTitle').textContent=pages[page]
   body.replaceChildren()
   if(!dialog.open){api.prepare();dialog.showModal()}
-  const actions={overview,lead:pipeline,chain:pipeline,handoff,watch,team,finance,radio,interview,cctv,decor,lift:floors,gallery,report:finance,phone}
+  nav.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})
+  const actions={overview,lead:pipeline,chain:pipeline,handoff,watch,team,finance,radio,interview,cctv,decor,lift:()=>floors(usingLift),gallery,report:finance,phone}
   actions[page]();paint();body.scrollTop=0
  }
  const sections=[
-  ['概览',['overview','watch','finance','report']],
-  ['团队',['interview','team','radio','phone']],
-  ['协作',['lead','chain','handoff','gallery']],
-  ['空间',['lift','cctv','decor']]
+  ['概览',['overview','watch','radio','phone']],
+  ['协作',['lead','chain','handoff']],
+  ['空间',['lift','gallery','cctv','decor']],
+  ['高级管理',['interview','team','finance','report']]
  ]
  for(const [title,ids] of sections){
   const section=el('details','','sessionGroup')
+  // Keep a single group expanded, including when a shortcut opens a page directly.
+  section.name='company-navigation'
   section.append(el('summary',title))
   for(const id of ids){
    const b=action(pages[id],()=>show(id));b.dataset.page=id;section.append(b)
@@ -683,7 +695,7 @@ export function director(board,api){
   nav.append(section)
  }
  project.onchange=()=>show(page,project.value)
- $('coRefresh').onclick=()=>show(page)
+ $('coRefresh').onclick=()=>show(page,undefined,usingLift)
  $('coExit').onclick=()=>dialog.close()
  dialog.onclose=()=>{clean();clean=paint=()=>{};save()}
  $('coRunning').onclick=()=>show('overview','')

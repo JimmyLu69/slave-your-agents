@@ -14,7 +14,7 @@ export function phaseName(t){return stageNames[t?.behavior||phaseOf(t)]}
 // A loaded archive is not a new completion, and an idle/disconnected worker
 // does not imply success. Keep reports readable beyond the brief gesture.
 export function workHistory(){
- const seen=new Map(),alerts=new Map()
+ const seen=new Map(),alerts=new Map(),priority={wait:0,error:1,done:2}
  function update(tasks,now){
   const current=new Set()
   for(const t of tasks){
@@ -30,7 +30,7 @@ export function workHistory(){
    if(alerts.get(t.id)?.until<=now)alerts.delete(t.id)
   }
   for(const id of seen.keys())if(!current.has(id)){seen.delete(id);alerts.delete(id)}
-  return [...alerts].sort((a,b)=>Number(a[1].phase==='done')-Number(b[1].phase==='done')).map(([id])=>id)
+  return [...alerts].sort((a,b)=>priority[a[1].phase]-priority[b[1].phase]).map(([id])=>id)
  }
  return {update,dismiss:id=>alerts.delete(id)}
 }
@@ -93,11 +93,13 @@ export function taskPanel(change,seatName){
   if(!r.ok)throw Error(id||'招聘失败')
   return id
  }
- let selected='',providers={},online=false,lead='',lastRows='',view='messages'
+ let selected='',draftRequested=false,providers={},online=false,lead='',lastRows='',view='messages'
  const get=id=>owned.get(id)||(!hidden.has(id)?external.get(id):undefined)
  const all=()=>[...owned.values(),...[...external.values()].filter(t=>!hidden.has(t.id))]
  const project=()=>get(selected)?.project||projects.get(workspace.value)?.project
  function select(id=''){
+  // A late discovery result must not turn a new draft into a reply.
+  draftRequested=!id
   if(selected!==id){
    drafts.set(selected,input.value)
    selected=id
@@ -128,6 +130,7 @@ export function taskPanel(change,seatName){
  function list(){
   const items=all(),groups=new Map(),counts={all:0,work:0,idle:0,issue:0}
   const query=$('#agentSearch').value.trim().toLowerCase()
+  $('#agentList').hidden=!items.length&&!query&&filter==='all'
   for(const t of items){
    const kind=group(t)
    if(query&&![t.provider,t.project.name,t.model,t.ref,who(t),brief(t),t.answer,...(t.messages||[]).map(m=>m.text)].some(v=>v?.toLowerCase().includes(query)))continue
@@ -141,6 +144,7 @@ export function taskPanel(change,seatName){
    const key=b.dataset.status
    if(!b.firstElementChild)b.replaceChildren(({all:'全部',work:'工作中',idle:'空闲',issue:'需关注'})[key],element('span',''))
    if(b.lastChild.textContent!==String(counts[key]))b.lastChild.textContent=counts[key]
+   b.hidden=key!=='all'&&key!==filter&&!counts[key]
    b.setAttribute('aria-pressed',String(key===filter))
   }
   $('#taskCount').textContent=!online?'服务离线':syncProblem?'外部会话同步失败':''
@@ -253,6 +257,7 @@ export function taskPanel(change,seatName){
   const available=providers[name]
   const queueOnly=task?.mode==='queue',background=task?.mode==='background'
   const queued=queueOnly||task?.mode==='editor'||task?.number&&name!=='Codex'
+  $('#newTask').hidden=newTask
   $('#dispatch').hidden=!newTask
   $('#run').hidden=!newTask
   $('#run').disabled=disabled||!available||!workspace.value
@@ -340,7 +345,7 @@ export function taskPanel(change,seatName){
    task?.mode==='opencode'?'向本机 OpenCode 服务的原会话发送请求，执行进度和回复见原客户端。':
    task?.control?'消息会直接发到原 Codex 会话。':
    !available?'未检测到 '+name+'，请检查本机 CLI 或 API 配置。':
-   ({Codex:'可在执行中追加指令，中断后可继续。',Claude:'使用本机 Claude 会话，执行中追加的指令将排队。',Antigravity:'使用本机 agy，按会话 ID 继续。没有 ID 时使用近期记录。',DeepSeek:'仅向 DeepSeek 发送此会话文字，按账户计费，无文件操作。'})[name]||'通过本机 ACP 会话执行。运行中追加会排队，授权请求请在「审批与异常」处理。'
+   ({Codex:'可在执行中追加指令，中断后可继续。',Claude:'使用本机 Claude 会话，执行中追加的指令将排队。',Antigravity:'使用本机 agy，按会话 ID 继续。没有 ID 时使用近期记录。',DeepSeek:'仅向 DeepSeek 发送此会话文字，按账户计费，无文件操作。'})[name]||'通过本机 ACP 会话执行。运行中追加会排队，授权请求请前往「待处理」。'
   if(waiting||task?.tempJob)$('#agentInfo').textContent=''
   transcript(task)
   const image=task?.image
@@ -349,9 +354,10 @@ export function taskPanel(change,seatName){
   $('#output').onclick=()=>showImage(image,task?.answer||'')
  }
  const history=workHistory(),inbox=$('#officeReports')
- let noticeKey=''
+ let noticeKey='',expandedAlerts=false
  function reports(ids){
-  const items=ids.slice(0,3).map(id=>{
+  if(ids.length<2)expandedAlerts=false
+  const items=(expandedAlerts?ids:ids.slice(0,1)).map(id=>{
    const task=get(id),phase=phaseOf(task)
    const headline=(who(task)||task.provider)+' · '+task.project.name
    const last=task.messages?.at(-1)
@@ -373,14 +379,25 @@ export function taskPanel(change,seatName){
     $('#agentSearch').value='';filter='all'
     if(phase==='wait'&&get(id)?.approvals?.length)$('#openOps').dispatchEvent(new CustomEvent('approval',{detail:id}))
     else{$('#state').click();select(id)}
-    history.dismiss(id);sync()
+    expandedAlerts=false;history.dismiss(id);sync()
    }
    if(!inbox.childElementCount)open.append(element('kbd','','J'))
    close.setAttribute('aria-label','收起提醒')
    close.onclick=()=>{history.dismiss(id);sync()}
    card.append(open,close);inbox.append(card)
   }
-  if(ids.length>3)inbox.append(element('small','','另有 '+(ids.length-3)+' 条提醒'))
+  if(ids.length>1){
+   const more=element('button','reportMore',expandedAlerts?'收起提醒':ids.length+' 条提醒')
+   more.setAttribute('aria-expanded',String(expandedAlerts))
+   more.onclick=()=>{
+    expandedAlerts=!expandedAlerts
+    // Same count, different IDs: read the current queue when expanding.
+    reports(history.update(all(),performance.now()))
+    inbox.scrollTop=0
+    inbox.querySelector('.reportMore')?.focus({preventScroll:true})
+   }
+   inbox.append(more)
+  }
  }
  let floorKey='',suiteOwner=''
  function sync(snapshot=false){
@@ -416,7 +433,7 @@ export function taskPanel(change,seatName){
    syncProblem=false
    external.clear()
    for(const a of data.agents)external.set(a.id,a)
-   if(firstScan&&!selected&&!input.value&&!owned.size&&all().length)select((all().find(active)||all()[0]).id)
+   if(firstScan&&!draftRequested&&!selected&&!input.value&&!owned.size&&all().length)select((all().find(active)||all()[0]).id)
    firstScan=false
    sync()
   }catch{
@@ -536,7 +553,7 @@ export function taskPanel(change,seatName){
     opt.title=p.cwd;return opt
    }))
    if(projects.has(old))workspace.value=old
-   if(!selected&&!input.value&&packet.tasks.length)select((packet.tasks.find(active)||packet.tasks.at(-1)).id)
+   if(!draftRequested&&!selected&&!input.value&&packet.tasks.length)select((packet.tasks.find(active)||packet.tasks.at(-1)).id)
    scan()
   }
   if(packet.flow)remember(packet.flow)
@@ -573,7 +590,7 @@ export function taskPanel(change,seatName){
 export function management(board,tools,scene){
  const dialog=$('#ops'),scope=$('#opsProject'),list=$('#opsList'),detail=$('#opsDetail')
  let view='issues',selected='',signature='',initialized=false
- const last=new Map(),deliveries=new Map()
+ const last=new Map(),deliveries=new Map(),updating=new Set()
  const node=(tag,value,cls)=>{
   const el=document.createElement(tag)
   if(value!=null)el.textContent=value
@@ -589,32 +606,57 @@ export function management(board,tools,scene){
  const identify=t=>[board.who(t),t.provider,t.ref||t.number&&'#'+t.number].filter(Boolean).join(' · ')
  const round=t=>t.round||t.turnKey||t.endedAt||t.version||t.messages?.findLast(m=>m.role==='user')?.at||t.startedAt||t.updatedAt
  const request=t=>t.messages?.findLast(m=>m.role==='user')?.text||t.current||t.title
+ const current=(t,r)=>!!t&&t.project.key===r.project.key&&round(t)===r.ref&&t.status==='已完成'&&!active(t)
+ const reviewable=(t,r)=>current(t,r)&&tools.reviewable(t)
+ const recordKey=(t,ref)=>JSON.stringify([t.project.key,t.id,ref])
+ const newest=(a,b)=>(b.at||0)-(a.at||0)
  function collect(t,fresh){
   const d=t.delivery
   if(!d&&t.status!=='已完成')return
   const ref=d?.round??round(t)
   if(!ref)return
-  const key=t.id+'/'+ref,previous=deliveries.get(key)
+  const key=recordKey(t,ref),previous=deliveries.get(key)
   if(previous){
    if(ref===round(t)&&t.diff)previous.diff=t.diff
    return
   }
   const reply=t.messages?.findLast(m=>m.role==='assistant')
   const at=d?.at||t.endedAt||t.updatedAt
-  const record={key,id:t.id,ref,project:t.project,name:identify(t),at,
+  const record={kind:'delivery',key,id:t.id,ref,project:t.project,name:identify(t),at,
    request:d?d.request:request(t),answer:d?d.answer:t.answer||reply?.text,
    image:d?d.image:reply?.image,sharedImage:d?.sharedImage,
    patch:d?d.patch:t.patch,diff:ref===round(t)?t.diff:'',fresh}
   deliveries.set(key,record)
   if(fresh)scene.notify(t.id)
-  if(deliveries.size>80)deliveries.delete(deliveries.keys().next().value)
  }
- function issues(tasks){
-  return tasks.flatMap(t=>{
-   if(t.approvals?.length)return t.approvals.map(a=>({id:t.id,key:a.key,t,a,title:a.title}))
-   if(!['出错','等待确认','多个来源','已停止'].includes(t.status))return []
-   return [{id:t.id,key:t.id+'/'+t.status,t,title:t.status}]
-  })
+ // Keep the history tab and the action queue separate. An archived report
+ // remains readable, but never becomes an action against the next turn.
+ function pending(tasks){
+  const approvals=[],exceptions=[],reviews=[]
+  for(const t of tasks){
+   const ref=round(t),base={id:t.id,t,ref,project:t.project,at:t.updatedAt||t.endedAt}
+   if(t.approvals?.length){
+    for(const a of t.approvals)approvals.push({...base,a,kind:'approval',key:JSON.stringify(['approval',t.id,ref,a.key]),title:'待审批'})
+   }else if(['等待确认','出错','多个来源','已停止'].includes(t.status)){
+    const wait=t.status==='等待确认',target=wait?approvals:exceptions
+    target.push({...base,kind:wait?'approval':'issue',key:JSON.stringify(['status',t.id,ref,t.status]),title:t.status})
+   }else if(t.status==='已完成'){
+    const r=deliveries.get(recordKey(t,ref))
+    if(!r)continue
+    r.accepted=tools.accepted(t)
+    if(!r.accepted&&reviewable(t,r))reviews.push(r)
+   }
+  }
+  return [...approvals,...exceptions,...reviews.sort(newest)]
+ }
+ function updateInbox(){
+  const queue=pending(board.all()),n=queue.length
+  const top=$('#attention'),button=$('#openOps')
+  top.hidden=!board.connected()||!n
+  top.textContent=n?n+' 待处理':''
+  button.dataset.attention=String(!!n)
+  button.textContent='待处理'+(n?' · '+n:'')
+  if(dialog.open)render(queue)
  }
  const count=n=>n==null?'—':n.toLocaleString(currentLanguage())
  const price=n=>n==null?'—':n===0?'$0':n<.0001?'<$0.0001':'$'+n.toFixed(4)
@@ -678,13 +720,15 @@ export function management(board,tools,scene){
   box.append(node('small',title),node('pre',body))
   detail.append(box)
  }
- function showIssue({t,a}){
+ function showIssue({t,a,ref}){
   const actions=node('div',null,'ticketActions')
   if(a){
    section(a.title,a.detail||'客户端未提供请求内容')
    detail.append(node('p',a.allow?'允许只对本次请求生效。执行命令或修改文件前，请核对目标项目和内容。':'请求没有足够信息，或需要持续授权。这里仅可拒绝。'))
    const respond=async action=>{
     if(action==='allow'&&!window.confirm(tr('允许这一次操作？')+'\n'+identify(t)+' / '+t.project.name+'\n'+a.title))return
+    const live=board.get(t.id)
+    if(!live||round(live)!==ref||!live.approvals?.some(item=>item.key===a.key&&(action!=='allow'||item.allow)))return note('会话轮次已更新')
     for(const b of actions.children)b.disabled=true
     try{
      await board.send('decision',t.id,JSON.stringify({key:a.key,action}))
@@ -702,24 +746,42 @@ export function management(board,tools,scene){
   section('任务',request(t))
  }
  function showDelivery(r){
-  const t=board.get(r.id),current=t&&round(t)===r.ref&&t.status==='已完成'
+  const t=board.get(r.id),available=reviewable(t,r)
   const actions=node('div',null,'ticketActions')
-  if(current){
-   actions.append(btn(r.accepted?'撤销验收':'验收通过',()=>{
+  if(available){
+   const accept=!r.accepted
+   const button=btn(accept?'验收通过':'撤销验收',async()=>{
+    if(updating.has(r.key))return
     const latest=board.get(r.id)
-    if(!latest||round(latest)!==r.ref||latest.status!=='已完成')return note('会话轮次已更新')
-    r.accepted=!r.accepted
-    tools.reviewDelivery(latest,r.accepted)
-    scene.dismiss(r.id);render()
-   },'ink'))
-   if((t.number||t.control)&&!t.stopOnly&&!t.worker&&!r.accepted)actions.append(btn('打回返工',()=>{
+    if(!reviewable(latest,r)||tools.accepted(latest)===accept)return note('会话轮次已更新')
+    updating.add(r.key)
+    for(const b of actions.children)b.disabled=true
+    try{
+     if(latest.number){
+      const response=await fetch('/desk/project',{method:'POST',headers:{'Content-Type':'text/plain'},
+       body:JSON.stringify({action:'accept',key:r.project.key,ref:r.id+'/'+r.ref,accepted:accept}),signal:AbortSignal.timeout(15000)})
+      const result=await response.json()
+      if(!response.ok||!result.ok)throw Error(result.error||'操作失败')
+     }
+     // Keep this exact turn even if another one started during the request.
+     tools.reviewDelivery(latest,accept)
+     r.accepted=accept
+     if(current(board.get(r.id),r))scene.dismiss(r.id)
+     note(accept?'已验收':'已撤回验收')
+    }catch(e){note(e.message)}
+    finally{updating.delete(r.key);signature='';updateInbox()}
+   },'ink')
+   actions.append(button)
+   if((t.number||t.control)&&!t.stopOnly&&!t.worker&&accept)actions.append(btn('打回返工',()=>{
     const latest=board.get(r.id)
-    if(!latest||round(latest)!==r.ref||latest.status!=='已完成')return note('会话轮次已更新')
+    if(!reviewable(latest,r)||tools.accepted(latest))return note('会话轮次已更新')
     tools.rework(latest,'请根据以下验收意见返工：\n')
    }))
   }
   if(t)actions.append(btn('查看会话',()=>go(t.id)))
-  if(!current)actions.append(node('small','历史交付 · 原会话已离线或已进入新一轮'))
+  if(!current(t,r))actions.append(node('small','历史交付 · 原会话已离线或已进入新一轮'))
+  else if(!available)actions.append(node('small','本轮不能通过验收'))
+  if(updating.has(r.key))for(const b of actions.children)b.disabled=true
   detail.append(actions)
   section('本轮汇报',r.answer||'客户端没有提供本轮回复。')
   const photo=r.image||r.sharedImage
@@ -735,9 +797,9 @@ export function management(board,tools,scene){
   section('项目共享 Git 改动 · 可能包含其他进程的修改',r.diff)
   section('原始任务',r.request)
  }
- function render(){
+ function render(queue=pending(board.all())){
   if(!dialog.open)return
-  const all=board.all(),items=[...deliveries.values()].sort((a,b)=>(b.at||0)-(a.at||0))
+  const all=board.all(),items=[...deliveries.values()].sort(newest)
   const projects=new Map([...all,...items].map(t=>[t.project.key,t.project.name]))
   const options=[new Option('全部项目',''),...[...projects].map(([k,name])=>new Option(name+([...projects.values()].filter(x=>x===name).length>1?' · '+k.slice(0,5):''),k))]
   if(JSON.stringify([...scope.options].map(o=>[o.value,o.text]))!==JSON.stringify(options.map(o=>[o.value,o.text]))){
@@ -745,51 +807,69 @@ export function management(board,tools,scene){
   }
   const fits=t=>!scope.value||t.project.key===scope.value
   const tasks=all.filter(fits)
-  const rows=view==='usage'?tasks:view==='issues'?issues(tasks):items.filter(fits)
+  const rows=view==='usage'?tasks:(view==='issues'?queue:items).filter(fits)
   $('#opsSummary').textContent=rows.length+({issues:' 项需处理',deliveries:' 份交付',usage:' 条会话'})[view]
   for(const b of dialog.querySelectorAll('[data-ops]'))b.setAttribute('aria-pressed',String(view===b.dataset.ops))
   $('#opsMain').classList.toggle('totals',view==='usage')
   if(view==='usage')return usage(tasks)
   const entry=rows.find(o=>o.key===selected)||rows[0]
   selected=entry?.key||''
-  for(const r of rows)if(view==='deliveries'){
+  const sig=JSON.stringify([view,scope.value,selected,rows.map(r=>{
    const t=board.get(r.id)
-   if(t&&round(t)===r.ref)r.accepted=tools.accepted(t)
-  }
-  const sig=JSON.stringify([view,selected,rows.map(r=>[r.key,r.title,r.fresh,r.accepted,r.name,r.t&&identify(r.t),r.diff?.length,board.get(r.id)?.status,board.get(r.id)&&round(board.get(r.id))])])
+   return [r.key,r.title,r.accepted,r.name||identify(r.t),r.a?.detail,r.a?.allow,r.diff?.length,t?.status,t&&round(t),r.kind==='delivery'&&reviewable(t,r)]
+  })])
   if(signature===sig)return
   signature=sig
+  const focus=list.contains(document.activeElement)
   list.replaceChildren();detail.replaceChildren()
-  if(!entry){detail.append(node('p',view==='issues'?'当前没有待处理的请求。':'暂无交付。任务完成后会在这里汇报。'));return}
+  if(!entry){detail.append(node('p',view==='issues'?'暂无待处理事项':'暂无交付。任务完成后会在这里汇报。','opsEmpty'));return}
   for(const r of rows){
    const b=btn('',()=>{selected=r.key;note('');render()})
+   b.dataset.kind=r.kind
    b.setAttribute('aria-pressed',String(r===entry))
-   b.append(node('strong',r.name||identify(r.t)),node('small',(r.project||r.t.project).name+'　·　'+(r.title||(r.accepted?'已验收':r.fresh?'新交付':'待查阅'))))
-   if(r.request)b.append(node('span',r.request.slice(0,75)))
+   const name=node('strong',r.name||identify(r.t))
+   name.translate=false
+   const caption=r.title||(r.accepted?'已验收':view==='issues'?'待验收':r.fresh?'新交付':'待查阅')
+   const meta=node('small')
+   meta.append(node('em',caption),' · ')
+   const project=node('bdi',r.project.name)
+   project.translate=false;meta.append(project)
+   b.append(name,meta)
+   const text=r.request||r.t&&request(r.t)||r.a?.title
+   if(text){
+    const preview=node('span',text.slice(0,75))
+    preview.translate=false;b.append(preview)
+   }
    list.append(b)
+   if(focus&&r===entry)b.focus({preventScroll:true})
   }
-  detail.append(node('h2',entry.name||identify(entry.t)),node('small',(entry.project||entry.t.project).name+(entry.at?'　·　'+new Date(entry.at).toLocaleString(currentLanguage()):'')))
-  if(view==='issues')showIssue(entry)
+  const heading=node('h2',entry.name||identify(entry.t))
+  const sub=node('small',entry.project.name+(entry.at?'　·　'+new Date(entry.at).toLocaleString(currentLanguage()):''))
+  heading.translate=sub.translate=false
+  detail.append(heading,sub)
+  if(entry.kind!=='delivery')showIssue(entry)
   else{
-   entry.fresh=false;scene.dismiss(entry.id)
+   if(view==='deliveries'){
+    entry.fresh=false
+    if(current(board.get(entry.id),entry))scene.dismiss(entry.id)
+   }
    showDelivery(entry)
   }
   detail.scrollTop=0
  }
  function open(next,id){
-  scene.prepare();view=next;signature='';scope.value='';note('')
-  selected=id?[...deliveries.values()].reverse().find(t=>t.id===id)?.key||'':''
+  scene.prepare();view=next;signature='';note('')
+  if(!dialog.open||id)scope.value=''
+  selected=id?(next==='issues'?pending(board.all()):[...deliveries.values()].reverse()).find(t=>t.id===id)?.key||'':''
   if(!dialog.open)dialog.showModal()
   dialog.querySelector('[data-ops="'+next+'"]').focus({preventScroll:true})
   render()
  }
  for(const b of dialog.querySelectorAll('[data-ops]'))b.onclick=()=>open(b.dataset.ops)
  $('#openOps').onclick=()=>open('issues')
- $('#openOps').addEventListener('approval',e=>{
-  open('issues')
-  selected=issues(board.all()).find(r=>r.id===e.detail)?.key
-  render()
- })
+ $('#openOps').addEventListener('approval',e=>open('issues',e.detail))
+ window.addEventListener('office-cards',updateInbox)
+ window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')updateInbox()})
  scope.onchange=()=>{selected='';signature='';render()}
  setInterval(()=>{if(!document.hidden&&dialog.open&&view==='usage')render()},1000)
  function sync(snapshot=false){
@@ -804,10 +884,13 @@ export function management(board,tools,scene){
   }
   for(const id of last.keys())if(!board.get(id))last.delete(id)
   initialized=true
-  const count=issues(tasks).length
-  $('#openOps').dataset.attention=String(count>0)
-  $('#openOps').textContent='审批与异常'+(count?' · '+count:'')
-  render()
+  if(deliveries.size>80){
+   for(const [key,r] of deliveries){
+    if(deliveries.size<=80)break
+    if(!current(board.get(r.id),r))deliveries.delete(key)
+   }
+  }
+  updateInbox()
  }
  return {open,sync,report:id=>open('deliveries',id)}
 }

@@ -96,15 +96,18 @@ export function observationLift({root,box,mesh,guardGlass,brass,graphite,walnut,
   batch(structure)
  }
  position(68)
- function ride(from,to,seconds,view){
+ function ride(from,to,seconds,view,pass){
   const span=Math.abs(to-from),direction=Math.sign(to-from)
   const travel=Math.min(9,2.4+Math.sqrt(span)*.93)
   const t=T.MathUtils.clamp((seconds-.46)/travel,0,1)
   const u=t*t*(3-2*t)
   const current=from+(to-from)*u
   const open=1-T.MathUtils.smoothstep(seconds,0,.44)+T.MathUtils.smoothstep(seconds-travel,.46,.92)
+  // Resolve the active local origin before positioning the cabin. Changing
+  // decks also updates landing gates, so the moving cabin has the last word.
+  const origin=pass(Math.round(current))
   position(current,t>0&&t<1?direction:0,open)
-  view.position.set(x+.73,1.56+(current-from)*height,z+.035)
+  view.position.set(x+.73,1.56+(current-origin)*height,z+.035)
   view.rotation.set(-.105+.09*Math.sin(t*2*Math.PI)*direction,Math.PI/2+.24*Math.sin(u*Math.PI),0,'YXZ')
   view.fov=77
   view.updateProjectionMatrix()

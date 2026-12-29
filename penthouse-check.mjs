@@ -50,6 +50,7 @@ try{
  await p.waitForFunction(()=>qa.board.all().length===8)
  const map=async text=>{
   await p.keyboard.press('m')
+  await p.click('#allPlaces')
   await p.locator('#destinations button').filter({hasText:text}).click()
   await wait()
  }

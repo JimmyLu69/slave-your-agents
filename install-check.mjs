@@ -75,6 +75,7 @@ try{
  await page.waitForSelector('#company[open][data-page="team"] #coNav button[aria-pressed=true][data-page="team"]')
  await page.click('#coExit')
  await page.keyboard.press('m')
+ await page.click('#allPlaces')
  await page.locator('#destinations div:last-child button').first().click()
  await page.waitForFunction(()=>!document.querySelector('#prompt').hidden&&document.querySelector('#prompt').textContent.includes('试玩'))
  await page.keyboard.press('e')

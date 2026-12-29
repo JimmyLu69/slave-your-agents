@@ -2,8 +2,14 @@ import {currentLanguage} from './language.js'
 // The roster is a view of the session directory, never a separate population.
 export function personnel(board,scene){
  const $=id=>document.getElementById(id)
- const dialog=$('people'),decision=$('hrDecision'),form=$('hireForm')
- const source=$('hireAgent'),project=$('hireProject'),filter=$('hrProject'),sort=$('hrSort')
+ const view=$('people'),decision=$('hrDecision'),form=$('hireForm')
+ const source=$('hireAgent'),sort=$('hrSort')
+ let key=''
+ const close=()=>view.closest('dialog')?.close()
+ function open(page){
+  scene.prepare()
+  window.dispatchEvent(new CustomEvent('office-projects',{detail:{tab:page==='hire'?7:5,allStaff:page!=='hire'}}))
+ }
  const cell=(tag,value)=>{
   const node=document.createElement(tag)
   node.textContent=value
@@ -30,20 +36,19 @@ export function personnel(board,scene){
  function recruit(){
   const providers=Object.entries(board.sources()).filter(([,enabled])=>enabled)
   fill(source,providers.map(([id])=>[id,id]))
-  fill(project,board.projects().map(t=>[t.key,t.name]))
+  const workspace=board.projects().find(t=>t.key===key)
   $('modelRow').hidden=source.value!=='Codex'
   $('hireModel').disabled=$('modelRow').hidden
-  $('hirePath').textContent=board.projects().find(t=>t.key===project.value)?.cwd||''
-  $('hireSend').disabled=sending||!source.value||!project.value||!board.connected()
+  $('hirePath').textContent=workspace?.cwd||'请先选择一个可写项目。'
+  $('hireSend').disabled=sending||!source.value||!workspace||!board.connected()
   if(!providers.length)note('尚未检测到可用工具，请在接入诊断中检查本机配置。')
  }
  function draw(){
-  if(!dialog.open)return
+  if(!view.closest('dialog[open]'))return
   if(tab==='hire')return recruit()
   const history=tab==='history',detached=board.detached()
   const list=history?[...detached,...board.departures()]:board.all()
-  fill(filter,[['','所有项目'],...[...new Map(list.map(t=>[t.project.key,t.project.name]))]])
-  const tasks=list.filter(t=>!filter.value||t.project.key===filter.value)
+  const tasks=list.filter(t=>!key||t.project.key===key)
   const score=t=>sort.value==='token'?t.usage?.total??-1:board.record(t)[sort.value]
   if(sort.value!=='default')tasks.sort((a,b)=>score(b)-score(a))
   const stamp=JSON.stringify([tab,board.connected(),tasks.map(t=>[t.id,t.status,t.model,display(t),t.project.key,version(t),t.control,t.departing,t.usage?.total,board.record(t),task(t)])])
@@ -72,15 +77,15 @@ export function personnel(board,scene){
    const ops=cell('td','')
    if(t.number)ops.append(action('简历',()=>window.dispatchEvent(new CustomEvent('office-projects',{detail:{key:t.project.key,person:t.id}}))))
    if(history){
-    if(!t.number)ops.append(action('重新接入',()=>{board.detach(t.id,false);show('review')}))
+    if(!t.number)ops.append(action('重新接入',()=>{board.detach(t.id,false);window.dispatchEvent(new CustomEvent('office-projects',{detail:{tab:5,key,allStaff:!key}}))}))
     else ops.append(cell('small',new Date(t.endedAt).toLocaleString(currentLanguage())))
    }else{
-    ops.append(action('会话',()=>{dialog.close();scene.show(t.id)}),action('巡视',()=>{
+    ops.append(action('会话',()=>{close();scene.show(t.id)}),action('巡视',()=>{
      const error=scene.visit(t.id)
      if(error)note(error)
-     else dialog.close()
+     else close()
     }))
-    if(t.number)ops.append(action('交接',()=>{dialog.close();scene.transfer(t.id)}))
+    if(t.number)ops.append(action('交接',()=>{close();scene.transfer(t.id)}))
     if(t.status==='已完成'&&!t.busy&&(t.number||t.control)&&!t.stopOnly&&!t.worker)
      ops.append(action('返工',()=>confirmAction(t,true)))
     const remove=action(t.number?'裁员':'移出',()=>confirmAction(t,false))
@@ -94,11 +99,10 @@ export function personnel(board,scene){
   $('hrLegend').textContent=history?'最近 120 条办公室离职记录保留至服务重启。移出的外部会话仍在原客户端运行，在线时可重新接入。':
    '完成按成功结束的轮次统计，不代表验收通过。返工只计已提交的返工指令。办公室会话从创建起统计，外部会话仅计本页观察到的可识别轮次。Token 使用客户端累计值，未上报显示 —。'
  }
- function show(next){
+ function show(next,scope=key){
+  key=scope
   tab=next;signature='';note('')
-  for(const b of dialog.querySelectorAll('[data-hr]'))b.setAttribute('aria-pressed',String(b.dataset.hr===tab))
   $('hrHire').hidden=tab!=='hire';$('hrRoster').hidden=tab==='hire'
-  if(!dialog.open){scene.prepare();dialog.showModal()}
   draw()
  }
  function confirmAction(t,revision){
@@ -122,7 +126,7 @@ export function personnel(board,scene){
     else if(t.number)await board.send('dismiss',id)
     else board.detach(id,true)
     note(revision?'已提交返工要求。':t.number?'已提交裁员，等待会话关闭。':'已移出，原客户端继续运行。')
-    if(!revision&&t.number){dialog.close();scene.follow(id)}
+    if(!revision&&t.number){close();scene.follow(id)}
    }catch(e){note(e.message)}
    finally{decision.close();draw()}
   }
@@ -134,17 +138,15 @@ export function personnel(board,scene){
   if(sending||!$('hireTask').value.trim())return note('请先填写首份任务。')
   sending=true;recruit();note('正在创建会话…')
   try{
-   const id=await board.hire(project.value,source.value,$('hireName').value.trim(),source.value==='Codex'?$('hireModel').value.trim():'',$('hireTask').value.trim())
+   const id=await board.hire(key,source.value,$('hireName').value.trim(),source.value==='Codex'?$('hireModel').value.trim():'',$('hireTask').value.trim())
    $('hireTask').value=$('hireName').value=''
-   if(dialog.open){dialog.close();scene.show(id)}
+   if(view.closest('dialog[open]')){close();scene.show(id)}
   }catch(e){note(e.message)}
   finally{sending=false;recruit()}
  }
  $('hrCancel').onclick=()=>decision.close()
- dialog.querySelector('.exitStudio').onclick=()=>dialog.close()
- for(const b of dialog.querySelectorAll('[data-hr]'))b.onclick=()=>show(b.dataset.hr)
- $('openPeople').onclick=$('staffOffice').onclick=()=>show('review')
- source.onchange=project.onchange=recruit
- filter.onchange=sort.onchange=draw
- return {open:()=>show('review'),recruit:()=>show('hire'),sync:draw}
+ $('openPeople').onclick=$('staffOffice').onclick=()=>open('review')
+ source.onchange=recruit
+ sort.onchange=draw
+ return {open:()=>open('review'),recruit:()=>open('hire'),show,sync:draw,busy:()=>sending}
 }

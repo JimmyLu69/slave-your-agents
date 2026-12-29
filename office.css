@@ -156,7 +156,11 @@ footer{bottom:0;padding-block:62px 23px;background:linear-gradient(transparent,#
 #tally{display:flex;align-items:center;gap:9px;font-weight:600;font-variant-numeric:tabular-nums}
 #tally:before,.health:before{content:'';width:6px;height:6px;border-radius:50%;background:#999}
 #state[data-online=true] #tally:before{background:#8ec8ff}
-#attention{color:#ffb387;font-weight:600}
+#statusTools{display:flex;align-items:center;gap:8px}
+#attention{color:#26211c;background:#fff7e7;border:0;border-radius:22px;padding:10px 16px;font:560 14px/1.45 var(--sans);box-shadow:0 2px 8px #29261718}
+#attention::before{content:"";display:inline-block;width:7px;height:7px;margin-inline-end:8px;vertical-align:2px;border-radius:50%;background:#cb720d}
+#attention:hover{filter:none;background:#fff}
+body.gathered #guide #teamTools [data-meeting]{display:none}
 #place{gap:11px;text-shadow:0 1px 6px #14131180}
 #place>svg{width:43px;height:43px;filter:drop-shadow(0 1px 3px #1b161452)}
 #place strong{display:block;font-size:15px;line-height:1.25;letter-spacing:.04em;font-weight:650}
@@ -210,7 +214,11 @@ body:has(aside:not([hidden]),#tour:not([hidden]),dialog[open]) :is(header,footer
 #officeReports strong{line-height:18px;font-weight:650;font-size:13px}
 #officeReports span{clear:both;color:#64645f;margin-top:4px}
 #officeReports .reportDismiss{color:#77776f;font-size:19px;padding:0 12px}
-#officeReports small{justify-self:end;padding:4px 8px;font-size:11px;background:var(--hud);border-radius:3px;letter-spacing:.02em}
+#officeReports:has(.reportMore[aria-expanded=true]){max-height:54dvh;overflow:auto;scrollbar-width:thin;align-content:start;grid-auto-rows:max-content}
+#officeReports .reportMore{justify-self:end;padding:7px 12px;font-size:12px;background:var(--chrome);color:white;border-radius:18px}
+#officeReports .reportMore:hover{background:#202126}
+#officeReports .reportMore[aria-expanded=true]{order:-1;position:sticky;top:0;z-index:1}
+#officeReports .reportMore:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #employeeLabels{position:fixed;inset:0;pointer-events:none;font:500 12px/17px var(--sans)}
 #employeeLabels>div{position:absolute;top:0;left:0;color:#faf9f5;background:#1e2021eb;padding:6px 10px;border-radius:4px;box-shadow:0 2px 9px #17131324;white-space:nowrap;--accent:#cecdc8}
 #employeeLabels>div:after{position:absolute;content:"";top:100%;left:calc(50% - 4px);border:4px solid transparent;border-top-color:#1e2021eb}
@@ -439,7 +447,7 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
  #state{height:33px;font-size:11px;gap:7px;padding-inline:9px}
  #state strong{font-size:12px;padding-left:7px}
  #tally{gap:4px}
- #state kbd,#attention,#place>svg,.atDesk footer:before,#guide>button kbd{display:none}
+ #state kbd,#place>svg,.atDesk footer:before,#guide>button kbd{display:none}
  #officeReports{top:62px;width:min(285px,76vw)}
  #note{top:63px;max-width:calc(100vw - 2 * var(--gutter));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  body:has(#note:not(:empty)) #officeReports{top:104px}
@@ -508,7 +516,6 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
 }
 
 /* Project work surfaces */
-.boardTop #openPlan{margin-left:auto}
 .boardTop [data-meeting]{margin-left:0}
 .studioDialog{color:var(--ink);background:var(--paper);width:min(1150px,96vw);height:min(760px,93dvh);border:0;border-radius:12px;padding:0;box-shadow:var(--elevation);overflow:hidden}
 .studioDialog[open]{display:flex;flex-direction:column}
@@ -530,27 +537,9 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
 .planLine{flex-wrap:wrap;margin-bottom:13px}
 .planLine:first-child strong{font-size:20px}
 .planLine button{margin-left:auto}
-#planBoard{display:flex;flex-direction:column}
-#lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;min-height:210px;gap:12px;margin-bottom:20px}
-.lane{background:#f5f5f7;border-radius:7px;overflow:auto;padding:0 10px 10px;scrollbar-width:thin}
-.laneTitle{font-weight:700;display:flex;align-items:center;gap:8px;padding:14px 3px;background:inherit;position:sticky;top:0}
-.laneTitle:before{content:'';width:8px;height:8px;border-radius:50%;background:#908f89}
-.lane:nth-child(2) .laneTitle:before{background:#347890}
-.lane:nth-child(3) .laneTitle:before{background:#c45827}
-.lane:nth-child(4) .laneTitle:before{background:#0066cc}
-.laneTitle span{margin-left:auto;font:13px var(--mono);color:var(--muted)}
-.laneEmpty{display:block;text-align:center;padding:20px 0}
-.lane article,#briefMembers article{background:white;border:1px solid #deded7;border-radius:6px;margin-bottom:10px;padding:14px;overflow-wrap:anywhere}
-.lane article[draggable=true]{cursor:grab}
-.ticketText{font-weight:600;white-space:pre-wrap;margin:9px 0;line-height:1.6;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
-.lane:nth-child(3) .ticketState{color:var(--ember)}
+#briefMembers article{background:white;border:1px solid #deded7;border-radius:6px;margin-bottom:10px;padding:14px;overflow-wrap:anywhere}
 .ticketActions{gap:5px;flex-wrap:wrap;margin-top:12px}
-.lane button,#briefMembers button{font-size:12px;padding:4px 7px}
-.lane .accept{color:#254971;background:#edf5ff}
-#recipients{display:flex;gap:9px;overflow-x:auto;min-height:60px;padding:0 0 5px;flex:none}
-#recipients button{text-align:left;white-space:nowrap;padding:6px 13px}
-#recipients small{display:block}
-#recipients .over{border-color:var(--ember);background:#f7e3d6}
+#briefMembers button{font-size:12px;padding:4px 7px}
 .planNotice{padding:8px 26px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .planNotice:empty{display:none}
 #ticket{width:min(490px,96vw);height:auto}
@@ -583,14 +572,12 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
 @media(max-width:860px){
  .boardTop{flex-wrap:wrap;min-height:auto;flex-shrink:0}
  .boardTop h2,.boardTop .brand{display:none}
- #lanes{grid-template-columns:repeat(4,minmax(202px,1fr));overflow-x:auto}
  .studioDialog section{padding:14px}
  #briefGrid{grid-template-columns:1fr;gap:8px}
  .studioBar,#monitorModes{padding:9px;gap:4px}
  .studioBar button,#monitorModes button{padding:6px 8px}
 }
 @media(max-width:590px){
- .boardTop #openPlan{margin:0}
  .boardTop #close{margin-left:auto}
  .boardTop{padding:7px;gap:2px}
  .boardTop button:not([hidden]){padding-inline:5px;font-size:12px}
@@ -684,8 +671,6 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
 
 
 /* Personnel register */
-#people{height:min(735px,93dvh);width:min(1180px,96vw)}
-#people .studioBar strong{margin-right:16px}
 #hrRoster{display:flex;flex-direction:column;gap:16px}
 #people h2,#hrDecision h2{font:600 23px/1.4 var(--sans);margin:0 auto 0 0;letter-spacing:-.03em}
 .hrLine{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
@@ -701,7 +686,7 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
 #hrScroll button{padding:6px 9px;margin-left:4px;font-size:12px}
 #hrScroll .hrRemove,#hrMessage{color:#9b4129}
 #hrMessage:not(:empty){padding:10px 25px 16px}
-#hrEmpty{position:absolute;top:57%;left:50%;transform:translateX(-50%);color:var(--muted)}
+#hrEmpty{padding-block:24px;color:var(--muted)}
 #hireForm{margin:10px auto;width:min(630px,100%);display:grid;gap:16px}
 .hrPair{grid-template-columns:1fr 1fr}
 #hireForm :is(input,select){display:block;width:100%;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;font:500 14px var(--sans);padding:10px;margin-top:6px}
@@ -805,9 +790,6 @@ body:has(#note:not(:empty),aside:not([hidden]),#tour:not([hidden]),dialog[open])
 #taskNext button{margin-left:auto;background:var(--pine);color:#fff;flex:none;border-radius:7px;padding:9px 15px}
 #taskNext[data-tone=wait] button{background:#865018}
 #planTeam{color:#0066cc;border:1px solid #c9c9ce}
-#officeMore .menu{display:grid;grid-template-columns:1fr 1fr;gap:7px;width:min(380px,90vw);padding:10px;background:#fff;color:var(--ink);border-radius:12px;box-shadow:var(--lift)}
-#officeMore .menuColumn{min-width:0}
-#officeMore .menuColumn+div{border-left:1px solid var(--line);padding-left:7px}
 #officeMore .trips:not(:has(~button[data-trip]:not([hidden]))){display:none}
 #guide #officeMore .menu button{font-weight:500;height:auto;min-height:35px;border-radius:6px;padding:8px 10px}
 #guide #officeMore .menu button:hover{background:var(--tint);color:var(--deep)}
@@ -940,7 +922,6 @@ aside:not([hidden]){border-radius:15px}
 #guide #officeMore select:is([data-language],[data-typeface]),.boardTop #deskMore select:is([data-language],[data-typeface]){width:100%;margin-block:4px}
 :root:not([lang=zh-CN]) #deskMore .boardMenu{width:min(245px,82vw)}
 :root:not([lang=zh-CN]) :is(#deskMore .boardMenu button,#guide .menu button,#coNav button,#filters button,#destinations button){white-space:normal;line-height:1.4;overflow-wrap:anywhere;height:auto;text-align:start}
-:root:not([lang=zh-CN]) #officeMore .menu{width:min(490px,92vw);max-height:calc(100dvh - 112px);overflow:auto}
 :root:not([lang=zh-CN]) #guide{max-width:96vw}
 :root:not([lang=zh-CN]) .boardTop{flex-wrap:wrap;gap:6px}
 :root:not([lang=zh-CN]) #filters{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
@@ -953,7 +934,6 @@ aside:not([hidden]){border-radius:15px}
 :root[dir=rtl] .boardTop [data-meeting]{margin-left:0;margin-inline-start:auto}
 :root[dir=rtl] #officeMore .menu{right:auto;left:0}
 :root[dir=rtl] #guide #officeMore{border:0;border-inline-start:1px solid #ffffff29;padding-inline:4px 0}
-:root[dir=rtl] #officeMore .menuColumn+div{border:0;border-inline-start:1px solid var(--line);padding-inline:7px 0}
 :root[dir=rtl] #coNav button{padding-inline:32px 8px}
 @media(max-width:840px){
  :root:not([lang=zh-CN]) #welcome :is(#startHints,h2){max-width:100%}
@@ -961,7 +941,14 @@ aside:not([hidden]){border-radius:15px}
  :root:not([lang=zh-CN]) #guide>button{padding-inline:7px;white-space:normal;height:auto;min-height:38px}
  #guide #officeMore .menu{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:100%}
 }
-@media(max-width:470px){
+@media(max-width:490px){
+ header #identity b{display:none}
+ #state[data-online=true] #tally{font-size:0;gap:0}
+ #state[data-online=true] #tally:after{content:attr(data-count);font-size:12px;margin-inline-start:5px}
+ header #state{padding-inline:11px}
+ header #coRunning{order:1;height:auto;min-height:30px;font-size:12px}
+ header:has(#coRunning:not([hidden])) #statusTools{margin-inline-start:auto}
+ body:has(#coRunning:not([hidden])) #officeReports{top:102px}
 }
 
 :root:not([lang=zh-CN]) #tour:not([hidden]){width:min(1260px,96vw)}
@@ -1006,17 +993,39 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
  color:var(--ink);background:var(--surface);border:1px solid #ffffff80;box-shadow:var(--lift);
  border-radius:18px;padding:14px;max-height:calc(100dvh - 108px);overflow-y:auto;scrollbar-width:thin
 }
-#guide #officeMore .menu{width:min(454px,92vw);column-gap:16px}
-#guide #officeMore .menuColumn+div{border:none;padding:0}
+#guide #officeMore .menu{width:min(312px,92vw);bottom:calc(100% + 14px);padding:10px;overflow-x:hidden}
+#guide #officeMore .menu>div:not(.switchRow){padding:4px 3px 2px}
+#guide #officeMore .menu>div[hidden]{display:none}
 #guide #officeMore .menu button{min-height:36px;line-height:1.45;text-align:start;border-radius:8px;white-space:normal}
 #guide #officeMore .menu button:hover{background:var(--accent);color:#fff}
 #guide #officeMore .menu button:hover kbd{color:inherit;border-color:#ffffff55}
+.switchRow{display:flex;gap:2px;border-radius:12px;padding:3px;background:#ededf1;max-width:100%}
+#guide #officeMore .switchRow button,#floorPlan .switchRow button{
+ flex:1;width:auto;padding:7px 10px;line-height:1.36;min-height:32px;justify-content:center;text-align:center;
+ font-size:13px;font-weight:500;border-radius:9px;overflow-wrap:anywhere;color:#55555b
+}
+#guide #officeMore .switchRow button{flex:1 1 auto}
+#guide #officeMore .switchRow button:hover,#floorPlan .switchRow button:hover{color:var(--ink);background:#ffffff80}
+#guide #officeMore .switchRow button[aria-pressed=true],#floorPlan .switchRow button[aria-pressed=true]{
+ color:var(--ink);background:#fff;box-shadow:var(--control);font-weight:600
+}
 .menuSection{color:var(--muted);font-size:12px;font-weight:600;letter-spacing:0}
 .menuSection:not(:first-child){padding-top:16px;margin:0;border:none}
 #keysHelp .menu{width:min(355px,94vw);padding:22px}
 #keysHelp .menu div{font-size:14px;gap:10px;padding-block:8px;border:0}
 #keysHelp .menu kbd{color:var(--ink);border-color:var(--line);background:var(--mist)}
 #keysHelp .menu small{color:var(--muted)}
+#immersiveHelp{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;border:0;padding:8px 0;background:transparent;color:var(--ink);text-align:start}
+#immersiveHelp:hover,#immersiveHelp[aria-pressed=true]{color:var(--accent);filter:none}
+#immersiveHelp[aria-pressed=true] kbd{background:var(--accent);color:#fff}
+/* Hide only ambient chrome. The interaction key, sights and deliberately opened
+   tools continue to work, including the controls guide as an escape route. */
+body.immersive > :is(header,#guide,#coFloor,#employeeLabels,#officeReports,#patrol,#exchange,#ammo,#syFPS),
+body.immersive > footer:not(:has(#keysHelp[open])),
+body.immersive > footer :is(#place,#staffCount),body.immersive > footer::before{display:none!important}
+body.immersive #keysHelp{margin-inline-start:auto}
+body.immersive #prompt{bottom:max(28px,env(safe-area-inset-bottom))}
+body.immersive #note{top:max(20px,env(safe-area-inset-top))}
 :root[dir=rtl] #keysHelp .menu{left:0;right:auto}
 #officeReports .reportOpen b{letter-spacing:normal;font:600 13px var(--sans)}
 #officeReports>div{border-radius:14px;box-shadow:var(--lift)}
@@ -1086,7 +1095,7 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
 #coTitle{margin:0;margin-inline-end:auto;white-space:normal}
 #coNav{padding:4px 14px 22px;gap:6px;background:var(--mist)}
 #coNav summary{min-height:37px;color:var(--muted);font-size:13px;letter-spacing:0}
-#coNav button{color:var(--ink);font-size:14px;line-height:1.42;font-weight:460;padding-inline-start:30px;border-radius:9px}
+#coNav button{background:transparent;color:var(--ink);font-size:14px;line-height:1.42;font-weight:460;padding-inline-start:30px;border-radius:9px}
 #coNav button:hover{background:#e8e8ed}
 #coNav button[aria-pressed=true]{background:#e0e0e5;color:var(--ink);font-weight:620}
 #coBody{padding:var(--rail);gap:24px}
@@ -1109,9 +1118,7 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
 .radioPanel>div{gap:15px}
 #coBody .radioList label{grid-template-columns:auto minmax(0,1fr) auto;min-height:48px}
 #coBody .radioList input{min-height:0}
-.lane,.lane article,#briefMembers article{border:0;border-radius:12px}
-.lane article{box-shadow:var(--control)}
-.laneTitle span{margin-inline:auto 0}
+#briefMembers article{border:0;border-radius:12px}
 
 /* First launch and diagnostics. Give the artwork its own column so copy never overlays it. */
 #welcome[open]{
@@ -1184,6 +1191,33 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
 #tour #destinations>div{border:0;padding-inline:0;min-width:0}
 #tour #destinations strong{margin:0 0 7px;padding-inline:8px;display:block;font:620 15px/1.45 var(--sans)}
 #tour #destinations button{padding:8px;min-height:35px;text-align:start;color:#55555b;font:430 14px/1.45 var(--sans);border-radius:9px}
+#floorPlan .switchRow{width:fit-content;margin-bottom:18px}
+#floorPlan .switchRow button{flex:auto;padding-inline:18px}
+#tour:has(#quickPlaces[aria-pressed=true]){width:min(920px,94vw)}
+#tour #floorPlan:has(#quickPlaces[aria-pressed=true]) #destinations{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px 12px}
+#floorPlan:has(#quickPlaces[aria-pressed=true]) #destinations>div{display:contents}
+#floorPlan:has(#quickPlaces[aria-pressed=true]) #destinations :is(strong,button:not([data-quick])),
+#floorPlan:has(#quickPlaces[aria-pressed=true]) #islands button:not(.occupied),
+#floorPlan:has(#quickPlaces[aria-pressed=true]) .floorCaption span,
+#floorPlan:has(#quickPlaces[aria-pressed=true]):not(:has(.occupied)) :is(.floorCaption,#islands){display:none}
+#tour #floorPlan:has(#quickPlaces[aria-pressed=true]) #destinations button{min-height:43px;padding-inline:10px}
+#tour #floorPlan:has(#quickPlaces[aria-pressed=true]) #destinations button:not(.here){color:var(--ink)}
+#floorPlan:has(#quickPlaces[aria-pressed=true]) #islands{grid-template-columns:repeat(auto-fit,minmax(min(141px,100%),1fr));margin-bottom:14px}
+#floorPlan:has(#quickPlaces[aria-pressed=true]) #islands button{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px}
+#floorPlan:has(#quickPlaces[aria-pressed=true]) #islands button:after{display:none}
+#floorPlan:has(#quickPlaces[aria-pressed=true]) #islands strong{margin:0}
+#floorPlan:has(#quickPlaces[aria-pressed=true]) #islands small{margin-inline-start:auto}
+#trips summary{cursor:pointer;display:inline-flex;align-items:center;gap:10px;padding:8px 2px;color:var(--muted);font:500 14px var(--sans)}
+#trips summary:hover{color:var(--ink)}
+#trips summary:after{content:"";width:6px;height:6px;border-inline-end:1.5px solid;border-bottom:1.5px solid;transform:translateY(-2px) rotate(45deg)}
+[dir=rtl] #trips summary:after{transform:translateY(-2px) rotate(-45deg)}
+#trips[open] summary:after{transform:rotate(225deg)}
+[dir=rtl] #trips[open] summary:after{transform:rotate(135deg)}
+@media(max-width:720px){
+ #tour #floorPlan:has(#quickPlaces[aria-pressed=true]) #destinations{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #floorPlan .switchRow{width:100%}
+ #floorPlan .switchRow button{padding-inline:6px}
+}
 #tour #destinations button.here{background:var(--tint);color:var(--accent);font-weight:580}
 #tour .mapKey{border:0;flex-wrap:wrap}
 #youAreHere{margin-inline:0 auto}
@@ -1229,7 +1263,10 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
  :root #guide>button .ico{display:none}
  #guide{width:max-content;max-width:96vw}
  #guide>button{white-space:normal;text-align:center;padding-inline:7px;line-height:1.3;overflow-wrap:anywhere}
- #guide #officeMore .menu{width:min(94vw,440px);gap:10px}
+ #guide #officeMore .menu button{min-height:42px;padding-inline:11px;font-size:14px}
+ #attention{padding:9px 12px;font-size:12px}
+ #statusTools{gap:5px;flex-wrap:wrap;justify-content:flex-end}
+ header:has(#attention:not([hidden])) #identity b{display:none}
  #tour .skyline{display:none}
  #tour .floorTitle{padding-top:18px}
  #tour #destinations{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1272,8 +1309,6 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
 #hrScroll .hrRemove,#deleteTicket{color:var(--danger)}
 #hrSummary strong{letter-spacing:-.03em;font-weight:600}
 #people h2,#hrDecision h2{margin-inline:0 auto}
-#planBoard .lane{padding-inline:14px}
-#recipients button{text-align:start}
 #briefMembers article{background:var(--mist);padding:17px}
 #briefMembers article:has(:checked){box-shadow:none;background:var(--tint)}
 #employeeLabels>div{background:#1c1c1ee6;color:white;border-radius:11px;box-shadow:0 3px 12px #0002}
@@ -1301,3 +1336,16 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
  #ops .opsFilters{padding-block:8px;gap:6px}
 }
 @media(max-width:384px){#welcome .welcomeArt strong{display:none}}
+
+#tour .floorSwitch{display:flex;align-items:center;gap:10px;color:var(--muted);font:480 14px/1.4 var(--sans);margin-inline-start:auto;min-width:0}
+#floorJump{box-sizing:border-box;min-width:0;max-width:min(27vw,310px);color:var(--ink);font:520 15px/1.4 var(--sans);border:0;background:var(--mist);padding:9px 12px;border-radius:10px;cursor:pointer;text-overflow:ellipsis}
+#floorJump:hover{background:var(--tint)}
+#tour .floorTitle .skyline{flex:1;min-width:0;max-width:270px}
+#tour .floorTitle>div{min-width:0}
+@media(max-width:840px){
+ #tour .floorTitle{gap:10px}
+ #tour .floorSwitch span{display:none}
+ #floorJump{max-width:37vw;min-height:42px;font-size:14px;padding-inline:6px}
+ #tour .floorTitle h2{font-size:21px;overflow-wrap:anywhere}
+ #tour .floorTitle small{letter-spacing:0}
+}

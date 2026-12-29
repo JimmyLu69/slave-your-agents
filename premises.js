@@ -3,7 +3,7 @@ import * as T from '/three.module.js'
 
 // Actors and editable furniture use local deck coordinates. Walking and the
 // elevator share stable floor IDs and the same arrival transaction.
-export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,roomPaint,wall,bounce,ceilingLights,board,seats,doors,enter,ride,updateSigns,free,checkTrip,changeLevel,inPrivateOffice,privateLift}){
+export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,roomPaint,wall,bounce,ceilingLights,board,seats,doors,enter,ride,updateSigns,free,checkTrip,changeLevel,scopeFloor,inPrivateOffice,privateLift}){
  const load=(k,fallback)=>{try{return JSON.parse(localStorage.getItem(k))??fallback}catch{return fallback}}
  const headquarters={key:'',num:68,name:'总部'}
  let current=headquarters,flight=null
@@ -33,15 +33,22 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
    rect[2]=suite.visible?w:0;rect[3]=suite.visible?d:0
   }
   changeLevel(f)
-  board.scope(f.project||f.key,f.owner)
+  scopeFloor(f)
   install()
   updateSigns(f)
  }
- function cross(num){
-  if(flight||!checkTrip()||staff.exits.length)return false
+ // Validate a physical trip at boarding. Once underway a new staff exit
+ // must not leave the rider stranded in the old coordinate system.
+ function crossing(num){
+  if(flight||!checkTrip()||staff.exits.length)return null
   const f=directory().find(f=>f.num===num)
-  if(!f)return false
-  if(f.key!==current.key)arrive(f)
+  if(!f)return null
+  return ()=>{if(f.key!==current.key)arrive(f)}
+ }
+ function cross(num){
+  const commit=crossing(num)
+  if(!commit)return false
+  commit()
   return true
  }
  function travel(f){
@@ -55,8 +62,17 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
   panel.showModal()
   panel.oncancel=e=>e.preventDefault()
   for(const d of doors)d.open=false
-  ride(current.num,f.num,panel,()=>{
-   try{arrive(f)}finally{flight=null;panel.close()}
+  // The car reports each deck it actually reaches. Skipping the trip commits
+  // the destination once, without replaying skipped floors or rebinding twice.
+  const route=new Map(directory().map(deck=>[deck.num,deck]))
+  route.set(f.num,f)
+  const pass=num=>{
+   const deck=route.get(num)
+   if(deck&&current.key!==deck.key)arrive(deck)
+   return current.num
+  }
+  ride(current.num,f.num,panel,pass,()=>{
+   try{pass(f.num)}finally{flight=null;panel.close()}
   })
  }
  // Physical pieces have the same collision rectangles on the map and in the navigation grid.
@@ -273,6 +289,6 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
  install()
  // PH has its own lift, outside the employee routes and public stairwell.
  const topFloor=()=>directory().at(-1).num+1
- return {floors,travel,directory,cross,topFloor,inPrivateOffice,privateLift,level:()=>inPrivateOffice()?topFloor():current.num,
+ return {floors,travel,directory,cross,crossing,topFloor,inPrivateOffice,privateLift,level:()=>inPrivateOffice()?topFloor():current.num,
   dashboard,floor:()=>inPrivateOffice()?'':current.key,camera,update:ms=>capture?.(ms),decorate,layout:()=>layout}
 }

@@ -73,6 +73,7 @@ try{
  const start=async mode=>{
   await p.evaluate(()=>qa.drink.traffic.cancel())
   await key('m')
+  if(!await p.isVisible('#excursionKind'))await p.click('#trips summary')
   await p.selectOption('#excursionKind',mode)
   if(await p.isDisabled('#excursionStart'))console.log('disabled',await p.locator('#excursionState').textContent())
   await p.click('#excursionStart',{timeout:3000})

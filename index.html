@@ -40,7 +40,7 @@
 </defs></svg>
 <header>
 <div id="identity"><svg class="brand" aria-hidden="true"><use href="#brand"/></svg><b>Slave Your Agents</b></div>
-<button id="coRunning" hidden></button><button id="state" title="打开工作台 · Tab"><span id="tally">连接中</span><span id="attention" hidden></span><strong>工作台</strong><kbd>Tab</kbd></button>
+<button id="coRunning" hidden></button><div id="statusTools"><button id="attention" title="待处理" hidden></button><button id="state" title="打开工作台 · Tab"><span id="tally">连接中</span><strong>工作台</strong><kbd>Tab</kbd></button></div>
 </header>
 <dialog id="deskStyles" aria-label="办公桌款式">
  <div class="row"><strong>办公桌</strong><select id="deskStaff" aria-label="选择员工"></select></div>
@@ -67,6 +67,7 @@
 <div><kbd>J</kbd>查看提醒</div><div><kbd>Tab</kbd>工作台</div><div><kbd>Esc</kbd>释放鼠标</div>
 <div><kbd>Q</kbd>轻推空椅或摆件 / 收起装备</div>
 <div><kbd>F8</kbd>全员广播</div>
+<button id="immersiveHelp" disabled><kbd>F9</kbd>沉浸模式</button>
 <div><kbd>X</kbd>搬起或放下显示器</div>
 <div><kbd>[　]</kbd>调整空工位桌高</div>
 <div><kbd>Backspace</kbd>修复附近工位</div>
@@ -79,40 +80,58 @@
 </section>
 <button id="prompt" hidden><kbd>E</kbd>　与 Alex 对话</button>
 <nav id="guide" aria-label="办公室">
+<button id="quickTask" disabled><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg>新任务</button>
 <button id="openProjects"><svg aria-hidden="true" class="ico"><use href="#i-board"/></svg>任务看板</button>
 <button id="map" title="楼层导航 M"><svg aria-hidden="true" class="ico"><use href="#i-map"/></svg>楼层<kbd>M</kbd></button>
-<button id="projects" title="项目席位"><svg aria-hidden="true" class="ico"><use href="#i-seat"/></svg>席位</button>
-<button data-meeting title="全员会议 G"><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg><span>全员会议</span><kbd>G</kbd></button>
-<button id="inspect" title="查验成果 I"><svg aria-hidden="true" class="ico"><use href="#i-files"/></svg>成果<kbd>I</kbd></button>
+<button id="returnMeeting" data-meeting hidden><span>散会返回</span><kbd>G</kbd></button>
 <details class="pop" id="officeMore"><summary title="更多操作" aria-label="更多操作"><svg aria-hidden="true" class="ico"><use href="#i-more"/></svg></summary>
 <div class="menu">
-<div class="menuColumn"><div class="menuSection">团队与协作</div>
+<div class="switchRow" role="group" aria-label="更多操作">
+<button aria-controls="teamTools" aria-pressed="true">团队</button>
+<button aria-controls="spaceTools" aria-pressed="false">办公室</button>
+<button aria-controls="systemTools" aria-pressed="false">设置</button>
+</div>
+<div id="teamTools">
+<button data-meeting title="全员会议 G"><span>全员会议</span><kbd>G</kbd></button>
+<button data-broadcast>全员广播<kbd>F8</kbd></button>
+<button id="inspect" title="查验成果 I">项目成果<kbd>I</kbd></button>
+<button id="showWall">项目进度墙</button>
 <button id="coMenu"><span id="coBadge">公司运营</span><kbd>O</kbd></button><button id="coMobile">工作手机<kbd>P</kbd></button><button id="staffOffice">招聘与考核<kbd>K</kbd></button>
-<button id="showWall">项目进度墙</button><button data-broadcast>全员广播<kbd>F8</kbd></button>
-<div class="menuSection">办公室布置</div>
+</div>
+<div id="spaceTools" hidden>
+<button id="projects">项目席位</button>
 <button id="styleDesk">办公桌样式<kbd>B</kbd></button>
 <button id="customStaff">员工与摆件</button>
 <button id="atmosphere">天气与声场</button>
 <button id="vinylOpen">黑胶唱片机</button>
-</div><div class="menuColumn"><div class="menuSection">系统与显示</div>
-<select data-language aria-label="Language · 语言"></select><button id="liteMode">纯管理模式</button><button id="systemMenu">性能与系统</button>
-<button id="connectionHelp">接入诊断</button>
-<button id="graphics" title="点击切换画质">画质 · 中</button>
-<button id="frameRate">帧率 · 均衡</button>
-
 <div class="menuSection trips">员工互动</div>
 <button hidden data-trip="咖啡">请 Alex 喝咖啡</button><button hidden data-trip="饮水">让 Alex 去饮水</button><button hidden data-trip="休息">让 Alex 休息</button>
+</div>
+<div id="systemTools" hidden>
+<button id="immersiveMode" disabled aria-pressed="false"><span>沉浸模式</span><kbd>F9</kbd></button>
+<select data-language aria-label="Language · 语言"></select>
+<button id="graphics" title="点击切换画质">画质 · 中</button>
+<button id="frameRate">帧率 · 均衡</button>
+<button id="systemMenu">性能与系统</button>
+<button id="connectionHelp">接入诊断</button>
+<button id="liteMode">纯管理模式</button>
 </div></div></details>
 </nav>
 <div id="note">正在加载曼哈顿总部…</div>
 <section id="tour" hidden aria-label="楼层导航">
-<div class="floorTitle"><div><small>MANHATTAN &nbsp; / &nbsp; 68 F</small><h2>楼层导航</h2></div><svg class="skyline" viewBox="0 0 480 100" aria-hidden="true"><use href="#city"/></svg><button id="hideMap" aria-label="关闭导航"><svg aria-hidden="true" class="ico"><use href="#i-close"/></svg></button></div>
-<div id="floorPlan"><div class="floorCaption">项目工位 <span>每组六席，按项目增减</span></div>
+<div class="floorTitle"><div><small>MANHATTAN &nbsp; / &nbsp; 68 F</small><h2>楼层导航</h2></div><svg class="skyline" viewBox="0 0 480 100" aria-hidden="true"><use href="#city"/></svg><label class="floorSwitch"><span>切换楼层</span><select id="floorJump" aria-label="切换楼层"></select></label><button id="hideMap" aria-label="关闭导航"><svg aria-hidden="true" class="ico"><use href="#i-close"/></svg></button></div>
+<div id="floorPlan">
+<div class="switchRow" role="group" aria-label="楼层导航">
+<button id="quickPlaces" aria-pressed="true">常用地点</button>
+<button id="allPlaces" aria-pressed="false">全部地点</button>
+</div>
+<div class="floorCaption">项目工位 <span>每组六席，按项目增减</span></div>
 <div id="islands"></div><div id="destinations"></div>
-<div class="excursions"><strong>跨层活动</strong>
+<details id="trips"><summary>跨层活动</summary>
+<div class="excursions">
 <select aria-label="员工" id="excursionWho"></select>
 <select aria-label="活动" id="excursionKind"><option value="stairs">走旋转楼梯</option><option value="lift">乘观光电梯</option><option value="slide">玩滑梯</option><option value="visit">拜访项目组</option><option value="meet">跨层碰面</option><option value="coffee">去喝咖啡</option></select>
-<button type="button" id="excursionStart">安排活动</button><span id="excursionState"></span></div>
+<button type="button" id="excursionStart">安排活动</button><span id="excursionState"></span></div></details>
 <div class="mapKey"><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg><span id="youAreHere"></span><span>点击地点前往</span><kbd>Esc</kbd>关闭</div></div>
 </section>
 <section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
@@ -120,15 +139,14 @@
 <div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
 <div class="boardTop">
 <svg class="brand" aria-hidden="true"><use href="#brand"/></svg><h2>工作台</h2><small id="taskCount" aria-live="polite"></small>
-<button id="boardProjects"><svg class="ico" aria-hidden="true"><use href="#i-board"/></svg>任务看板</button><button id="openOps">审批与异常</button>
+<button id="boardProjects"><svg class="ico" aria-hidden="true"><use href="#i-board"/></svg>任务看板</button><button id="openOps">待处理</button>
 <details id="deskMore" class="pop"><summary>更多操作 <span aria-hidden="true">⌄</span></summary>
 <div class="boardMenu">
 <select data-language aria-label="Language · 语言"></select><button id="openPeople">招聘与考核</button>
 <button id="openBrief">项目会议</button>
-<button id="openPlan">工位与屏幕</button>
+<button data-meeting><span>全员会议</span><kbd>G</kbd></button>
 <button data-broadcast>全员广播</button><button id="coOpen">公司运营</button>
 </div></details>
-<button data-meeting><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg><span>全员会议</span><kbd>G</kbd></button>
 <button id="deskLight" aria-pressed="true">关台灯</button><button id="standUp" hidden>起身</button>
 <button id="newTask" class="primary"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg>新任务</button>
 <button id="expandBoard" aria-label="展开工作台" title="展开工作台"><svg aria-hidden="true" class="ico"><use href="#i-expand"/></svg></button><button id="close" aria-label="关闭面板" title="关闭 · Esc"><svg aria-hidden="true" class="ico"><use href="#i-close"/></svg></button></div>
@@ -170,12 +188,12 @@
 </dialog>
 <dialog id="liftTrip" class="studioDialog" aria-label="乘坐电梯"></dialog>
 <span id="coFloor" hidden></span>
-<dialog id="people" class="studioDialog" aria-label="人事">
-<div class="studioBar"><strong>人事</strong><button data-hr="review">绩效考核</button><button data-hr="hire">招聘</button><button data-hr="history">离职记录</button><button class="exitStudio" aria-label="关闭人事">×</button></div>
+<div id="projectViews" hidden>
+<div id="people">
 <section id="hrHire" hidden>
 <form id="hireForm">
 <small>01　/　新员工</small><h2>安排第一份工作</h2>
-<div class="hrPair"><label>姓名（可选）<input id="hireName" maxlength="16" placeholder="自动分配"></label><label>项目<select id="hireProject"></select></label></div>
+<div class="hrPair"><label>姓名（可选）<input id="hireName" maxlength="16" placeholder="自动分配"></label></div>
 <div class="hrPair"><label>本机 Agent<select id="hireAgent"></select></label><label id="modelRow">Codex 模型（可选）<input id="hireModel" maxlength="64" pattern="[a-zA-Z0-9_.\-]+" placeholder="使用本机默认模型"></label></div>
 <label>首份任务<textarea required id="hireTask" maxlength="12000" rows="5" placeholder="写明交付内容、范围和验收条件"></textarea></label>
 <small id="hirePath"></small>
@@ -183,33 +201,28 @@
 <button id="hireSend" class="ink">招聘并派发</button>
 </form></section>
 <section id="hrRoster">
-<div class="hrLine"><h2 id="hrHeadline"></h2><select id="hrProject" aria-label="按项目筛选员工"></select><select id="hrSort" aria-label="员工排序"><option value="default">默认顺序</option><option value="done">完成最多</option><option value="rework">返工最多</option><option value="token">Token 最多</option></select></div>
+<div class="hrLine"><h2 id="hrHeadline"></h2><select id="hrSort" aria-label="员工排序"><option value="default">默认顺序</option><option value="done">完成最多</option><option value="rework">返工最多</option><option value="token">Token 最多</option></select></div>
 <div id="hrSummary"></div>
 <div id="hrScroll"><table><thead><tr><th>员工 / 会话</th><th>项目</th><th>状态</th><th>完成</th><th>返工</th><th>出错</th><th>中断</th><th>Token</th><th>操作</th></tr></thead><tbody id="hrRows"></tbody></table></div>
 <p id="hrEmpty" hidden></p>
 <small id="hrLegend"></small>
 </section>
 <div id="hrMessage" role="status"></div>
-</dialog>
+</div>
+</div>
 <dialog id="hrDecision" class="studioDialog" aria-label="人事确认">
 <section><h2 id="hrTitle"></h2><p id="hrPerson"></p><p id="hrWarning"></p><textarea hidden id="hrRevision" rows="4" maxlength="10000" placeholder="说明要修改的地方和验收标准"></textarea>
 <div class="hrLine"><button id="hrCancel">取消</button><button id="hrConfirm" class="ink">确认</button></div></section>
 </dialog>
 <div id="patrol" hidden><div id="patrolStatus"></div><strong id="patrolName"></strong><div id="patrolWork"></div><small id="patrolKeys"></small></div>
-<dialog id="ops" class="studioDialog" aria-label="审批与异常">
-<div class="studioBar"><button data-ops="issues">审批与异常</button><button data-ops="usage">用量统计</button><button data-ops="deliveries">交付汇报</button><button class="exitStudio" aria-label="关闭审批与异常">×</button></div>
+<dialog id="ops" class="studioDialog" aria-label="待处理">
+<div class="studioBar"><button data-ops="issues">待处理</button><button data-ops="usage">用量统计</button><button data-ops="deliveries">交付汇报</button><button class="exitStudio" aria-label="关闭">×</button></div>
 <div class="opsFilters"><select aria-label="筛选项目" id="opsProject"></select><span id="opsSummary"></span></div>
 <section id="opsMain"><div id="opsList"></div><div id="opsDetail"></div></section>
 <div class="planNotice" id="opsNote" role="status"></div>
 </dialog>
-<dialog id="planning" class="studioDialog" aria-label="项目协作">
-<div class="studioBar"><select id="planScope" aria-label="选择项目"></select><button id="planTab">工位与屏幕</button><button id="briefTab">项目会议</button><button id="projectMore">打开任务看板</button><button class="exitStudio" aria-label="关闭项目面板">×</button></div>
-<section id="planBoard">
-<div class="planLine"><strong>工位与屏幕</strong><span id="boardSummary"></span><button id="addTicket" class="ink">＋ 新建待办</button></div>
-<div id="lanes"></div>
-<div class="planLine"><strong>分配给</strong><small>把待办拖到员工姓名上，确认后发送</small></div>
-<div id="recipients"></div></section>
-<section id="briefRoom" hidden>
+<div id="planning" hidden>
+<section id="briefRoom">
 <div class="planLine"><strong>项目会议</strong><span id="attendance"></span><button id="gatherTeam">进入会议室</button></div>
 <div id="briefGrid"><div><label>共同议题<textarea id="agenda" rows="4" maxlength="4000" placeholder="例如，讨论新版登录页的范围、分工和验收标准。"></textarea></label>
 <small>任意成员都可入座。征求建议会将议题和已有结论发给勾选的空闲会话，请求只讨论、不改文件。仍会调用真实 Agent。</small>
@@ -218,7 +231,7 @@
 <small>只发送勾选成员各自的任务。请分开文件范围，避免并发编辑冲突。</small>
 <button class="ink" id="assignTeam">分派并执行</button></div><div id="briefMembers"></div></div>
 </section><div class="planNotice" id="planStatus" role="status"></div>
-</dialog>
+</div>
 <dialog id="ticket" class="studioDialog" aria-label="任务详情"><div class="studioBar"><strong id="ticketTitle">新建待办</strong><button class="exitStudio" aria-label="关闭任务">×</button></div>
 <section><label>任务内容<textarea id="ticketBody" rows="6" maxlength="12000" placeholder="写下任务要求和验收标准"></textarea></label>
 <label>负责人<select id="ticketOwner"></select></label><small id="ticketNote"></small><div class="ticketActions"><button id="deleteTicket">删除</button><button id="saveTicket">存为待办</button><button class="ink" id="sendTicket">确认发送</button></div></section></dialog>

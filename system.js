@@ -36,9 +36,11 @@ export function install(scene){
   const {id,message}=JSON.parse(e.data)
   new Notification('Slave Your Agents',{body:message.replace(/[^·]+$/,suffix=>tr(suffix)),tag:id})
  })
+ const views={}
+ if(scene)window.addEventListener('office-ready',e=>Object.assign(views,e.detail.projects))
  const projects=async e=>{
   const {openProjects}=await import('/projects.js')
-  openProjects(api,e?.detail||{})
+  openProjects(api,e?.detail||{},views)
  }
  $('openProjects').onclick=()=>projects({detail:{key:$('openProjects').dataset.key}})
  window.addEventListener('office-projects',projects)

@@ -1831,5 +1831,14 @@
  "齐云舟 男 数学 实分析 核验积分序列的收敛条件": "Qi Yunzhou · Male · Mathematics · Real analysis · Verify convergence conditions for a sequence of integrals",
  "（将停止原进程后接续）": "(the original process will stop before resuming)",
  "＋ 新建待办": "＋ Add task",
- "？保留当前偏好，并先创建一份本地存档。": "? Your preferences will be kept and a local save created first."
+ "？保留当前偏好，并先创建一份本地存档。": "? Your preferences will be kept and a local save created first.",
+ "切换楼层": "Switch floor",
+ "常用地点": "Quick access",
+ "全部地点": "All places",
+ "高级管理": "Advanced management",
+ "沉浸模式": "Immersive mode",
+ "按 F9 或 Esc 恢复界面": "Press F9 or Esc to restore the interface",
+ "请先选择一个可写项目。": "Choose a writable project first.",
+ "通过本机 ACP 会话执行。运行中追加会排队，授权请求请前往「待处理」。": "Runs in a local ACP session. Follow-ups queue while it runs. Review permission requests under Pending.",
+ "查看待处理   ↗": "View pending items   ↗"
 }

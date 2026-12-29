@@ -14,6 +14,12 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
  const up=pt(-15.78,stairs.upZ),down=pt(-15.78,stairs.downZ),door=pt(landing.x,landing.z)
  const slide=pt(-4.70,-4.08),runout=pt(2.96,-6.45)
  let last=0,next=0,index=0,rooms=[],syncAt=0,office=68,shown=[]
+ const desks=[0,-10,10].flatMap(x=>Array.from({length:6},(_,seat)=>{
+  const side=seat<3?-1:1
+  return {x:x+(seat%3-1)*2.36,z:-2.9+side*1.36,y:0,yaw:side<0?0:Math.PI,kind:'work'}
+ }))
+ const drawn=new Set(),levels=new Map()
+ function invalidate(){syncAt=0}
  const local=id=>id===board.lead()?lead.member:staff.team.find(m=>m.live===id)
  const idle=t=>t&&!t.busy&&!t.approvals?.length&&!['等待确认','工作中','停止中','出错'].includes(t.status)
  const ready=t=>{
@@ -237,6 +243,8 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
   if(!next)next=t+19
   if(office!==atrium.level||t>=syncAt){
    rooms=building.directory();office=atrium.level
+   levels.clear()
+   for(const room of rooms)levels.set(room.key,room.num)
    shown=board.all()
    syncAt=t+.91;onLoan.clear()
   }
@@ -292,23 +300,28 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
   let budget=[4,8,14][drink.quality]||6
   const near=drink.quality===0?1.65:2.65
   const floor=atrium.level+view.position.y/height
-  for(const room of rooms){
-   if(room.num===atrium.level||Math.abs(room.num-floor)>near)continue
+  const nearby=rooms.filter(r=>r.num!==atrium.level&&Math.abs(r.num-floor)<=near&&atrium.isDeckVisible(r.num))
+  nearby.sort((a,b)=>Math.abs(a.num-floor)-Math.abs(b.num-floor))
+  drawn.clear()
+  for(const room of nearby){
    let seat=0
    for(const task of shown){
-    if(seat>=6)break
-    if(!task.busy||jobs.has(task.id))continue
+    if(seat>=desks.length)break
+    if(!task.busy||jobs.has(task.id)||drawn.has(task.id))continue
     if(room.num===68){
      // HQ represents staff whose own floor is outside the visible stack.
-     if(rooms.some(r=>r.key===task.project.key&&Math.abs(r.num-floor)<=near))continue
-    }else if(task.project.key!==room.key)continue
-    const idx=seat++,side=idx<3?-1:1
-    const point={x:(idx%3-1)*2.36,z:-2.9+side*1.36,y:(room.num-atrium.level)*height,yaw:side<0?0:Math.PI,kind:'work'}
+     if(Math.abs(levels.get(task.project.key)-floor)<=near)continue
+    }else if(room.owner?room.owner!==task.id:task.project.key!==room.key)continue
+    const idx=seat++,point=desks[idx]
+    point.y=(room.num-atrium.level)*height
     if(!visible(point))continue
     const here=local(task.id)
     if(here?.actor.visible)continue
     const m=lookup(task.id)
     if(!m)continue
+    drawn.add(task.id)
+    // The local detail scheduler must pose the rig again when it returns.
+    m.drawn=false
     if(!here){remote.add(m);m.visitorTask=task}
     const key=room.num+'/'+idx+'/'+task.id
     if(m.remoteKey!==key||t>=m.nextRemote||here){
@@ -328,5 +341,5 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
    return (t?.hireName||t?.provider||'')+' · '+titles[j.pose?.kind||j.mode]+' · '+Math.round(j.pose?.floor??j.home)+'F'
   }).join('　')
  }
- return {send,tick,jobs,away:id=>jobs.has(id),ready,cancel,status,reserved:d=>[...jobs.values()].some(j=>j.coffee===d||j.queue.some(q=>q.device===d))}
+ return {send,tick,invalidate,jobs,away:id=>jobs.has(id),ready,cancel,status,reserved:d=>[...jobs.values()].some(j=>j.coffee===d||j.queue.some(q=>q.device===d))}
 }

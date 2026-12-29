@@ -97,6 +97,7 @@ try{
  await snap('directory')
  await p.click('#hideMap')
  await p.click('#officeMore summary')
+ await p.click('[aria-controls=systemTools]')
  await p.click('#connectionHelp')
  await switchTo('#welcome','en')
  await p.click('#goBoard')

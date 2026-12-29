@@ -177,8 +177,8 @@ export function monitorText(t){
  return ''
 }
 export function projectTools(board,{binding,showSession,prepare,gather}){
- const plan=$('planning'),screen=$('liveDesk'),scope=$('planScope'),ticket=$('ticket')
- let key='',tab='',watch='',mode='',signature='',dragging=false,sending=false
+ const plan=$('planning'),screen=$('liveDesk'),ticket=$('ticket')
+ let key='',watch='',mode='',sending=false,projectName=''
  const roster=()=>board.all().filter(t=>t.project.key===key)
  const name=t=>[board.who(t),t.provider,t.ref||t.number&&'#'+t.number].filter(Boolean).join(' · ')
  const notice=text=>$('planStatus').textContent=text
@@ -187,55 +187,32 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
  let cards=[]
  try{const value=JSON.parse(localStorage.getItem(store));if(Array.isArray(value))cards=value}catch{}
  function save(){
-  try{localStorage.setItem(store,JSON.stringify(cards))}
+  try{localStorage.setItem(store,JSON.stringify(cards));window.dispatchEvent(new CustomEvent('office-cards',{detail:{source:'scene'}}))}
   catch{notice('浏览器存储不可用，改动只保留到本页关闭。')}
  }
  function reloadCards(){
-  try{cards=JSON.parse(localStorage.getItem(store)||'[]');signature='';draw()}catch{}
+  try{cards=JSON.parse(localStorage.getItem(store)||'[]')}catch{}
  }
- window.addEventListener('office-cards',reloadCards)
+ window.addEventListener('office-cards',e=>{if(e.detail?.source!=='scene')reloadCards()})
  window.addEventListener('storage',e=>{if(e.key===store)reloadCards()})
- function projects(t){
-  plan.close()
-  window.dispatchEvent(new CustomEvent('office-projects',{detail:{key,ref:t?.number?t.id+'/'+t.round:''}}))
- }
- $('projectMore').onclick=()=>projects()
- const mine=()=>cards.filter(c=>c.project===key)
  const targets=()=>[...new Map([...board.projects(),...board.all().map(t=>t.project),...cards.map(c=>({key:c.project,name:c.projectName}))].map(p=>[p.key,p])).values()]
  function create(text,owner=''){
   return {id:crypto.randomUUID(),project:key,projectName:targets().find(p=>p.key===key)?.name,text,owner,lane:0}
  }
- function updateScope(){
-  const ps=targets()
-  const opts=ps.map(p=>new Option(p.name+(ps.filter(a=>a.name===p.name).length>1?' · '+p.key.slice(0,5):''),p.key))
-  if(JSON.stringify(opts.map(o=>[o.text,o.value]))!==JSON.stringify([...scope.options].map(o=>[o.text,o.value])))scope.replaceChildren(...opts)
-  scope.value=key
- }
  function open(view,projectKey){
   prepare()
-  if(!sending)key=projectKey||board.project()?.key||targets()[0]?.key||''
-  updateScope()
-  if(!plan.open)plan.showModal()
-  switchTab(view)
+  const scope=projectKey&&!projectKey.startsWith('@')?projectKey:board.project()?.key||targets()[0]?.key
+  window.dispatchEvent(new CustomEvent('office-projects',{detail:{key:scope,tab:view==='meeting'?6:0}}))
  }
- function switchTab(view){
-  tab=view;signature='';notice('')
-  $('planBoard').hidden=view!=='board'
-  $('briefRoom').hidden=view!=='meeting'
-  $('planTab').setAttribute('aria-pressed',view==='board')
-  $('briefTab').setAttribute('aria-pressed',view==='meeting')
-  if(view==='meeting')loadRoom()
-  refresh()
+ function meeting(project){
+  key=project.key;projectName=project.name;notice('')
+  loadRoom();drawMeeting()
  }
- $('openPlan').onclick=()=>open('board')
  $('openBrief').onclick=()=>open('meeting')
- $('planTab').onclick=()=>switchTab('board')
- $('briefTab').onclick=()=>switchTab('meeting')
- scope.onchange=()=>{key=scope.value;switchTab(tab)}
  for(const b of document.querySelectorAll('.exitStudio'))b.onclick=()=>b.closest('dialog').close()
  function viewSession(id){
   if(!board.get(id))return notice('该会话已离线')
-  plan.close();screen.close();showSession(id)
+  $('prCenter')?.close();screen.close();showSession(id)
  }
  // A user-created card belongs to one exact turn. A later turn on the
  // same seat must never resolve it. Only explicit user review closes it.
@@ -261,81 +238,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   }
   if(changed)save()
  }
- function track(c,t){
-  if(c.native){
-   c={...create('',t.id),nativeKey:stamp(t),lane:3}
-   cards.push(c)
-  }else c.lane=3
-  save();draw()
- }
- function remove(c){
-  cards=cards.filter(o=>o!==c);save();draw()
- }
- function draw(){
-  if(!plan.open||tab!=='board'||dragging)return
-  const team=roster(),items=mine().filter(c=>!c.nativeKey)
-  for(const t of team){
-   if(items.some(c=>c.owner===t.id&&c.lane>0&&(t.number?c.round===t.round:c.bound&&c.bound===t.messages?.findLast(m=>m.role==='user')?.at)))continue
-   if(!running(t)&&!['等待确认','已完成','出错','已停止'].includes(t.status))continue
-   const done=mine().find(c=>c.nativeKey===stamp(t))
-   items.push({native:true,text:caption(t),owner:t.id,lane:running(t)?1:done?3:2,result:t.status,done})
-  }
-  const token=JSON.stringify([key,items,team.map(t=>[name(t),t.id,phaseName(t),writable(t)]),board.connected()])
-  if(signature===token)return
-  signature=token
-  const display=c=>c.lane===1&&team.find(t=>t.id===c.owner)?.status==='等待确认'?2:c.lane
-  const columns=['待办','进行中','待审批','已完成'].map((label,i)=>{
-   const lane=el('div',null,'lane'),head=el('div',label,'laneTitle')
-   head.append(el('span',items.filter(c=>display(c)===i).length));lane.append(head)
-   return lane
-  })
-  $('boardSummary').textContent=items.length+' 项任务　·　'+team.length+' 位成员'
-  $('addTicket').disabled=!key
-  for(const c of items){
-   const t=team.find(t=>t.id===c.owner)
-   const card=el('article'),actions=el('div',null,'ticketActions')
-   const label=t?name(t):c.label|| (c.owner?'已离线':'尚未分配')
-   const status=c.lane===0?'待办':c.lane===3?'已验收':c.lane===2?(c.result==='已完成'?'本轮结束':c.result):
-    c.native?phaseName(t):c.pending?'正在发送':!t?'会话离线':!t.number&&!c.bound?'等待原会话回执':
-    (t.number?t.round!==c.round:t.messages?.findLast(m=>m.role==='user')?.at!==c.bound)?'轮次已变化':phaseName(t)
-  const title=el('div',c.text,'ticketText')
-   title.title=c.text
-   card.append(el('small',label),title,el('small',status,'ticketState'),actions)
-   if(!c.lane){
-    card.draggable=true
-    card.ondragstart=e=>{dragging=true;e.dataTransfer.setData('application/x-office-ticket',c.id);e.dataTransfer.effectAllowed='move'}
-    card.ondragend=()=>{dragging=false;draw()}
-    actions.append(btn('编辑 / 分配',()=>edit(c)))
-   }else{
-    if(t)actions.append(btn('会话',()=>viewSession(t.id)),btn('屏幕',()=>watchDesk(t.id)))
-    if(t?.number&&c.lane===2)actions.append(btn('代码验收',()=>projects(t)))
-    if(c.lane===1&&display(c)===2)actions.append(btn('处理审批',()=>projects()))
-    if(c.lane===2)actions.append(btn('验收',()=>track(c,t),'accept'),btn('返工',()=>edit({...create(c.text,c.owner),reworkFor:c.owner})))
-    if(c.lane===3)actions.append(btn('撤销验收',()=>{if(c.native)return remove(c.done);c.lane=2;save();draw()}))
-    if(!c.native&&!c.pending){
-     if(c.lane===1&&(!t||!running(t)))actions.append(btn('手动送审',()=>{c.lane=2;c.result='手动送审';save();draw()}))
-     actions.append(btn('移除',()=>{if(confirm('只移除本地卡片，已发送的任务会继续运行。'))remove(c)}))
-    }
-   }
-   columns[display(c)].append(card)
-  }
-  for(const [i,lane] of columns.entries())if(lane.childElementCount===1)lane.append(el('small',['点击上方新建待办','等待派发','任务结束后在这里验收','验收后在这里归档'][i],'laneEmpty'))
-  $('lanes').replaceChildren(...columns)
-  $('recipients').replaceChildren(...team.map(t=>{
-   const b=btn(name(t),()=>edit(create('',t.id)))
-   b.append(el('small',writable(t)?'可分配':running(t)?phaseName(t):'不可派发'))
-   b.disabled=!writable(t)
-   b.ondragover=e=>{if(writable(t)){e.preventDefault();b.classList.add('over')}}
-   b.ondragleave=()=>b.classList.remove('over')
-   b.ondrop=e=>{
-    e.preventDefault();b.classList.remove('over');dragging=false
-    const c=mine().find(c=>c.id===e.dataTransfer.getData('application/x-office-ticket')&&c.lane===0)
-    if(c&&writable(t))edit(c,t.id)
-   }
-   return b
-  }))
-  if(!team.length)$('recipients').append(el('small','还没有会话。可先建待办，或在工作台新建任务。'))
- }
+ function remove(c){cards=cards.filter(o=>o!==c);save()}
  let editing,expected
  const owner=$('ticketOwner'),body=$('ticketBody')
  function edit(c,assigned=c.owner){
@@ -354,24 +257,23 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   $('ticketNote').textContent=t?'确认发送将调用该会话，可能修改项目或消耗额度。':'保存后可拖到空闲员工姓名上分配。'
   $('sendTicket').disabled=!t
  }
- $('addTicket').onclick=()=>edit(create(''))
  $('deleteTicket').onclick=()=>{remove(editing);ticket.close()}
  function write(){
   if(!body.value.trim()){body.focus();return}
   editing.text=body.value.trim();editing.owner=owner.value
-  if(!cards.includes(editing))cards.unshift(editing)
-  save();ticket.close();draw()
+  if(!cards.some(c=>c.id===editing.id))cards.unshift(editing)
+  save();ticket.close()
   return editing
  }
  $('saveTicket').onclick=write
  async function dispatch(c,t){
   if(!writable(t)||t.project.key!==key||t.id!==c.owner)throw Error('成员不可用，请重新分配')
   c.sent=Date.now();c.label=name(t);c.round=t.number?t.round+1:null
-  c.lane=1;c.pending=true;draw()
+  c.lane=1;c.pending=true
   try{
    await board.send(c.reworkFor===t.id&&t.status==='已完成'?'rework':'steer',t.id,c.text)
   }catch(e){c.lane=0;throw e}
-  finally{delete c.pending;save();reconcile();draw()}
+  finally{delete c.pending;save();reconcile()}
  }
  $('sendTicket').onclick=async()=>{
   const t=board.get(owner.value)
@@ -445,12 +347,12 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   $('attendance').textContent='已选 '+n+' / '+team.length
   $('gatherTeam').disabled=!n||sending
   for(const id of ['assignTeam','consultTeam'])$(id).disabled=sending||!n||!board.connected()
-  scope.disabled=agenda.disabled=decision.disabled=sending
+  agenda.disabled=decision.disabled=sending
  }
  $('gatherTeam').onclick=()=>{
   const ids=chosen().map(t=>t.id)
   if(!ids.length)return
-  plan.close();gather(ids,scope.selectedOptions[0].textContent)
+  plan.closest('dialog')?.close();gather(ids,projectName)
  }
  async function sendTeam(consult){
   if(sending)return
@@ -467,7 +369,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   if(!consult&&batch.some(x=>!x.job))return notice('请给每位选中成员填写单独分工。')
   if(consult&&batch.some(({text,t})=>text.length>(t.number?6000:3000)))return notice('议题与结论过长，无法可靠匹配回复。请缩短后重试。')
   const action=consult?'征求建议':'派发执行任务'
-  if(!confirm(action+' · '+scope.selectedOptions[0].textContent+'\n'+batch.map(({t,job})=>name(t)+(consult?'':' — '+job.slice(0,60))).join('\n')+'\n将调用 '+team.length+' 条真实会话，可能消耗额度或修改文件。'))return
+  if(!confirm(action+' · '+projectName+'\n'+batch.map(({t,job})=>name(t)+(consult?'':' — '+job.slice(0,60))).join('\n')+'\n将调用 '+team.length+' 条真实会话，可能消耗额度或修改文件。'))return
   sending=true;drawMeeting();notice('正在逐一提交…')
   let success=0
   await Promise.all(batch.map(async({t,m,text})=>{
@@ -553,11 +455,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
  }
  function refresh(){
   reconcile()
-  if(plan.open){
-   updateScope()
-   if(tab==='board')draw()
-   else drawMeeting()
-  }
+  if(plan.closest('dialog[open]'))drawMeeting()
   if(screen.open)display()
  }
  function reviewedCard(t){
@@ -570,9 +468,11 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
    if(!accepted&&existing.nativeKey)cards=cards.filter(c=>c!==existing)
    else existing.lane=accepted?3:2
   }else if(accepted)cards.push({id:crypto.randomUUID(),owner:t.id,project:t.project.key,projectName:t.project.name,nativeKey:stamp(t),lane:3})
-  save();draw()
+  save()
  }
- return {open,refresh,watchDesk,reviewDelivery,accepted:t=>reviewedCard(t)?.lane===3,rework(t,text){
+ return {open,refresh,meeting,watchDesk,reviewDelivery,busy:()=>sending,
+  reviewable:t=>t.delivery?.review!=='closed'&&!reviewedCard(t)?.blocked,
+  accepted:t=>t.delivery?.review?t.delivery.review==='accepted':reviewedCard(t)?.lane===3,rework(t,text){
   key=t.project.key
   edit({...create(text,t.id),reworkFor:t.id})
  }}

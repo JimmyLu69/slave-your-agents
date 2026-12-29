@@ -1,4 +1,5 @@
 import * as T from '/three.module.js'
+import {tr,canvasSans,typographyKey} from './language.js'
 import {makeGallery,stairs} from './gallery.js'
 import {makeTube} from './tube.js'
 
@@ -198,24 +199,13 @@ export function createAtrium({scene,limits,ground,groundBounds,box,mesh,inox,oak
  function grid(n,staff){
   // Rasterize rectangles, not the full scene: a trip can pass through an
   // unmounted project without swapping the live project or agent roster.
-  const grid=new Uint8Array(staff.grid.length).fill(1)
-  function block(x,z,w,d){
-   if(!w||!d)return
-   const a=Math.max(0,Math.floor((x-w)*4)+99),b=Math.min(197,Math.ceil((x+w)*4)+98)
-   if(b<=a)return
-   for(let j=Math.max(0,Math.floor((z-d)*4)+83);j<Math.min(134,Math.ceil((z+d)*4)+82);j++)grid.fill(0,197*j+a,197*j+b)
-  }
+  const obstacles=[]
   for(const r of limits){
    const c=dynamic.get(r)
-   if(!c)block(...r)
-   else if(enabled(c.kind,n))block(r[0],r[1],c.w,c.d)
+   if(!c)obstacles.push(r)
+   else if(enabled(c.kind,n))obstacles.push([r[0],r[1],c.w,c.d])
   }
-  block(0,-1.49,.74,.74)
-  for(let k=0;k<134;k++){
-   const margin=k>84?17:1
-   grid.fill(0,k*197,k*197+margin);grid.fill(0,(k+1)*197-margin,(k+1)*197)
-  }
-  return grid
+  return staff.walkGrid(new Uint8Array(staff.grid.length),obstacles)
  }
  function change(num){
   active=num
@@ -296,15 +286,15 @@ export function createAtrium({scene,limits,ground,groundBounds,box,mesh,inox,oak
    const f=list.find(f=>f.num===n)
    const here=n===68?tasks:tasks.filter(t=>f?.owner?t.id===f.owner:t.project.key===f?.key)
    const count=here.filter(t=>t.busy).length
-   const tag=n+' F     /     '+(f?.name||'空中回廊')
-   const stamp=tag+' / '+count+' / '+here.length
+   const tag=n+' F     /     '+(!f||f.key===''||f.key?.startsWith('@gallery')?tr(f?.name||'空中回廊'):f.name)
+   const stamp=typographyKey()+tag+' / '+count+' / '+here.length
    if(stamp!==item.stamp){
     item.stamp=stamp
     const g=item.placard.getContext('2d')
     g.fillStyle='#292b2d';g.fillRect(0,0,1024,120)
-    g.fillStyle='#f8f4e9';g.font='500 54px "Microsoft YaHei"';g.fillText(tag,36,80,628)
-    g.textAlign='right';g.font='40px "Microsoft YaHei"';g.fillStyle='#e0c09d'
-    g.fillText(count+' / '+here.length+'  工作中',980,76);g.textAlign='left'
+    g.fillStyle='#f8f4e9';g.font='500 54px '+canvasSans();g.fillText(tag,36,80,628)
+    g.textAlign='right';g.font='40px '+canvasSans();g.fillStyle='#e0c09d'
+    g.fillText(count+' / '+here.length+'  '+tr('工作中'),980,76);g.textAlign='left'
     item.texture.needsUpdate=true
     item.islands.forEach((o,i)=>o.visible=i===0||here.length>i*6)
    }
@@ -333,5 +323,9 @@ export function createAtrium({scene,limits,ground,groundBounds,box,mesh,inox,oak
   }
   return {up,down}
  }
- return {change,sync,tube,stairs,lift,core,grid,visibleFrom,get top(){return top},get level(){return active}}
+ function isDeckVisible(n){
+  const slot=slots.get(n)
+  return !!(slot?.root.visible&&slot.background.visible)
+ }
+ return {change,sync,tube,stairs,lift,core,grid,visibleFrom,isDeckVisible,get top(){return top},get level(){return active}}
 }

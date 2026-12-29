@@ -1,7 +1,7 @@
 import {currentLanguage,ask as confirm} from './language.js'
 // Snapshot design and preferences only. Never persist a task, command or pairing token here.
 const fixed=new Set(['officeMusic','officeSky','officeAmbience','officeBlinds','officeQuality','officeFrameRate','officeLanguage','officeTypeface',
- 'staffBadgeMode','officeFPS','officeDeskStyles','office-levels','officeTour'])
+ 'staffBadgeMode','officeFPS','officeImmersive','officeDeskStyles','office-levels','officeTour'])
 const accepted=k=>fixed.has(k)||k.startsWith('office-decor:')||k.startsWith('office-staff:')
 const record=v=>v&&typeof v==='object'&&!Array.isArray(v)
 const safeText=v=>typeof v==='string'&&v.length<=200

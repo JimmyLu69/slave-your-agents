@@ -37,19 +37,35 @@ function name(t){
  if(!remote)try{return JSON.parse(localStorage.getItem('office-staff:'+t.id))?.name||t.name}catch{}
  return t.name
 }
-const waiting=t=>t.status==='等待确认'
-const issue=t=>['出错','多个来源'].includes(t.status)
+const waiting=t=>t.status==='等待确认'||!!t.approvals?.length
+const issue=t=>['出错','多个来源'].includes(t.status)||(!remote&&t.status==='已停止')
 const running=t=>t.busy&&!waiting(t)&&!issue(t)
 const idle=t=>!t.busy&&!waiting(t)&&!issue(t)
-const filters=[['全部',()=>true],['待审批',waiting],['异常',issue],['进行中',running],['已结束',idle]]
-const priority=t=>waiting(t)?0:issue(t)?1:running(t)?2:3
-const statusText=t=>waiting(t)?'待审批':t.status==='已完成'&&t.number?'已交付':t.status
+const projectsUI=remote?null:await import('/projects.js')
+let reviewIds=new Set()
+const pending=t=>waiting(t)||issue(t)||reviewIds.has(t.id)
+const filters=[['全部',()=>true],...(remote?[['待审批',waiting],['异常',issue]]:[['待处理',pending]]),
+ ['进行中',running],['已结束',t=>idle(t)&&!reviewIds.has(t.id)]]
+const priority=t=>waiting(t)?0:issue(t)?1:reviewIds.has(t.id)?2:running(t)?3:4
+const statusText=t=>waiting(t)?'待审批':reviewIds.has(t.id)?'待验收':t.status==='已完成'&&t.number?'已交付':t.status
+const statusClass=t=>['warn','error','warn','running','idle'][priority(t)]
 function badge(t){
  const icon=el('i',t.provider==='Codex'?'':t.provider?.slice(0,1)||'·')
  icon.className='avatar'
  icon.setAttribute('aria-hidden','true')
  return icon
 }
+// Close the session menu on outside interaction, including keyboard focus changes.
+function dismissMenu(e){
+ const menu=$('detail').querySelector('details[open]')
+ if(!menu)return
+ if(e.key==='Escape'){
+  menu.open=false;menu.querySelector('summary').focus()
+ }else if(!menu.contains(e.target))menu.open=false
+}
+document.addEventListener('click',dismissMenu)
+document.addEventListener('focusin',dismissMenu)
+document.addEventListener('keydown',e=>{if(e.key==='Escape')dismissMenu(e)})
 const drafts=new Map(),folded=new Set()
 function switchTo(id){
  if(current===id)return
@@ -61,7 +77,7 @@ function choose(id){
  switchTo(id);creating=false;paint()
  const row=$('people').querySelector('[aria-pressed=true]')
  if(row)row.closest('details').open=true
- if(matchMedia('(max-width:720px)').matches)$('view').scrollIntoView({block:'start'})
+ if(matchMedia('(max-width:860px)').matches)$('view').scrollIntoView({block:'start'})
 }
 function showBoard(detail){
  window.dispatchEvent(new CustomEvent('office-projects',{detail}))
@@ -82,7 +98,9 @@ function newTask(){
 }
 function paint(){
  if(!model)return
- const {tasks,providers,projects,flows}=model
+ const {providers,projects,flows}=model
+ const tasks=remote?model.tasks:projectsUI.visibleSeats(model.tasks)
+ if(projectsUI)reviewIds=projectsUI.pendingReviews(tasks)
  const scopes=new Map(projects.map(p=>[p.key,preserveName(p.name)]))
  for(const t of tasks){scopes.set(t.key,preserveName(t.project));preserveName(name(t))}
  const label=key=>{
@@ -91,6 +109,10 @@ function paint(){
  }
  select($('scope'),[['','全部项目'],...[...scopes.keys()].map(k=>[k,label(k)])])
  const key=$('scope').value
+ const firstTask=creating&&!tasks.length
+ $('workspace').classList.toggle('firstTask',firstTask)
+ $('scope').hidden=firstTask||(!key&&scopes.size<2)
+ $('filters').hidden=firstTask
  const q=$('find').value.trim().toLowerCase()
  const filtered=tasks.filter(t=>(!key||t.key===key)&&[t.project,name(t),t.provider,t.title,t.model].join(' ').toLowerCase().includes(q))
  const list=filtered.filter(filters[filter][1]).sort((a,b)=>priority(a)-priority(b))
@@ -107,8 +129,8 @@ function paint(){
    $('filters').append(b)
   }
   if(b.lastChild.textContent!==String(count))b.lastChild.textContent=count
-  b.classList.toggle('active',i===filter)
-  b.classList.toggle('alert',!!count&&[1,2].includes(i))
+  // An empty selected filter must remain visible until the user switches away.
+  b.hidden=i!==0&&i!==filter&&!count
   b.setAttribute('aria-pressed',String(i===filter))
  })
  const jobs=flows.filter(f=>f.running&&(!key||f.key===key))
@@ -148,7 +170,7 @@ function paint(){
    for(const entry of entries){
     const b=button('',()=>choose(entry.id))
     const status=el('em',statusText(entry))
-    status.className=['warn','error','running','idle'][priority(entry)]
+    status.className=statusClass(entry)
     b.append(badge(entry),el('b',name(entry)),status,el('span',entry.title||entry.model||entry.provider))
     b.dataset.id=entry.id;b.title=entry.title||entry.name;section.append(b)
    }
@@ -165,22 +187,33 @@ function paint(){
  for(const b of people.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.id===current&&!creating))
  $('create').hidden=!creating;$('view').hidden=creating||!t;$('empty').hidden=creating||!!t
  if(creating||!t)return
- const sig=JSON.stringify([t,name(t),label(t.key)])
+ const sig=JSON.stringify([t,name(t),label(t.key),statusText(t)])
  if($('detail').dataset.sig===sig)return
  $('detail').dataset.sig=sig
  const title=name(t)+' · '+label(t.key)
  const detail=$('detail'),ops=$('actions')
+ function op(label,action){
+  const message=action==='continue'?'向此会话发送「继续干活」':action==='close'?'关闭此会话，后续无法在原会话中追加指令':label
+  const item=button(label,()=>{if(window.confirm(tr(message)+' · '+title+'?'))execute({action,id:t.id,ref:t.ref})})
+  item.dataset.action=action;return item
+ }
  const headline=el('div','');headline.className='headline'
  const identity=el('div','')
  const meta=el('small',[label(t.key),t.model||t.provider,t.tokens!=null?t.tokens+' tokens':''].filter((v,i)=>v&&!(i===1&&name(t).startsWith(v))).join('  ·  '))
  const state=el('em',statusText(t))
- state.className=['warn','error','running','idle'][priority(t)]
+ state.className=statusClass(t)
  const heading=el('h2',''),identityName=el('span',name(t))
  identityName.translate=false;meta.translate=false;heading.append(identityName)
  heading.append(state)
  identity.append(heading,meta)
  headline.append(badge(t),identity)
- if(!remote)headline.append(button('员工简历',()=>showBoard({key:t.key,person:t.id})))
+ if(!remote){
+  const menu=el('details',''),toggle=el('summary','…'),choices=el('div','')
+  toggle.setAttribute('aria-label','更多操作');toggle.title='更多操作'
+  choices.append(button('员工简历',()=>{menu.open=false;showBoard({key:t.key,person:t.id})}))
+  if(!t.busy&&!t.manual)choices.append(op('关闭会话','close'))
+  menu.append(toggle,choices);headline.append(menu)
+ }
  detail.replaceChildren(headline)
  if(t.title){const intro=el('p',t.title);intro.translate=false;detail.append(intro)}
  if(t.background)detail.append(el('p','继续或追加会结束原后台进程并接续同一会话。'))
@@ -202,18 +235,14 @@ function paint(){
  if(t.tempJob)detail.append(el('p','临时员工将在完成本阶段后自动释放。'))
  else if(t.manual&&!t.steer&&!t.stop&&!waiting(t))detail.append(el('p','这条会话仅供查看，请在原客户端操作。'))
  ops.replaceChildren()
- function op(label,action){
-  const message=action==='continue'?'向此会话发送「继续干活」':action==='close'?'关闭此会话，后续无法在原会话中追加指令':label
-  const item=button(label,()=>{if(window.confirm(tr(message)+' · '+title+'?'))execute({action,id:t.id,ref:t.ref})})
-  item.dataset.action=action;ops.append(item)
+ if(!remote&&t.status==='已完成'){
+  const read=button(t.number?'查看交付':'任务看板',()=>showBoard({key:t.key,ref:t.number?t.id+'/'+t.ref:undefined}))
+  read.className='ink'
+  if(t.number)read.title='查看代码差异、验收或返工'
+  ops.append(read)
  }
- if(!remote&&t.number&&t.status==='已完成'){
-  const read=button('查看交付',()=>showBoard({key:t.key,ref:t.id+'/'+t.ref}))
-  read.className='ink';read.title='查看代码差异、验收或返工';ops.append(read)
- }
- if(t.stop)op('中断','stop')
- if(!t.busy&&t.steer)op('继续','continue')
- if(!t.busy&&!remote&&!t.manual)op('关闭会话','close')
+ if(t.stop)ops.append(op('中断','stop'))
+ if(!t.busy&&t.steer)ops.append(op('继续','continue'))
  $('send').hidden=!t.steer
  $('receiver').replaceChildren(document.createTextNode('发送给 '),el('bdi',name(t)))
  $('receiver').lastChild.translate=false
@@ -306,6 +335,8 @@ $('dispatch').onsubmit=e=>{
 if(!remote){
  const {install}=await import('/system.js')
  install(false)
+ window.addEventListener('office-cards',()=>{paint();refresh()})
+ window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1'||e.key==='office-detached-v1'){paint();refresh()}})
  $('local').hidden=parked
  $('openProjects').hidden=parked
  if(parked){

@@ -15,7 +15,12 @@ const label=(text,input)=>{const n=node('label',text);n.append(input);return n}
 const money=n=>n==null?'未上报':'$'+n.toFixed(4)
 const time=at=>new Date(at).toLocaleString(currentLanguage())
 const store='office-tickets-v1'
-function cards(){return JSON.parse(localStorage.getItem(store)||'[]')}
+function cards(){
+ try{
+  const rows=JSON.parse(localStorage.getItem(store))
+  return Array.isArray(rows)?rows.filter(r=>r&&typeof r==='object'):[]
+ }catch{return []}
+}
 function save(rows){
  localStorage.setItem(store,JSON.stringify(rows))
  window.dispatchEvent(new Event('office-cards'))
@@ -34,23 +39,60 @@ function input(id,placeholder,tag='input'){
 }
 const inProgress=t=>t.busy&&!['等待确认','出错','多个来源'].includes(t.status)
 const tag=(t)=>[t.key,t.id,t.statusKey].join('/')
-const tabs=['任务看板','员工简历','自动招聘','代码验收','项目设置']
-export function openProjects(api,initial){
- if(document.getElementById('prCenter'))return
+function ticketFor(rows,t){
+ return rows.find(c=>c.project===t.key&&c.owner===t.id&&c.lane>0&&
+  (c.nativeKey?c.nativeKey===tag(t):t.number?c.round===t.ref:c.bound&&c.bound===t.lastPrompt))
+}
+// A removed external seat stays hidden on this device, including on the board.
+export function visibleSeats(tasks){
+ try{
+  const hidden=new Set(JSON.parse(localStorage.getItem('office-detached-v1')||'[]'))
+  return tasks.filter(t=>!t.manual||!hidden.has(t.id))
+ }catch{return tasks}
+}
+// The lightweight dashboard reads the same round-specific receipt as the board.
+export function pendingReviews(tasks){
+ const rows=cards()
+ return new Set(tasks.filter(t=>{
+  if(t.status!=='已完成'||t.busy)return false
+  if(t.review)return t.review==='pending'
+  const c=ticketFor(rows,t)
+  return !c?.blocked&&c?.lane!==3
+ }).map(t=>t.id))
+}
+// Keep deep links from the workbench, 3D rooms and management view on one board.
+const tabs=['任务看板','员工简历','自动招聘','代码验收','项目设置','绩效考核','项目会议','招聘','离职记录']
+const teamPages=[5,1,7,2,8],staffPages={5:'review',7:'hire',8:'history'}
+export function openProjects(api,initial,views={}){
+ const existing=document.getElementById('prCenter')
+ if(existing?.open)return existing.dispatchEvent(new CustomEvent('navigate',{detail:initial}))
+ existing?.onclose?.()
  if(!document.getElementById('prStyles')){
   const css=node('link');css.rel='stylesheet';css.href='/projects.css';css.id='prStyles';document.head.append(css)
  }
- const panel=node('dialog');panel.id='prCenter'
+ const panel=node('dialog');panel.id='prCenter';panel.setAttribute('aria-label','项目')
  const top=line(),nav=group('prTabs'),body=node('section'),foot=node('output')
  document.body.append(panel);panel.append(top,nav,body,foot)
+ let allStaff=!!initial.allStaff
+ const teamView=()=>tab===5||tab===8
+ const locked=()=>sending||views.tools?.busy()||views.people?.busy()
+ const parked=document.getElementById('projectViews')
+ const panes=parked?[parked.querySelector('#people'),document.getElementById('planning')]:[]
+ function release(){
+  for(const view of panes)if(view&&body.contains(view))parked.append(view)
+ }
+ function mount(view){
+  body.append(view);view.hidden=false
+ }
  let key=initial.key,tab=initial.person?1:initial.ref?3:initial.tab??0,person=initial.person,ref=initial.ref
+ let refreshing=false
  let state,serial=0,sending=false,dragging=false,timer,overlay,signature='',edit='',draft=initial.draft||''
  const action=(name,data={})=>api('project',{...data,key,action:name})
  function tell(message){foot.textContent=message}
  function button(text,fn,cls=''){
   const b=node('button',text,cls);b.type='button'
   b.onclick=async()=>{
-   if(sending)return
+   if(locked())return
    try{tell('');await fn()}catch(e){tell(e.message)}
   }
   return b
@@ -62,16 +104,50 @@ export function openProjects(api,initial){
   try{await fn()}finally{sending=false;panel.removeAttribute('aria-busy')}
  }
  function go(i){
+  if(![5,8].includes(i))allStaff=false
   tab=i;overlay=null;signature='';edit='';tell('')
   return refresh()
+ }
+ panel.addEventListener('navigate',({detail:d})=>{
+  if(locked())return
+  key=d.key||key;ref=d.ref;person=d.person;draft=d.draft||'';allStaff=!!d.allStaff
+  go(d.person?1:d.ref?3:d.tab??0)
+ })
+ function navigation(){
+  const team=teamPages.includes(tab)
+  const navItem=(i,title=tabs[i],current=tab===i)=>{
+   const b=button(title,()=>go(i),current?'sel':'')
+   b.setAttribute('aria-pressed',String(current))
+   b.dataset.view=i
+   return b
+  }
+  const items=[navItem(0),navItem(views.people?5:1,'团队',team)]
+  if(views.tools)items.push(navItem(6))
+  items.push(navItem(3),navItem(4))
+  nav.replaceChildren(...items)
+  if(!team)return
+  const sub=group('prTeam')
+  for(const i of teamPages){
+   if(!views.people&&staffPages[i])continue
+   const b=navItem(i)
+   if(staffPages[i])b.dataset.hr=staffPages[i]
+   sub.append(b)
+  }
+  body.append(sub)
  }
  function header(){
   const {projects,project,spent,prefs,tasks}=state
   const picker=select(projects.map(p=>[p.key,p.name+(projects.filter(q=>q.name===p.name).length>1?' / '+p.key.slice(0,5):'')]),key)
+  if(teamView()){
+   picker.prepend(new Option('所有项目',''))
+   picker.value=allStaff?'':key
+  }
   picker.id='prScope';picker.setAttribute('aria-label','切换项目')
   picker.onchange=()=>{
-   if(sending){picker.value=key;return}
-   key=picker.value;ref=person=undefined;draft='';body.replaceChildren();go(0)
+   if(locked()){picker.value=allStaff?'':key;return}
+   allStaff=teamView()&&!picker.value
+   if(picker.value)key=picker.value
+   ref=person=undefined;draft='';go(teamPages.includes(tab)||tab===6?tab:0)
   }
   const floors=JSON.parse(localStorage.getItem('office-levels')||'[]')
   for(const p of projects)if(!floors.includes(p.key))floors.push(p.key)
@@ -84,31 +160,56 @@ export function openProjects(api,initial){
   top.replaceChildren(node('h2','项目'),picker,trip,node('small',tasks.length+' 人 · '+tasks.filter(inProgress).length+' 进行中 · '+tasks.filter(t=>t.status==='等待确认').length+' 等待授权'),
    node('small',(spent.over?'预算预警　':'今日 ')+price+(prefs.usd?' / $'+prefs.usd:'')+' · '+spent.tokens.toLocaleString(currentLanguage())+' tokens',spent.over?'prWarn':''),
    button('关闭',()=>panel.close(),'prClose'))
-  nav.replaceChildren(...tabs.map((title,i)=>button(title,()=>go(i),tab===i?'sel':'')))
+  if(allStaff){
+   for(const child of [...top.children].slice(2,-1))child.hidden=true
+  }
+  navigation()
   if(state.storageError)tell('本机履历文件不可用，本次改动仅保留到服务关闭。')
  }
  async function refresh(soft=false){
-  const id=++serial
+  if(soft&&refreshing)return
+  const id=soft?serial:++serial
+  if(!soft){body.inert=true;nav.inert=true;top.inert=true}
+  refreshing=true
   try{
    const data=await api('projects',{key})
    if(id!==serial||!panel.open||soft&&(overlay||sending||dragging||panel.querySelector('select:focus,textarea:focus,input:focus')))return
-   if(key&&key!==data.project.key){
-    body.replaceChildren(node('p','该项目已离线，请返回会话列表重新选择。'),button('关闭',()=>panel.close()))
+   if(key&&key!==data.project.key&&!allStaff){
+    release();body.replaceChildren(node('p','该项目已离线，请返回会话列表重新选择。'),button('关闭',()=>panel.close()))
     top.replaceChildren();nav.replaceChildren();return
    }
+   data.tasks=visibleSeats(data.tasks)
    state=data;key=data.project.key
    const token=JSON.stringify([tab,key,data.tasks.map(t=>[t.id,t.ref,t.status,t.approvals?.map(a=>a.key)]),data.reports,data.jobs,data.spent,cards()])
    if(soft&&signature===token)return
    signature=token
-   header()
    if(soft&&tab===2){if(!state.project.external)renderJobs();return}
+   release()
    body.replaceChildren()
+   header()
+   if(staffPages[tab]&&views.people){
+    mount(panes[0])
+    views.people.show(staffPages[tab],allStaff?'':key)
+   }
+   if(tab===6&&views.tools){
+    mount(panes[1])
+    views.tools.meeting(data.project)
+   }
    if(tab===0)board()
    if(tab===1)resume()
    if(tab===2)recruit()
    if(tab===3)await review(id)
    if(tab===4)settings()
-  }catch(e){tell(e.message)}
+  }catch(e){
+   if(id!==serial)return
+   tell(e.message)
+   if(!soft&&(!state||state.project.key!==key)){
+    release();top.replaceChildren();nav.replaceChildren()
+    body.replaceChildren(button('关闭',()=>panel.close()))
+   }
+  }finally{
+   if(id===serial){refreshing=false;body.inert=false;nav.inert=false;top.inert=false}
+  }
  }
  function sessionButton(t){
   return button('打开会话',()=>{
@@ -120,7 +221,10 @@ export function openProjects(api,initial){
   const rows=cards().filter(c=>c.project===key)
   const list=state.tasks
   const editor=group('prEditor')
-  const lanes=['待办','进行中','待审批','已完成'].map(s=>group('prLane',node('h3',s)))
+  function addMonitor(n,id){
+   if(views.tools&&state.tasks.some(t=>t.id===id))n.lastChild.append(button('屏幕',()=>views.tools.watchDesk(id)))
+  }
+  const lanes=['待办','进行中','待处理','已完成'].map(s=>group('prLane',node('h3',s)))
   const members=group('prMembers',node('small','项目成员'))
   body.append(group('prTools',button('＋ 新建待办',()=>editCard(),'primary'),node('small','拖给空闲员工，或点「分配」。')),editor,members,group('prBoard',...lanes))
   function editCard(c,selected){
@@ -185,13 +289,14 @@ export function openProjects(api,initial){
   for(const t of list){
    const waiting=t.status==='等待确认'
    if(!t.busy&&!waiting&&t.number)continue
-   const done=rows.find(c=>c.nativeKey===tag(t)&&c.lane===3)
+   const matched=ticketFor(rows,t),done=matched?.lane===3
    const n=card(waiting?2:inProgress(t)?1:done?3:2,t.title,t.name,waiting?'等待授权'+(t.approvals?.[0]?.title?' · '+t.approvals[0].title:''):done?'已验收':t.status==='已完成'?'待验收':t.status,sessionButton(t),button('简历',()=>{person=t.id;go(1)}))
+   addMonitor(n,t.id)
    if(t.busy&&t.stop)n.lastChild.append(button('中断',()=>submit(async()=>{
     if(confirm('中断 '+t.name+'？')){await api('command',{action:'stop',id:t.id,ref:t.ref});await go(0)}
    })))
    if(!t.number&&!t.busy&&t.status==='已完成')n.lastChild.append(button(done?'撤回验收':'接受',()=>{
-    if(done)save(cards().filter(c=>c.id!==done.id))
+    if(matched)save(cards().flatMap(c=>c.id!==matched.id?[c]:done&&c.nativeKey?[]:[{...c,lane:done?2:3}]))
     else save([...cards(),{id:crypto.randomUUID(),owner:t.id,project:key,projectName:state.project.name,nativeKey:tag(t),lane:3}])
     go(0)
    }))
@@ -210,10 +315,11 @@ export function openProjects(api,initial){
   for(const r of state.reports){
    const tracked=rows.find(c=>c.owner===r.id&&(c.round===r.round||c.nativeKey===key+'/'+r.ref))
    const ok=accepted(r,tracked)
-   card(ok?3:2,tracked?.text||r.title,r.name+' · 第 '+r.round+' 轮',r.rolled?'已回滚':r.reworked?'已返工':ok?'已验收':r.status==='已完成'?'待验收':r.status,
+   const n=card(ok||r.rolled||r.reworked?3:2,tracked?.text||r.title,r.name+' · 第 '+r.round+' 轮',r.rolled?'已回滚':r.reworked?'已返工':ok?'已验收':r.status==='已完成'?'待验收':r.status,
     button('查看交付',()=>{ref=r.ref;go(3)}))
+   if(state.tasks.some(t=>t.id===r.id&&t.ref===r.round))addMonitor(n,r.id)
   }
-  const hints=['还没有待办','当前没有运行中的任务','暂无授权或验收请求','验收后的任务会放在这里']
+  const hints=['还没有待办','当前没有运行中的任务','暂无待处理事项','验收后的任务会放在这里']
   lanes.forEach((lane,i)=>{
    const count=lane.childElementCount-1
    lane.firstChild.append(node('span',count))
@@ -221,7 +327,7 @@ export function openProjects(api,initial){
   })
  }
  function accepted(r,c){
-  return !r.rolled&&!r.reworked&&(c?c.lane===3:!!r.accepted)
+  return !r.rolled&&!r.reworked&&(r.accepted??(c?.lane===3))
  }
  function resume(){
   const people=new Map(state.people.map(p=>[p.id,p]))
@@ -295,12 +401,12 @@ export function openProjects(api,initial){
    jobs.append(card)
   }
  }
- function mark(r,on){
+ function mark(r,on,blocked=false){
   const all=cards(),nativeKey=key+'/'+r.ref
-  const c=all.find(c=>c.owner===r.id&&(c.round===r.round||c.nativeKey===nativeKey))
-  if(c&&c.nativeKey&&!on)all.splice(all.indexOf(c),1)
-  else if(c)c.lane=on?3:2
-  else if(on)all.unshift({id:crypto.randomUUID(),nativeKey,owner:r.id,project:key,projectName:state.project.name,lane:3})
+  const c=all.find(c=>c.project===key&&c.owner===r.id&&(c.round===r.round||c.nativeKey===nativeKey))
+  if(c&&c.nativeKey&&!on&&!blocked)all.splice(all.indexOf(c),1)
+  else if(c)Object.assign(c,{lane:on?3:2,blocked})
+  else if(on||blocked)all.unshift({id:crypto.randomUUID(),nativeKey,owner:r.id,project:key,projectName:state.project.name,lane:on?3:2,blocked})
   save(all)
  }
  async function review(stamp){
@@ -314,7 +420,7 @@ export function openProjects(api,initial){
   ref=picker.value
   const r=await action('read',{ref})
   if(serial!==stamp)return
-  const card=cards().find(c=>c.owner===r.id&&(c.round===r.round||c.nativeKey===key+'/'+r.ref))
+  const card=cards().find(c=>c.project===key&&c.owner===r.id&&(c.round===r.round||c.nativeKey===key+'/'+r.ref))
   const ok=accepted(r,card)
   const head=line(picker,node('b',ok?'已验收':r.rolled?'已回滚':r.reworked?'已返工':r.status==='已完成'?'待验收':r.status))
   if(r.status==='已完成'&&!r.rolled&&!r.reworked)head.append(button(ok?'撤回验收':'接受',()=>submit(async()=>{
@@ -330,7 +436,7 @@ export function openProjects(api,initial){
    const tools=line(verbatim('strong',f.path))
    if(f.canUndo)tools.append(button('回滚此文件',()=>submit(async()=>{
     if(!confirm('仅撤销这份交付中的文件补丁？\n'+f.path+'\n不会执行 Git 重置。'))return
-    await action('undo',{ref,file:f.key});mark(r,false);await go(3)
+    await action('undo',{ref,file:f.key});mark(r,false,true);await go(3)
    }),'danger'))
    else tools.append(node('small',f.note))
    const diff=node('pre','','prDiff')
@@ -342,7 +448,7 @@ export function openProjects(api,initial){
    body.append(node('h3','返工意见'),text,button(live?'提交返工':'新建会话返工',()=>submit(async()=>{
     if(!text.value.trim())throw Error('请填写意见')
     if(!confirm(live?'发送给原员工？':'原会话已释放，将新建真实会话并传入上次任务和交付摘要。继续？'))return
-    await action('rework',{ref,text:text.value,newSession:!live});mark(r,false);await go(0)
+    await action('rework',{ref,text:text.value,newSession:!live});mark(r,false,true);await go(0)
    })))
   }
  }
@@ -372,14 +478,19 @@ export function openProjects(api,initial){
    tell(result.saved?'已保存本项目的配置。':'当前仅在内存中生效。')
   })
   const count=state.reports.length
-  const finished=state.reports.filter(r=>accepted(r,cards().find(c=>c.owner===r.id&&(c.round===r.round||c.nativeKey===key+'/'+r.ref)))).length
+  const finished=state.reports.filter(r=>accepted(r,cards().find(c=>c.project===key&&c.owner===r.id&&(c.round===r.round||c.nativeKey===key+'/'+r.ref)))).length
   body.append(group('prMetrics',metric('今日实报费用',!a.cost&&(a.unpriced||a.unknown)?'未上报':money(a.cost)),metric('估算费用',a.unpriced?(p.rate?money(a.estimate):'未设置费率'):'—'),metric('用量未知',a.unknown+' 轮'),metric('本次服务已验收',finished+' / '+count)),
    node('h3','预算与人员配置'),fields,node('p','0 表示不限预算或不估算。按本机日期汇总办公室会话用量，达到任一上限后暂停新一阶段自动招聘，运行中的任务和手动派单不受影响。'),
    label('本项目桌面通知　',alerts),node('p','完成、等待审批和出错时通知。Windows 托盘运行时可关闭页面，其他环境请保留一个本地办公室页面。'),
    button('保存项目配置',persist,'primary'))
  }
  panel.addEventListener('keydown',e=>e.stopPropagation())
- panel.onclose=()=>{clearInterval(timer);panel.remove()}
+ // An embedded room or roster owns its input nodes across tab changes.
+ panel.onclose=()=>{clearInterval(timer);release();panel.remove();panel.onclose=null}
+ panel.addEventListener('cancel',e=>{if(locked())e.preventDefault()})
+ if(parked&&!views.tools)window.addEventListener('office-ready',()=>{
+  if(panel.open)refresh()
+ },{once:true})
  panel.showModal()
  refresh()
  timer=setInterval(()=>{if(!document.hidden&&!overlay&&!dragging&&!sending&&[0,2].includes(tab))refresh(true)},2300)

@@ -98,6 +98,7 @@ try{
  await p.waitForSelector('#welcome[open] #goBoard:enabled')
  await p.click('#enterOffice')
  await press('m')
+ await p.click('#allPlaces')
  await buttons.first().waitFor()
  await buttons.filter({hasText:'Arrow Race'}).first().waitFor()
  console.log('Walls',await buttons.allTextContents())

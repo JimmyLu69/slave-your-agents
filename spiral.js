@@ -72,20 +72,21 @@ function walk(state,p,mx,mz,yaw,level,top,cross){
   const side=(z-(dir>0?upZ:downZ))*dir
   if(Math.abs(side)>half-.27)return null
   const d=dir>0?0:length
-  state={d,dir,step,base:dir>0?0:height,side,pos:path(d,side),surface,support}
+  state={d,dir,step,low:dir>0?level:level-1,base:dir>0?0:height,side,pos:path(d,side),surface,support}
   const factor=clamp((p.x+mx-entry)/mx,0,1)
   mx*=factor;mz*=factor
  }
- const {dir,pos,base}=state
+ const {dir,pos,low}=state
  const ahead=mx*pos.dx+mz*pos.dz
  const across=mz*pos.dx-mx*pos.dz
  let d=state.d+ahead
  if((d<=0||d>=length)&&ahead!==0){
   const through=dir>0?d>=length:d<=0
-  if(!through||cross(level+dir)){
+  const landing=low+Number(d>=length)
+  if(landing===level||cross(landing)){
    const end=path(d<=0?0:length)
    p.x=entry-.018;p.z=end.z
-   return {yaw:yaw+end.yaw-pos.yaw,state:null,rise:0,arrived:through?level+dir:null}
+   return {yaw:yaw+end.yaw-pos.yaw,state:null,rise:0,arrived:through?landing:null}
   }
   // A meeting or interaction can postpone the scope change. Keep the
   // player on the actual landing, with S available to turn back.
@@ -95,10 +96,17 @@ function walk(state,p,mx,mz,yaw,level,top,cross){
  state.side=clamp(state.side+across,-limit,limit)
  // Centre gently before the player steps through the opening onto the deck.
  if((d<1&&ahead<0)||(d>length-1&&ahead>0))state.side*=1-clamp(Math.abs(ahead)/Math.max(.05,Math.min(d,length-d)),0,1)
- const next=path(d,state.side)
+ let next=path(d,state.side)
+ // Both directions share one fixed flight. Rebase the body, feet and chase
+ // camera together, even when backing down before reaching the landing.
+ const upper=level===low+1
+ if(upper?next.y<height/2-.048:next.y>height/2+.048){
+  if(cross(upper?low:low+1))state.base=upper?0:height
+  else{d=state.d;next=path(d,state.side)}
+ }
  state.pos=next;state.d=d
  p.x=next.x;p.z=next.z
- return {yaw:yaw+next.yaw-pos.yaw,state,rise:next.y-base}
+ return {yaw:yaw+next.yaw-pos.yaw,state,rise:next.y-state.base}
 }
 
 // Look back along the arc rather than putting a straight camera boom through

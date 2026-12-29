@@ -331,6 +331,13 @@ export function office(projects,available,emit,hooks={}){
    if(!task)throw Error('会话已关闭')
    return task.control(action,text,round)
   },
+  // Publish a review only against the delivery it actually belongs to.
+  review({id,round,accepted,rolled,reworked}){
+   const state=tasks.get(id)?.state
+   if(!state?.delivery||state.delivery.round!==round)return
+   state.delivery.review=rolled||reworked?'closed':accepted?'accepted':'pending'
+   emit({task:state})
+  },
   get:id=>tasks.get(id)?.state,
   has:id=>tasks.has(id),
   dispose(){for(const task of tasks.values())task.dispose()}

@@ -118,6 +118,7 @@ try{
  await p.waitForFunction(()=>qa.staff.exits.length===0,null,{timeout:90000})
  await p.keyboard.press('k')
  await p.click('[data-hr=history]')
+ await p.waitForSelector('#hrRows tr:nth-child(2)')
  assert.equal(await p.locator('#hrRows tr').count(),2)
  await photo('history')
  assert.equal(await p.evaluate(()=>qa.board.all().length),0)

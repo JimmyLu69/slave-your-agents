@@ -24,7 +24,8 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
   return {projects:workspaces.map(({project:{name,key}})=>({name,key})),providers,offline,
    flows:flows.list().slice(-12).map(({goal,status,mode,running,key})=>({goal,status,mode,running,key})),
    tasks:tasks.map(t=>({
-    statusKey:t.round||t.turnKey||t.version||t.startedAt||t.title,lastPrompt:t.messages?.findLast(m=>m.role==='user')?.at,
+    review:t.delivery?.round===t.round?t.delivery?.review:undefined,
+    statusKey:t.round||t.turnKey||t.version||t.messages?.findLast(m=>m.role==='user')?.at||t.startedAt||t.title,lastPrompt:t.messages?.findLast(m=>m.role==='user')?.at,
     key:t.project.key,number:t.number,tempJob:t.tempJob,canAssign:!!(!t.busy&&!t.worker&&!t.tempJob&&!t.stopOnly&&(t.number||t.control)&&!['等待确认','多个来源','停止中'].includes(t.status)),
     id:t.id,name:who(t),provider:t.provider,model:t.model,project:t.project.name,ref:t.round??t.version,
     busy:t.busy,status:t.status,stage:t.stage,manual:!t.number,background:t.mode==='background',

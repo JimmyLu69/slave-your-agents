@@ -28,7 +28,7 @@ try{
  await p.route('**/room.js',async r=>{
   const res=await r.fetch()
   await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{',`
-  window.qa={get building(){return building},get board(){return taskBoard},get sliding(){return !!transit},get frame(){return renderer.info.render.frame},get level(){return atrium.level},get y(){return cam.position.y},get x(){return cam.position.x},get z(){return cam.position.z},get target(){return target?.type},get calls(){return renderer.info.render.calls},get staff(){return staff.team},scene,free,drink,cam,stairs,atrium,interiors,renderer,setQuality,turn(a,h){yaw=a;pitch=h},view(x,z,a,h){cam.position.set(x,1.58,z);yaw=a;pitch=h},go(n){routeButtons[n].click()}}
+  window.qa={get building(){return building},get board(){return taskBoard},get sliding(){return !!transit},get frame(){return renderer.info.render.frame},get level(){return atrium.level},get y(){return cam.position.y},get x(){return cam.position.x},get z(){return cam.position.z},get target(){return target?.type},get calls(){return renderer.info.render.calls},get staff(){return staff.team},scene,free,drink,cam,stairs,atrium,interiors,renderer,drawRig,limits,setQuality,turn(a,h){yaw=a;pitch=h},view(x,z,a,h){cam.position.set(x,1.58,z);yaw=a;pitch=h},go(n){routeButtons[n].click()}}
   taskBoard=taskPanel(data=>{`)})
  })
  await p.goto('http://127.0.0.1:'+port+'/')
@@ -73,7 +73,67 @@ try{
   await p.waitForFunction(n=>qa.level===n&&!document.querySelector('#liftTrip').open&&!qa.sliding,floor)
   assert(await p.evaluate(()=>qa.free(qa.x,qa.z)&&Math.abs(qa.atrium.lift.car.position.y/3.76+68-qa.level)<.001))
  }
- await snap('start')
+ // Direct navigation commits the new project, collision set and UI in the
+ // same input handler. A physical ride instead updates as it passes each deck.
+ const jump=async n=>{
+  await key('m')
+  await p.waitForSelector('#floorJump')
+  const keyId=await p.evaluate(n=>n===qa.building.topFloor()?'@roof':qa.building.directory().find(f=>f.num===n).key,n)
+  await p.selectOption('#floorJump',keyId)
+  assert(await p.evaluate(n=>qa.building.level()===n&&qa.free(qa.x,qa.z)&&!qa.sliding&&
+   document.querySelector('#tour').hidden&&document.querySelector('#location').textContent.startsWith(n+'F')&&
+   document.querySelector('.floorTitle small').textContent.endsWith(n+' F'),n),'direct navigation to '+n)
+ }
+ // Compare against the previous point-by-point rule using a single set
+ // of positions. Chairs and sliding doors can move between game frames.
+ const compareGrid=()=>p.evaluate(()=>{
+  const {staff}=qa.drawRig
+  const grid=staff.walkGrid(new Uint8Array(staff.grid.length),qa.limits)
+  return grid.findIndex((value,i)=>{
+   const {x,z}=staff.point(i)
+   const expected=(z<.72||Math.abs(x)<20.49)&&i%197>0&&i%197<196&&
+    !qa.limits.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d)&&Math.hypot(x,z+1.49)>.75
+   return value!==Number(expected)
+  })
+ })
+ await jump(71);await jump(72);await jump(69)
+ assert.equal(await compareGrid(),-1,'upper floor clearance')
+ await jump(68)
+ assert.equal(await compareGrid(),-1,'lobby clearance')
+ const crossings=await p.evaluate(()=>{
+  const records=[]
+  const original=qa.drawRig.transitFrame
+  qa.samples=[]
+  qa.drawRig.transitFrame=(view,t,dt,busy,kind)=>{
+   const result=original(view,t,dt,busy,kind)
+   const level=qa.level
+   const car=68+qa.atrium.lift.car.position.y/qa.stairs.height
+   qa.samples.push({kind,level,car,t,eye:view.position.y,location:document.querySelector('#location').textContent,
+    scope:qa.building.floor()===qa.building.directory().find(f=>f.num===level)?.key})
+   return result
+  }
+  // Reverse direction in the middle of the same helix. World Y must stay
+  // continuous even though the local origin changes by a whole storey.
+  const stairs=qa.stairs,p={x:stairs.entry-.01,z:stairs.upZ}
+  let state=null,level=68,eye=0
+  for(const direction of [1,-1]){
+   for(let i=0;i<400;i++){
+    const v=state?.pos||{dx:1,dz:0}
+    const step=stairs.walk(state,p,direction*.08*v.dx,direction*.08*v.dz,0,level,71,n=>{
+     records.push(n);level=n;return true
+    })
+    state=step.state
+    const y=(level-68)*stairs.height+step.rise
+    if(Math.abs(y-eye)>.14)throw Error('stair discontinuity')
+    eye=y
+    if(direction>0?y>2.5:!state)break
+   }
+  }
+  return records
+ })
+ assert.deepEqual(crossings,[69,68])
+ console.log('PASS same-event map jump and mid-stair reversal')
+ await go(30);await snap('start')
  if(output){
   await look('height',-.58,-9.97,-2.26,.86)
   await look('eye',5.43,-6.45,1.54,.36)
@@ -119,7 +179,13 @@ try{
   await look('overview',-7,-8.84,-1.87,-.39)
   await look('downstairs',-7,-8.84,1.93,-.45)
  }
- await ride(71);await go(41);await snap('studio71')
+ await ride(71)
+ const trip=await p.evaluate(()=>qa.samples.filter(s=>s.kind==='lift'))
+ assert(trip.some(s=>s.level===70)&&trip.some(s=>s.level===71))
+ assert(trip.every(s=>s.scope&&s.level===Math.round(s.car)&&s.location.startsWith(s.level+'F')&&
+  Math.abs(s.eye-1.56-(s.car-s.level)*3.76)<.001))
+ console.log('PASS physical lift, local Y, live labels and intermediate project',trip.length,'frames')
+ await go(41);await snap('studio71')
  await ride(70);await go(41);await snap('studio70')
  await go(37);await snap('mouth')
  assert.equal(await p.evaluate(()=>qa.target),'tube')
@@ -133,6 +199,9 @@ try{
  }
  await p.waitForFunction(()=>!qa.sliding)
  await snap('exit')
+ const slide=await p.evaluate(()=>qa.samples.filter(s=>s.kind==='slide'))
+ assert(slide.every(s=>s.scope&&s.location.startsWith(s.level+'F')))
+ assert.deepEqual([...new Set(slide.map(s=>s.level))],[69,68])
  assert(await p.evaluate(()=>qa.level===68&&qa.building.floor()===''&&qa.x>=2.9&&qa.y===1.58&&qa.free(qa.x,qa.z)))
  await go(37);await key('v');await key('e')
  await p.waitForFunction(()=>qa.sliding)
@@ -175,6 +244,10 @@ try{
  assert(await p.evaluate(()=>qa.drink.gear?.id===1))
  await go(37)
  assert(await p.evaluate(()=>qa.level===69&&qa.target==='tube'&&qa.building.floor()==='@gallery69'))
+ await p.click('#openProjects')
+ await p.waitForSelector('#prCenter .prBoard')
+ assert(await p.evaluate(()=>qa.board.projects().some(t=>t.key===document.querySelector('#prScope').value)))
+ await p.click('#prCenter .prClose')
  await p.keyboard.press('e')
  await p.waitForFunction(()=>qa.sliding)
  assert(await p.evaluate(()=>!qa.drink.gear.item.visible))

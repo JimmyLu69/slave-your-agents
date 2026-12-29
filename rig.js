@@ -1016,11 +1016,28 @@ function staffFloor(scene,desks,library,limits,resources){
  const W=197,N=W*134,grid=new Uint8Array(N),team=[]
  const point=i=>new V((i%W-98)/4,0,(Math.floor(i/W)-82)/4)
  const tile=v=>Math.round(v.x*4)+98+W*(Math.round(v.z*4)+82)
- function rebuild(){
- for(let i=0;i<N;i++){
- const {x,z}=point(i)
- grid[i]=(z<.72||Math.abs(x)<20.49)&&i%W>0&&i%W<W-1&&!limits.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d)&&Math.hypot(x,z+1.49)>.75
+ // Bake the invariant outer boundary and the circular clearance once.
+ // Stamp each obstacle into only the rows it covers. Test the two outer
+ // samples directly to keep exact, open edges on quarter-metre boundaries.
+ const boundary=Uint8Array.from({length:N},(_,i)=>{
+  const {x,z}=point(i)
+  return (z<.72||Math.abs(x)<20.49)&&i%W>0&&i%W<W-1&&Math.hypot(x,z+1.49)>.75
+ })
+ function walkGrid(out,obstacles){
+  out.set(boundary)
+  for(const [x,z,w,d] of obstacles){
+   if(!(w>0&&d>0))continue
+   let a=Math.max(0,Math.floor((x-w)*4)+98),b=Math.min(W-1,Math.ceil((x+w)*4)+98)
+   let c=Math.max(0,Math.floor((z-d)*4)+82),e=Math.min(N/W-1,Math.ceil((z+d)*4)+82)
+   while(a<=b&&Math.abs((a-98)/4-x)>=w)a++
+   while(a<=b&&Math.abs((b-98)/4-x)>=w)b--
+   if(a>b)continue
+   for(let j=c;j<=e;j++)if(Math.abs((j-82)/4-z)<d)out.fill(0,W*j+a,W*j+b+1)
+  }
+  return out
  }
+ function rebuild(){
+ walkGrid(grid,limits)
  for(const m of team){
   // A person walking through the lobby must never linger in the
   // light well after the project scope changes.
@@ -1189,6 +1206,22 @@ function staffFloor(scene,desks,library,limits,resources){
  m.lit=null;m.destination=null
  }
  function relocate(m,d){
+ // Changing the visible project reuses this rig in a different coordinate
+ // space. Never walk it from a desk on the previous floor to this one.
+ if(drink.reseatingFloor){
+  m.waitForSeat=null
+  if(drink.traffic?.away(m.live)||m.visiting){
+   bindSeat(m,d) // The trip owns the pose and will return to the new home.
+   return
+  }
+  if(m.atWork||m.destination||m.phase==='out'||m.phase==='in'||m.phase==='work'){
+   release(m)
+   Object.assign(m,{phase:'work',age:0,path:[],goal:null,pendingHome:false,
+    returning:false,makeWay:null,passing:null,activity:'',speed:0,spin:0})
+   join(m,d)
+   return
+  }
+ }
  if(m.destination===d)return
  if(m.d===d&&!m.destination)return
  if(['work','in','out'].includes(m.phase)){
@@ -1757,10 +1790,14 @@ function staffFloor(scene,desks,library,limits,resources){
   Object.assign(m,{live:null,meeting:null,request:null,lit:false,task:'',manual:true,age:0,until:Infinity,returning:false,recalled:false,path:[],makeWay:null,pendingHome:false,phase:'work',use:0,speed:0,drawn:false,pausedTask:'',destination:null,activity:'',sessionView:null})
  }
  function join(m,d){
-  m.waitForSeat=team.find(n=>n!==m&&n.live&&n.d===d&&!n.joining&&['work','in','out'].includes(n.phase))
+  m.waitForSeat=drink.reseatingFloor?null:team.find(n=>n!==m&&n.live&&n.d===d&&!n.joining&&['work','in','out'].includes(n.phase))
   bindSeat(m,d);m.at.copy(m.seat);m.angle=m.sign===1?Math.PI:0
+  m.drawn=false;m.nextPose=0;m.remoteKey=null
+  if(drink.reseatingFloor&&!drink.traffic?.away(m.live)){
+   d.chair.position.z=d.chair.userData.seat=d.chair.userData.velocity=0
+  }
  }
- return {team,work,rest,update,depart,exits,rebuild,places,relocate,detach,join,report,dismiss,approachReport,route,release,grid,point,tile}
+ return {team,work,rest,update,depart,exits,rebuild,places,relocate,detach,join,report,dismiss,approachReport,route,release,grid,walkGrid,point,tile}
 }
 
 // Single scene pass with depth-aware background defocus. Allocate lazily and
@@ -1907,7 +1944,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
   yaw=Math.PI;at.set(0,0,-1.58);cup.visible=false
   delete alex.userData.physics;delete alex.userData.knock;delete alex.userData.peer
  }
- function render(renderer,cam,t,dt,moving,open,busy){
+ function updatePeople(cam,t,dt,open,busy){
  const conference=drink.conferenceSeat
  alex.visible=!!drink.hasLead&&(!drink.traffic?.away(drink.leadId)||!!conference)
  if(!alex.visible)resetSeat()
@@ -2080,6 +2117,16 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  }
  staff.update(t,dt,cam)
  drink.seats(drink.camera||cam)
+ }
+ // The rider and its camera are owned by the travel animation. Advance
+ // only the office simulation here, with no player pose or extra draw pass.
+ function transitFrame(view,t,dt,busy,kind){
+  updatePeople(view,t,dt,false,busy)
+  drink.traffic?.tick(t,view,kind)
+  contactShadows()
+ }
+ function render(renderer,cam,t,dt,moving,open,busy){
+ updatePeople(cam,t,dt,open,busy)
  reflect(cam,t,dt,moving)
  contactShadows()
  drink.traffic?.tick(t,drink.camera||cam)
@@ -2147,7 +2194,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
   poseForearms(j)
  }
  const member={actor:alex,joints:b,legs,base:rest,cup,hip:.998,at}
- return {render,roam,member,cmd,resetSeat,at,staff,depart(id,m){staff.depart(id,m?.actor||alex,m?.legs||legs,m?.base||rest)},recall,report,yieldDevice,actor:alex,get reporting(){return trip==='汇报'&&phase==='pause'},get away(){return phase!=='desk'},get status(){return phase==='desk'?'在岗':(phase==='back'||phase==='sit'?'返回工位':trip+'中')}}
+ return {render,transitFrame,roam,member,cmd,resetSeat,at,staff,depart(id,m){staff.depart(id,m?.actor||alex,m?.legs||legs,m?.base||rest)},recall,report,yieldDevice,actor:alex,get reporting(){return trip==='汇报'&&phase==='pause'},get away(){return phase!=='desk'},get status(){return phase==='desk'?'在岗':(phase==='back'||phase==='sit'?'返回工位':trip+'中')}}
 }
 
 

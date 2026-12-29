@@ -37,7 +37,7 @@ try{
  // The project should stay closed through polls. Search reveals matches
  // temporarily and restoring the unfiltered list restores the disclosure.
  const section=desktop.locator('#people details').first()
- assert.equal(await desktop.locator('#filters span').allTextContents().then(values=>values.join(',')),'1,1,0,0,0')
+ assert.equal(await desktop.locator('#filters span').allTextContents().then(values=>values.join(',')),'1,1,0,0')
  await section.locator('summary').click()
  await desktop.waitForResponse(r=>r.url().endsWith('/desk/snapshot'))
  assert(!await section.locator('button').first().isVisible())
@@ -148,6 +148,7 @@ try{
  await desktop.waitForSelector('#enterOffice',{timeout:60000})
  await desktop.click('#enterOffice')
  await desktop.click('#officeMore summary')
+ await desktop.click('[aria-controls=systemTools]')
  await tab('性能与系统')
  await desktop.waitForFunction(()=>parseInt(document.querySelector('.syMeters strong')?.textContent)>0,{},{timeout:45000})
  await photo(desktop,'fps')
