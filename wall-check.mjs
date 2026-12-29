@@ -7,6 +7,7 @@ import {join} from 'node:path'
 import {createServer} from 'node:net'
 import {createServer as httpServer} from 'node:http'
 import {once,EventEmitter} from 'node:events'
+import {checkExports,checkDesktopGame} from './exe-check.mjs'
 import {nativeGames,nativeStatus,registerNativeGame,startNativeGame} from './native-wall.mjs'
 
 // Browser requests can only select a host-provided, current build.
@@ -39,6 +40,7 @@ import {nativeGames,nativeStatus,registerNativeGame,startNativeGame} from './nat
  console.log('PASS native game registration, stale tickets, duplicate prevention and launch failure')
 }
 
+if(process.platform==='win32')await checkExports()
 const root=await mkdtemp(join(tmpdir(),'office-wall-'))
 const dirs=['Maple','Harbor'].map(n=>join(root,n))
 const game=join(dirs[1],'dist')
@@ -72,7 +74,7 @@ const port=free.address().port
 free.close()
 const base='http://127.0.0.1:'+port
 // A clean home keeps discovery away from the user's CLI sessions and sockets.
-const env={HOME:root,USERPROFILE:root,CODEX_HOME:root,CLAUDE_CONFIG_DIR:join(root,'.claude'),
+const env={OFFICE_TEST_SECRET:'do-not-inherit',HOME:root,USERPROFILE:root,CODEX_HOME:root,CLAUDE_CONFIG_DIR:join(root,'.claude'),
  SYA_PORT:port,SYA_CODEX_BIN:join(root,'missing'),SYA_CLAUDE_BIN:join(root,'missing'),SYA_AGY_BIN:join(root,'missing'),
  SystemRoot:process.env.SystemRoot,TEMP:root,TMP:root,PATH:''}
 const server=spawn(process.execPath,['server.mjs',...dirs.map(p=>'--project='+p)],{env,windowsHide:true,stdio:['ignore','pipe','inherit']})
@@ -108,9 +110,10 @@ try{
  }
  const enter=async name=>{
   await buttons.filter({hasText:name}).first().click({timeout:5000})
-  await p.waitForFunction(()=>!document.querySelector('#prompt').hidden&&document.querySelector('#prompt').textContent.includes('试玩'))
+  if(name==='Maple')await p.waitForFunction(()=>!document.querySelector('#prompt').hidden&&document.querySelector('#prompt').textContent.includes('Maple'))
   await press('e')
   await p.waitForSelector('#playback[open]')
+  assert.match(await p.locator('#playTitle').innerText(),name==='Harbor'?/Arrow Race/:/Maple/)
  }
  await enter('Maple')
  await frame.locator('button').click()
@@ -180,6 +183,12 @@ try{
  await p.click('#exitBuild')
  await press('m')
  await buttons.filter({hasText:'Orbit game'}).first().waitFor()
+ if(process.platform==='win32'){
+  const unlinked=join(root,'Rocket')
+  await mkdir(unlinked)
+  await writeFile(join(root,'sessions','second.jsonl'),line('session_meta',{cwd:unlinked})+line('event_msg',{type:'task_started'}))
+  await checkDesktopGame(p,root,unlinked,buttons)
+ }
  assert.deepEqual(errors,[])
  console.log('PASS opt-in game from a discovered session, no CLI or user home')
 }finally{

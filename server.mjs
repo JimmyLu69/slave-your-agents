@@ -2,7 +2,7 @@ import {conversationImage} from './conversation.mjs'
 import {detect,diagnostics} from './providers.mjs'
 import {mkdirSync,existsSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
-import {nativeGames,nativeCover,nativeStatus,startNativeGame} from './native-wall.mjs'
+import {nativeGames,nativeCover,nativeStatus,startNativeGame,refreshExports} from './native-wall.mjs'
 import {media} from './media.mjs'
 import {directory,projectRoot} from './activity.mjs'
 import {office} from './sessions.mjs'
@@ -60,13 +60,33 @@ for(const path of [cwd,...process.argv.filter(a=>a.startsWith('--project=')).map
  const project=await directory(path)
  if(!projects.some(p=>p.key===project.key))projects.push({...project,cwd:path})
 }
-const games=new Map(projects.map(p=>[p.key,{key:p.key,name:p.name,read:playWall(p.cwd,url)}]))
+const games=new Map(projects.map(p=>[p.key,{key:p.key,name:p.name,cwd:p.cwd,read:playWall(p.cwd,url)}]))
 const ops=operations({projects,available,fixture})
 const manager=office(projects,available,publish,ops)
 const flows=workflows(manager,flow=>publish({flow}))
 const external=externalSessions(cwd,available,manager.has)
 const live={...external,list:()=>external.list().then(ops.observe)}
-const discover=()=>live.list()
+const published=new Map()
+async function discover(){
+ const data=await live.list()
+ // External sessions publish native games only through a dedicated play/
+ // directory. Other exports require the user's existing project link.
+ if(process.platform==='win32'&&process.env.SYA_PREVIEWS!=='off'){
+  for(const {project} of data.agents){
+   const cwd=projectRoot(project)
+   if(cwd&&!games.has(project.key))published.set(project.key,{key:project.key,name:project.name,cwd,seen:Date.now()})
+  }
+ }
+ return data
+}
+function scanGames(){
+ // A short grace period catches an export written just as its agent exits.
+ // Keep a delivered game until the file disappears or this service stops.
+ const delivered=refreshExports(games,published.values())
+ for(const [key,project] of published){
+  if(games.has(key)||(!delivered.has(key)&&Date.now()-project.seen>30000))published.delete(key)
+ }
+}
 const desk=controls({url,manager,live,flows,fixture,shutdown,ops})
 ops.init(manager,desk.notify)
 function shutdown(){desk.close();live.dispose();manager.dispose();process.exit(0)}
@@ -156,6 +176,7 @@ http.createServer((req,r)=>{
   if(p==='/build'){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
    r.setHeader('Content-Type','application/json;charset=utf-8')
+   scanGames()
    return Promise.all([...games.values()].map(async ({key,name,read})=>({key,name,...await read()})))
     .then(list=>end(200,JSON.stringify({...list[0],games:[...list,...nativeGames()]}))).catch(()=>end(503))
   }
@@ -191,6 +212,7 @@ http.createServer((req,r)=>{
  req.setEncoding('utf8').on('data',s=>{if(body.length<=16000)body+=s}).on('end',()=>{
   if(p==='/native-play'){
    if(req.headers['sec-fetch-site']!=='same-origin'||req.headers['sec-fetch-dest']!=='empty')return end(403)
+   scanGames()
    const run=startNativeGame(body)
    if(run===undefined)return end(404)
    if(!run)return end(409)
@@ -204,7 +226,7 @@ http.createServer((req,r)=>{
     const project=agents.find(a=>a.project?.key===body)?.project
     const path=projectRoot(project)
     if(!path||!isAbsolute(path)||/^[\\/]{2}/.test(path))return end(404)
-    if(!games.has(body))games.set(body,{key:body,name:project.name,read:playWall(path,url)})
+    if(!games.has(body))games.set(body,{key:body,name:project.name,cwd:path,read:playWall(path,url)})
     end(200)
    }).catch(()=>end(503))
   }

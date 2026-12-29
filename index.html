@@ -227,7 +227,7 @@
 <button id="talkReport">对话与派单</button>
 <small id="buildSource"></small><button id="linkBuild" hidden>读取此会话的游戏</button><button id="playReport" class="accent"></button>
 <details id="binding"><summary>绑定本机试玩</summary>
-<small>自动读取已挂载项目中最新的 play、dist 或 build 目录下的 index.html。也可填入已启动的本机游戏地址，清空后恢复自动读取。</small>
+<small>网页自动读取 play、dist 或 build 下的 index.html。Windows 游戏请导出到 play 文件夹。也可填入已启动的本机游戏地址，清空后恢复自动读取。</small>
 <input id="buildURL" type="url" placeholder="http://localhost:5173/" aria-label="本机试玩地址"><button id="saveBuild">保存</button></details>
 <small id="privacy"></small><p id="reviewMessage" role="status"></p></section>
 </main>
@@ -236,8 +236,10 @@
 </dialog>
 <dialog id="nativeGame" aria-labelledby="nativeTitle">
 <small>WINDOWS　/　独立游戏</small><h2 id="nativeTitle"></h2>
+<p id="nativeSource" hidden></p>
 <p id="nativeState" role="status"></p>
 <button id="leaveNative">返回办公室</button>
+<button id="confirmNative" hidden>确认启动</button>
 </dialog>
 <dialog id="playback" aria-label="本机试玩"><div class="bar"><strong id="playTitle"></strong><small id="playHint">若项目禁止嵌入，请在新标签页打开</small><button id="reloadBuild">重新加载</button><button id="separateBuild">新标签页打开</button><button id="exitBuild">返回办公室</button></div><iframe title="项目试玩" sandbox="allow-scripts allow-pointer-lock" referrerpolicy="no-referrer"></iframe></dialog>
 <dialog id="welcome" class="studioDialog" aria-labelledby="welcomeTitle">

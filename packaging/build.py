@@ -49,7 +49,7 @@ def payload():
         room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js rig.js task-panel.js personnel.js company.js director.js premises.js immersion.js firearms.js
         acp-bridge.mjs acp.mjs activity.mjs codex-link.mjs conversation.mjs desktop-codex.mjs
         editor-links.mjs external.mjs live-claude.mjs live-opencode.mjs live.mjs local-links.mjs
-        local-socket.mjs media.mjs outputs.mjs play-wall.mjs native-wall.mjs providers.mjs server.mjs sessions.mjs workflow.mjs
+        local-socket.mjs media.mjs outputs.mjs play-wall.mjs native-wall.mjs exe-games.mjs providers.mjs server.mjs sessions.mjs workflow.mjs
         shared-codex.mjs work-records.mjs work-signals.mjs'''.split()
     assets = '''driver.glb driver.jpg driverBrow.jpg driverEye.jpg driverHair.jpg driverIris.jpg driverNormal.jpg
         herringbone_parquetDiffuse.jpg herringbone_parquetnor_gl.jpg left.glb right.glb manhattan.jpg motion.json

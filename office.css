@@ -57,6 +57,9 @@ body.sighting:after{content:"";position:fixed;inset:0;background:radial-gradient
 #nativeGame small{color:#51645b;font-weight:600;letter-spacing:.08em}
 #nativeGame h2{font-size:26px;line-height:1.25;margin:10px 0}
 #nativeState{line-height:1.7;margin:0 0 22px;color:#46534e}
+#nativeSource{overflow-wrap:anywhere;font-size:14px;line-height:1.6;background:#eaece7;padding:10px;border-radius:5px;white-space:pre-line}
+#nativeGame #confirmNative{margin-left:8px}
+#nativeGame #leaveNative:has(+button:not([hidden])){background:#e2e6e1;color:#203d33}
 #nativeGame button{padding:10px 17px;border-radius:6px;color:#fff;background:#203d33}
 #playback .bar{padding:5px 12px;font-size:13px}
 #playback iframe{width:100%;flex:1;min-height:0;border:0;display:block}

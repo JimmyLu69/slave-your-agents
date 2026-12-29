@@ -4668,7 +4668,15 @@ routes.push(['老板办公室',18.58,-17.11,-.628,-.125])
 routes.push(...destinations)
 for(const [name,x,z,y,angle] of routes){
  const btn=document.createElement('button');btn.textContent=name
- btn.onclick=()=>{leaveMeeting();tour.hidden=true;openPanel(false);if(!free(x,z,true))return say('通道被占用，稍后再试');resetHeight();cam.position.set(x,1.58,z);yaw=y;pitch=angle}
+ const destinationWall=walls3D[routeButtons.length-24]
+ btn.onclick=()=>{
+  leaveMeeting();tour.hidden=true;openPanel(false)
+  if(!free(x,z,true))return say('通道被占用，稍后再试')
+  resetHeight();cam.position.set(x,1.58,z);yaw=y;pitch=angle
+  // E can arrive before the next animation frame after fast travel.
+  target=destinationWall||null
+  $('#prompt').hidden=true
+ }
  routeButtons.push(btn)
 }
 for(let i=0;i<zones.length;i++){
@@ -6182,7 +6190,7 @@ function createReview(){
    if(signature!==next){
     buildsByKey=new Map(games.map(g=>[g.key,g]))
     signature=next;walls()
-    if(dialog.open)refresh()
+    if(dialog.open){projectOptions();refresh()}
    }
    return true
   }).catch(()=>false).finally(()=>{reading=null})
@@ -6207,13 +6215,22 @@ function createReview(){
  function gameProjects(){
   return new Map([...buildsByKey.values(),...projectList(),...(taskBoard?.all()||[]).map(t=>t.project)].map(p=>[p.key,p]))
  }
+ function projectOptions(){
+  $('#reviewProjects').replaceChildren(...[...gameProjects().values()].map(x=>new Option(x.native?x.title+' · '+x.name+' (EXE)':x.name,x.key)))
+  $('#reviewProjects').value=current.key
+ }
+ function nativeFor(key){
+  const item=buildsByKey.get(key)
+  if(item?.native)return item
+  if(!binding(key))return [...buildsByKey.values()].find(g=>g.native&&g.projectKey===key)
+ }
  function assignments(){
   const projects=gameProjects()
   const slots=demo.map((_,i)=>taskBoard?.get(pins.get(i))?.project||projects.get(wallSelection.get(i)))
   const remaining=[...projects.values()].filter(p=>playable(p.key)&&!slots.some(s=>s?.key===p.key))
   const vacant=i=>!slots[i]&&!groups.some(g=>g.zone===i&&(g.lead||g.members.length))
   for(const p of remaining){
-   const g=groups.find(g=>g.project.key===p.key&&!slots[g.zone])
+   const g=groups.find(g=>g.project.key===(p.projectKey||p.key)&&!slots[g.zone])
    if(g)slots[g.zone]=p
   }
   for(const p of remaining){
@@ -6270,7 +6287,7 @@ function createReview(){
  const photo=pinned?(pinned.image||pinned.delivery?.image||pinned.messages?.findLast(m=>m.image)?.image):catalog(p.key).find(r=>r.url)
  const exported=!!build?.url&&binding(p.key)===build.url
  const name=(exported||build?.native)&&build.title&&build.title!==p.name?build.title+' · '+p.name:p.name
- const token=JSON.stringify([zones[i],p.key,name,pinned?.id,pinned?.answer,pinned?.current,photo?.url,linked,build?.version,exported&&build.stamp,exported&&build.cover])
+ const token=JSON.stringify([zones[i],p.key,name,pinned?.id,pinned?.answer,pinned?.current,photo?.url,linked,build?.ticket,build?.poster,exported&&build.stamp,exported&&build.cover])
  if(w.token===token)continue
  w.token=token
  const sample=p.key.startsWith('sim:'),label=build?.native?'启动游戏 · EXE':linked?'进入试玩':pinned?'查看交付':sample?'飞行试玩 · 示例':'设置试玩'
@@ -6344,10 +6361,10 @@ function createReview(){
  const address=manual(current.key),entry=buildsByKey.get(current.key)?.entry
  const external=!buildsByKey.has(current.key)&&taskBoard.all().some(t=>t.project.key===current.key&&!t.managed)
  $('#linkBuild').hidden=!external
- $('#buildSource').textContent=address?'已绑定 · '+new URL(address).host:entry?'自动发现 · '+entry:external?'读取此项目的 play、dist 和 build 目录。本次办公室服务关闭后断开。':'暂无游戏。请让 Agent 导出到 play/index.html，或绑定本机地址。'
- const native=buildsByKey.get(current.key)?.native
- $('#binding').hidden=!!native
- if(native)$('#buildSource').textContent='Win64 独立游戏 · '+buildsByKey.get(current.key).version
+ $('#buildSource').textContent=address?'已绑定 · '+new URL(address).host:entry?'自动发现 · '+entry:external?'读取此项目的 play、dist 和 build 目录。本次办公室服务关闭后断开。':'暂无游戏。请让 Agent 把网页或 Windows 游戏导出到 play 文件夹，或绑定本机地址。'
+ const native=nativeFor(current.key)
+ $('#binding').hidden=!!current.native
+ if(native)$('#buildSource').textContent=native.title+' · '+(native.entry||native.version)
  $('#playReport').textContent=native?'启动游戏':address||entry?'进入试玩':'设置试玩'
  show()
  }
@@ -6355,8 +6372,7 @@ function createReview(){
  keys.clear();drag=pressed=false
  current=p;member=m;zone=i
  discover()
- $('#reviewProjects').replaceChildren(...[...gameProjects().values()].map(x=>new Option(x.name,x.key)))
- $('#reviewProjects').value=p.key
+ projectOptions()
  $('#buildURL').value=manual(p.key)||''
  $('#binding').open=false;message('')
  refresh(true)
@@ -6459,7 +6475,7 @@ function createReview(){
    if(!result.ok)throw Error()
    await reading
    if(!await discover())throw Error()
-   if(current.key===key)message(binding(key)?'已找到游戏，可以进入试玩。':'项目已连接，等待 Agent 输出游戏。')
+   if(current.key===key)message(binding(key)||nativeFor(key)?'已找到游戏，可以进入试玩。':'项目已连接，等待 Agent 输出游戏。')
   }catch{if(current.key===key)message('会话已离线或没有本地目录，请绑定本机地址。')}
   finally{button.disabled=false}
  }
@@ -6488,7 +6504,7 @@ function createReview(){
  if(!ok&&!manual(previous.key))return say('游戏墙连接失败，请检查办公室服务后重试')
  const p=selected||(!wasGame?wallProject(i):previous)
  const url=binding(p.key),wall=walls3D[i],frame=$('#playback iframe')
- const native=buildsByKey.get(p.key)?.native&&buildsByKey.get(p.key)
+ const native=nativeFor(p.key)
  if(previous.native&&!native)return say('该版本已下线，等待新构建通过校验')
  if(!url&&!native&&(selected||!taskBoard.get(pins.get(i))&&!p.key.startsWith('sim:'))){
   if(!dialog.open)open(p,null,i)
@@ -6496,8 +6512,9 @@ function createReview(){
   return
  }
  if(selected&&(url||native)&&!pins.has(i)){
-  for(const [slot,key] of wallSelection)if(key===p.key)wallSelection.delete(slot)
-  wallSelection.set(i,p.key);walls()
+  const key=native?.key||p.key
+  for(const [slot,assigned] of wallSelection)if(assigned===key)wallSelection.delete(slot)
+  wallSelection.set(i,key);walls()
  }
  const launch=()=>{
   transit=null
@@ -6524,12 +6541,28 @@ function createReview(){
  const nativeDialog=$('#nativeGame')
  let nativeVisit=0
  $('#leaveNative').onclick=()=>nativeDialog.close()
- nativeDialog.onclose=()=>{nativeVisit++;keys.clear();canvas.focus()}
+ nativeDialog.onclose=()=>{nativeVisit++;$('#confirmNative').onclick=null;keys.clear();canvas.focus()}
  async function playNative(game){
   const visit=++nativeVisit,status=$('#nativeState')
   $('#nativeTitle').textContent=game.title
-  status.textContent='正在校验游戏文件，完成后会打开独立窗口。'
+  const confirm=$('#confirmNative'),source=$('#nativeSource')
+  source.hidden=confirm.hidden=!game.entry
   nativeDialog.showModal()
+  if(game.entry){
+   source.textContent=game.name+'\n'+game.entry
+   status.textContent='此程序将以你的 Windows 账户运行，可以读写本机文件。请确认来源可信。'
+   $('#leaveNative').focus()
+   confirm.onclick=event=>{
+    if(!event.isTrusted||visit!==nativeVisit||!nativeDialog.open)return
+    confirm.onclick=null;confirm.hidden=true
+    launchNative(game,visit,status)
+   }
+   return
+  }
+  await launchNative(game,visit,status)
+ }
+ async function launchNative(game,visit,status){
+  status.textContent='正在检查游戏文件，完成后会打开独立窗口。'
   try{
    const response=await fetch('/native-play',{method:'POST',headers:{'Content-Type':'text/plain'},body:game.ticket})
    if(!response.ok){
