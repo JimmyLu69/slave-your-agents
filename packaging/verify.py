@@ -12,12 +12,13 @@ import time
 from pathlib import Path
 
 dist=Path(__file__).resolve().parents[1]/'dist'
+version=json.loads((dist.parent/'package.json').read_text(encoding='utf-8'))['version']
 for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
     with zipfile.ZipFile(dist/('Slave-Your-Agents-darwin-'+arch+'.zip')) as z:
         assert not z.testzip()
         root='Slave Your Agents.app/Contents/'
         plist=plistlib.loads(z.read(root+'Info.plist'))
-        assert plist['CFBundleShortVersionString']==json.loads(z.read(root+'Resources/package.json'))['version']
+        assert plist['CFBundleShortVersionString']==json.loads(z.read(root+'Resources/package.json'))['version']==version
         launcher=root+'MacOS/'+plist['CFBundleExecutable']
         assert z.read(launcher).startswith(b'#!/bin/sh\n')
         for entry in (launcher,root+'Resources/node'):
@@ -34,6 +35,9 @@ with tempfile.TemporaryDirectory() as tmp:
     target=Path(tmp)/'Office test'
     result=subprocess.run([str(dist/'Slave-Your-Agents-win-x64-Setup.exe'),'--extract',str(target)],timeout=40)
     result.check_returncode()
+    assert json.loads((target/'package.json').read_text(encoding='utf-8'))['version']==version
+    for module in ['native-wall.mjs','exe-games.mjs','play-wall.mjs']:
+        assert (target/module).read_bytes()==(dist.parent/module).read_bytes()
     assert not (target/'assets/operator.glb').exists()
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0))
