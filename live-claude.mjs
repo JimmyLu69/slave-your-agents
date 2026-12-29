@@ -39,7 +39,7 @@ export function liveClaude(enabled,managed,run=cli){
    const busy=running&&(waiting||r.status==='busy'||r.state==='working')
    const version=hash([id,r.id,r.pid,r.startedAt,r.state,r.status,waiting,project.key].join('/'))
    const status=waiting?'等待确认':busy?'工作中':r.state==='failed'?'出错':r.state==='done'?'已完成':running?'待命':'已停止'
-   result.set(id,{...r,running,waiting,public:{id,ref:r.id,version,project,provider:'Claude',
+   result.set(id,{...r,running,waiting,public:{id,...(running?{processId:r.pid}:{}),ref:r.id,version,project,provider:'Claude',
     control:true,mode:'background',busy,status,worker:running,canSteer:!waiting}})
   }
   return result

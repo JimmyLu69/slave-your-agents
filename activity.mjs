@@ -84,7 +84,7 @@ async function claude(file,managed){
  if(!Number.isSafeInteger(data.pid)||data.pid<=0||!data.cwd||!['busy','working','running','active','thinking','executing'].includes(data.status))return
  if(managed(data.sessionId))return
  process.kill(data.pid,0)
- return {id:hash('claude:'+data.sessionId+':'+data.pid),provider:'Claude',...data.status==='thinking'&&{stage:'think'},...modelTag(data.model),project:await directory(data.cwd)}
+ return {id:hash('claude:'+data.sessionId+':'+data.pid),processId:data.pid,provider:'Claude',...data.status==='thinking'&&{stage:'think'},...modelTag(data.model),project:await directory(data.cwd)}
 }
 export function activities(cwd,home=homedir(),managed=()=>false){
  const cache=new Map(),feed=conversations()

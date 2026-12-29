@@ -16,7 +16,7 @@ if(!process.argv.some(a=>a.startsWith('--project='))){
 // Opening the launcher a second time must not interrupt a running session.
 const existing=await fetch(address+'/diagnostics',{headers:{'Sec-Fetch-Site':'same-origin'},redirect:'error',signal:AbortSignal.timeout(1600)}).then(r=>r.ok?r.json():null).catch(()=>null)
 if(existing?.app==='slave-your-agents'){
- if(!process.argv.includes('--no-open'))spawn(win?'explorer.exe':'/usr/bin/open',[address],{stdio:'ignore',detached:true,windowsHide:true}).unref()
+ if(!process.argv.includes('--no-open'))spawn(win?'explorer.exe':'/usr/bin/open',[address+(process.argv.includes('--manage')?'/manage':'')],{stdio:'ignore',detached:true,windowsHide:true}).unref()
 }else{
  if(!process.argv.includes('--no-open'))process.argv.push('--open')
  await import('./server.mjs')

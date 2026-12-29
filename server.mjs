@@ -8,6 +8,8 @@ import {office} from './sessions.mjs'
 import {workflows} from './workflow.mjs'
 import {externalSessions} from './external.mjs'
 import http from 'node:http'
+import {operations} from './operations.mjs'
+import {controls} from './control.mjs'
 import {spawn} from 'node:child_process'
 import {readFileSync,realpathSync,createReadStream} from 'node:fs'
 import {resolve} from 'node:path'
@@ -21,11 +23,14 @@ const files={'/':'index.html','/office.css':'office.css','/room.js':'room.js','/
 const modules={'/Reflector.js':'objects/Reflector.js','/GLTFLoader.js':'loaders/GLTFLoader.js','/utils/BufferGeometryUtils.js':'utils/BufferGeometryUtils.js','/SkeletonUtils.js':'utils/SkeletonUtils.js'}
 const types={css:'text/css;charset=utf-8',wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
 for(const f of ["herringbone_parquetDiffuse.jpg","herringbone_parquetnor_gl.jpg","terrazzo_tilesDiffuse.jpg","terrazzo_tilesnor_gl.jpg","white_oak_veneerDiffuse.jpg","white_oak_veneernor_gl.jpg","manhattan.jpg","view9.jpg","view117.jpg","view28.jpg","view81.jpg","view70.jpg","view119.jpg","left.glb","right.glb","motion.json"])files['/assets/'+f]='assets/'+f
+for(const file of ['theme.css','projects.js','projects.css','boot.js','manage.js','manage.css','system.js','system.css','saves.js'])files['/'+file]=file
+files['/manage']=files['/park']='manage.html'
+files['/qr.js']='node_modules/qrcode-generator/dist/qrcode.mjs'
 files['/performance.js']='performance.js'
 files['/welcome.js']='welcome.js'
 files['/wardrobe.js']='wardrobe.js'
 for(const f of ['driver.glb', 'driver.jpg', 'driverBrow.jpg', 'driverEye.jpg', 'driverHair.jpg', 'driverIris.jpg', 'driverNormal.jpg', 'office-wardrobe.bin', 'office-people.bin'])files['/assets/'+f]='assets/'+f
-for(const file of ['personnel.js','company.js','director.js','premises.js'])files['/'+file]=file
+for(const file of ['personnel.js','company.js','director.js','premises.js','immersion.js'])files['/'+file]=file
 files['/task-panel.js']='task-panel.js'
 files['/studio-tools.js']='studio-tools.js'
 files['/hands.js']='hands.js'
@@ -55,24 +60,48 @@ for(const path of [cwd,...process.argv.filter(a=>a.startsWith('--project=')).map
  const project=await directory(path)
  if(!projects.some(p=>p.key===project.key))projects.push({...project,cwd:path})
 }
-const manager=office(projects,available,publish)
+const ops=operations({projects,available,fixture})
+const manager=office(projects,available,publish,ops)
 const flows=workflows(manager,flow=>publish({flow}))
-const live=externalSessions(cwd,available,manager.has)
+const external=externalSessions(cwd,available,manager.has)
+const live={...external,list:()=>external.list().then(ops.observe)}
 const discover=()=>live.list()
-function shutdown(){live.dispose();manager.dispose();process.exit(0)}
+const desk=controls({url,manager,live,flows,fixture,shutdown,ops})
+ops.init(manager,desk.notify)
+function shutdown(){desk.close();live.dispose();manager.dispose();process.exit(0)}
 process.once('SIGINT',shutdown)
 process.once('SIGTERM',shutdown)
+// Only an explicit weather request contacts the fixed Manhattan forecast service.
+let forecast,refreshWeather
+async function manhattan(){
+ if(forecast&&Date.now()-forecast.at<900000)return forecast
+ if(!refreshWeather)refreshWeather=(async()=>{
+  const response=await fetch('https://api.open-meteo.com/v1/forecast?latitude=40.758&longitude=-73.9855&current=temperature_2m,precipitation,cloud_cover,weather_code',{redirect:'error',signal:AbortSignal.timeout(6500)})
+  if(!response.ok)throw Error('forecast unavailable')
+  const {temperature_2m:temp,precipitation:mm,cloud_cover:cloud,weather_code:code}=(await response.json()).current
+  if(![temp,mm,cloud,code].every(Number.isFinite))throw Error('invalid forecast')
+  return forecast={temp,mm,cloud,code,at:Date.now()}
+ })().finally(()=>{refreshWeather=null})
+ return refreshWeather
+}
 http.createServer((req,r)=>{
  const p=req.url
  r.setHeader('Cache-Control','no-store')
  r.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'")
  function end(code,msg=''){r.writeHead(code);r.end(msg)}
  if(req.headers.host!==host||req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&req.headers.origin!==url))return end(403)
+ if(p.startsWith('/tray/'))return desk.trayAction(req,end).catch(()=>end(503))
+ if(p==='/window'&&req.method==='GET'&&req.headers['sec-fetch-site']==='same-origin')return desk.watch(r)
  function report(){
   r.setHeader('Content-Type','application/json;charset=utf-8')
   end(200,JSON.stringify({app:'slave-your-agents',node:process.versions.node,platform:process.platform,activity:!fixture&&process.env.SYA_ACTIVITY!=='off',projects:projects.length,providers:diagnostics(available)}))
  }
  if(req.method==='GET'){
+  if(p==='/weather/manhattan'){
+   if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
+   r.setHeader('Content-Type','application/json;charset=utf-8')
+   return manhattan().then(data=>end(200,JSON.stringify(data)),()=>end(503,'{}'))
+  }
   if(p==='/diagnostics'){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
    return report()
@@ -130,11 +159,11 @@ http.createServer((req,r)=>{
   }
   if(!Object.hasOwn(files,p))return end(404)
   if(p.endsWith('.woff2')){r.setHeader('Content-Type','font/woff2');return end(200,readFileSync(files[p]))}
-  if(p.startsWith('/assets/')||p==='/office.css'){
+  if(p.startsWith('/assets/')||p.endsWith('.css')){
    r.setHeader('Content-Type',types[p.split('.').pop()])
    return end(200,readFileSync(files[p]))
   }
-  r.setHeader('Content-Type',(p==='/'?'text/html':'text/javascript')+';charset=utf-8')
+  r.setHeader('Content-Type',(files[p].endsWith('.html')?'text/html':'text/javascript')+';charset=utf-8')
   return end(200,readFileSync(files[p]))
  }
  if(req.method!=='POST'||req.headers.origin!==url||req.headers['content-type']!=='text/plain')return end(403)
@@ -154,6 +183,12 @@ http.createServer((req,r)=>{
    return media(body,end)
   }
   if(body.length>16000)return end(413,'指令过长')
+  if(p.startsWith('/desk/')){
+   r.setHeader('Content-Type','application/json;charset=utf-8')
+   return Promise.resolve().then(()=>desk.handle(p.slice(6),JSON.parse(body||'{}')))
+    .then(value=>end(200,JSON.stringify(value)),e=>end(409,JSON.stringify({error:e.message})))
+  }
+  if(desk.busy)return end(409,'更新中，请稍后重试')
   const fields=p.split('/'),action=fields[1],id=fields[2],arg=fields[3]
   Promise.resolve().then(async()=>{
    if(p==='/workflow/start'||p==='/workflow/stop'){
@@ -185,8 +220,9 @@ http.createServer((req,r)=>{
  })
 }).listen(port,'127.0.0.1',()=>{
  console.log(url,cwd)
+ if(!fixture&&process.platform==='win32'&&(process.argv.includes('--open')||process.argv.includes('--tray')||process.argv[1]?.endsWith('Office-Host.mjs'))&&!process.argv.includes('--no-tray'))desk.startTray()
  if(process.argv.includes('--open')){
   const bin=process.platform==='win32'?'explorer.exe':process.platform==='darwin'?'open':'xdg-open'
-  spawn(bin,[url],{detached:true,stdio:'ignore',windowsHide:true}).on('error',()=>console.log('Open '+url)).unref()
+  spawn(bin,[url+(process.argv.includes('--manage')?'/manage':'')],{detached:true,stdio:'ignore',windowsHide:true}).on('error',()=>console.log('Open '+url)).unref()
  }
 })

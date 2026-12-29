@@ -101,7 +101,7 @@ export function director(board,api){
    const a=totals(dayRows('',today),book.prefs.rate)
    const over=book.prefs.usd>0&&a.amount>=book.prefs.usd||book.prefs.tokens>0&&a.total>=book.prefs.tokens
    if(over&&!announced.has(today)){announced.add(today);api.say('今日预算已达预警线 · O 查看财务')}
-   $('coBadge').textContent=over?'预算预警':'运营中心'
+   $('coBadge').textContent=over?'预算预警':'公司运营'
   }
  }
  function alertCount(){
@@ -116,10 +116,10 @@ export function director(board,api){
    const t=board.get(seat.id)
    if(t)api.style(seat,t,morale(t),book.chiefs[t.project.key]===t.id)
   }
-  if(dialog.open)paint()
+  if(!document.hidden&&dialog.open)paint()
  }
  window.addEventListener('pagehide',save)
- document.addEventListener('visibilitychange',()=>{if(document.hidden)save()})
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)save();else sync()})
  window.addEventListener('office-closed',({detail:d})=>{
   const t=board.get(d.id)
   if(!t?.number)return
@@ -127,28 +127,55 @@ export function director(board,api){
   account(book,final,book.staff[t.id]?.name||taskName(t),d.metrics,Date.now(),!book.prefs.private)
   save()
  })
- setInterval(()=>{if(board.connected())sync()},4000)
+ setInterval(()=>{if(!document.hidden&&board.connected())sync()},4000)
  const projects=()=>[...new Map([...board.projects(),...board.all().map(t=>t.project)].map(p=>[p.key,p])).values()]
+ function reconcile(parent,nodes){
+  const keep=new Set(nodes)
+  for(const n of [...parent.children])if(!keep.has(n))n.remove()
+  for(const [i,n] of nodes.entries())if(parent.children[i]!==n)parent.insertBefore(n,parent.children[i]||null)
+ }
  const roster=(parent,ts,buttons)=>{
-  parent.replaceChildren()
-  if(!ts.length)parent.append(el('p','暂无符合条件的真实会话。','coHint'))
-  for(const t of ts){
-   const row=line(el('strong',taskName(t)),el('small',t.project.name+'　'+phaseName(t)))
-   row.append(...buttons(t))
-   const detail=el('p',(t.stream||t.current||promptOf(t)||t.title||'暂无任务').slice(0,132),'coExcerpt')
-   parent.append(block(row,detail))
+  if(!ts.length){
+   if(!parent.querySelector('.coHint'))parent.replaceChildren(el('p','暂无符合条件的真实会话。','coHint'))
+   return
   }
+  // Keep unchanged rows (including focused controls) mounted during streaming updates.
+  const rows=new Map([...parent.children].map(n=>[n.dataset.session,n]))
+  reconcile(parent,ts.map(t=>{
+   const name=taskName(t),phase=t.project.name+'　'+phaseName(t)
+   const reason=signals.get(t.id)?.reason||''
+   const sig=JSON.stringify([name,phase,reason,t.project.key,!!t.approvals?.length])
+   let card=rows.get(t.id)
+   if(card?.dataset.signature!==sig){
+    const row=line(el('strong',name),el('small',phase),...buttons(t))
+    card=block(row,el('p','','coExcerpt'))
+    card.dataset.session=t.id;card.dataset.signature=sig
+   }
+   const detail=card.lastChild
+   const text=(t.stream||t.current||promptOf(t)||t.title||'暂无任务').slice(0,132)
+   if(detail.textContent!==text)detail.textContent=text
+   return card
+  }))
  }
  function tiles(pairs){
   const n=el('div','','coTiles')
   for(const [heading,num] of pairs)n.append(block(el('small',heading),el('b',String(num))))
   return n
  }
+ const jobCache=new WeakMap()
  function jobCards(parent,detail=false){
   const list=board.jobs().filter(j=>(!key||j.key===key)&&(!detail||j.mode===page))
-  const expanded=new Set([...parent.querySelectorAll('details[open] [data-job]')].map(el=>el.dataset.job))
-  parent.replaceChildren()
+  // A workflow snapshot is replaced, never mutated, on each server update.
+  const before=jobCache.get(parent),next=new Map()
   for(const [index,j] of list.entries()){
+   const collapsed=index>0&&!j.running,previous=before?.get(j.id)
+   const lines=detail?j.lines.map(item=>{
+    const t=board.get(item.id)
+    const stream=t?.round===item.round&&t.busy?(t.stream||t.terminal||'').slice(-420):''
+    return {item,t,stream}
+   }):[]
+   const signature=JSON.stringify([collapsed,board.connected(),lines.map(({t,stream})=>[!!t,!!t?.approvals?.length,stream])])
+   if(previous?.job===j&&previous.signature===signature){next.set(j.id,previous);continue}
    const completed=j.lines.filter(l=>l.state==='已完成').length
    const state=j.cancel?'已停止后续派发':j.status||(board.connected()?'后台执行中':'重新连接中')
    const row=line(el('strong',j.project+'　·　'+pages[j.mode]),el('small',new Date(j.startedAt).toLocaleTimeString()+'　'+completed+' / '+j.total+'　'+state))
@@ -163,31 +190,65 @@ export function director(board,api){
      await board.workflow('stop',{id:j.id})
      note('已停止后续派发。需要中断已发送的工作，请打开对应会话。')
     }))
-    for(const item of j.lines){
-     const t=board.get(item.id)
+    for(const {item,t,stream} of lines){
      const head=line(el('strong',item.role+'　'+item.name),el('small','第 '+item.round+' 轮　'+item.state))
      if(t)head.append(open(t))
      if(t?.approvals?.length)head.append(action('查看审批',()=>{dialog.close();$('openOps').dispatchEvent(new CustomEvent('approval',{detail:item.id}))}))
-     const stream=t?.round===item.round&&t.busy?(t.stream||t.terminal||'').slice(-420):''
-     const part=block(head,el('p',item.result||stream));part.dataset.step=item.role;card.append(part)
+     const part=block(head,el('p',item.result||stream));part.dataset.step=item.role
+     for(const {from,excerpt} of item.transfers||[]){
+      const source=j.lines.find(line=>line.id===from)
+      const more=el('details')
+      more.append(el('summary','交接摘录 · '+(source?.name||'上游会话')+' → '+item.name),el('p',excerpt))
+      part.append(more)
+     }
+     card.append(part)
     }
    }
-   if(index>0&&!j.running){
-    const more=el('details');more.open=expanded.has(j.id);more.append(el('summary',j.project+' · '+pages[j.mode]+' · '+new Date(j.startedAt).toLocaleString()+' · '+state),card)
-    parent.append(more)
-   }else parent.append(card)
+   let node=card
+   if(collapsed){
+    node=el('details');node.open=!!previous?.node.open
+    node.append(el('summary',j.project+' · '+pages[j.mode]+' · '+new Date(j.startedAt).toLocaleString()+' · '+state),card)
+   }
+   next.set(j.id,{job:j,node,signature})
   }
+  jobCache.set(parent,next)
+  reconcile(parent,[...next.values()].map(entry=>entry.node))
  }
  function overview(){
-  const cards=el('div'),list=el('div'),bar=el('div')
-  const workflows=el('div');workflows.id='coJobs'
+  const cards=el('div'),list=el('div'),workflows=el('div')
+  workflows.id='coJobs'
+  const query=field('input','coSearch'),count=el('small')
+  query.type='search';query.placeholder='员工、模型、项目或任务'
+  query.setAttribute('aria-label','搜索会话')
+  const filter=pick('coFilter',[['all','全部状态'],['risk','需关注'],['busy','运行中'],['idle','空闲']])
+  filter.setAttribute('aria-label','会话状态')
+  const bar=line(query,filter,count,action('发广播',()=>show('radio')),action('打开手机',()=>show('phone')))
   body.append(cards,workflows,bar,list)
+  function search(){
+   const q=query.value.trim().toLowerCase(),tasks=all()
+   const matches=tasks.filter(t=>{
+    const reason=signals.get(t.id)?.reason
+    if(filter.value==='risk'&&!reason||filter.value==='busy'&&!t.busy||filter.value==='idle'&&(t.busy||reason))return false
+    return !q||[taskName(t),t.model,t.project.name,t.title,t.current,promptOf(t)].some(s=>s?.toLowerCase().includes(q))
+   })
+   count.textContent=matches.length+' / '+tasks.length
+   roster(list,matches,t=>{
+    const buttons=[open(t),action('交接',()=>{chosen=t.id;show('handoff',t.project.key)})]
+    const reason=signals.get(t.id)?.reason
+    if(t.approvals?.length)buttons.unshift(action('查看审批',()=>{dialog.close();$('openOps').dispatchEvent(new CustomEvent('approval',{detail:t.id}))},'ink'))
+    else if(reason)buttons.unshift(el('small',reason,'coRisk'))
+    return buttons
+   })
+  }
+  query.oninput=filter.onchange=search
+  let previous
   paint=()=>{
    jobCards(workflows)
    const tasks=all(),a=totals(dayRows(key,dayKey()),book.prefs.rate)
-   cards.replaceChildren(tiles([['在线会话',tasks.length],['运行中',tasks.filter(t=>t.busy).length],['需关注',problems().length],['今日 Token',fmt(a.total)]]))
-   bar.replaceChildren(line(el('h3','当前项目'),action('发广播',()=>show('radio')),action('打开手机',()=>show('phone'))))
-   roster(list,tasks,t=>[open(t),action('交接',()=>{chosen=t.id;show('handoff',t.project.key)})])
+   const stats=[['在线会话',tasks.length],['运行中',tasks.filter(t=>t.busy).length],['需关注',problems().length],['今日 Token',fmt(a.total)]]
+   const stamp=JSON.stringify(stats)
+   if(stamp!==previous){previous=stamp;cards.replaceChildren(tiles(stats))}
+   search()
   }
  }
  function pipeline(){
@@ -416,6 +477,9 @@ export function director(board,api){
   paint=()=>{
    const t=select(),sig=JSON.stringify([t?.id,t?.status,t?.round,t?.version,t?.stream,t?.messages?.at(-1),t?.approvals])
    if(sig===stamp)return
+   const top=feed.scrollTop
+   const follow=feed.dataset.session!==t?.id||feed.scrollHeight-feed.clientHeight-top<24
+   feed.dataset.session=t?.id||''
    stamp=sig;feed.replaceChildren();ops.replaceChildren()
    if(!t){feed.textContent='未选择在线会话';return}
    const ref=version(t)
@@ -445,7 +509,7 @@ export function director(board,api){
     },'ink'))
    }
    ops.append(open(t))
-   feed.scrollTop=feed.scrollHeight
+   feed.scrollTop=follow?feed.scrollHeight:top
   }
   selector.onchange=()=>{msg.value='';paint()}
   body.append(selector,feed,msg,ops)
@@ -454,32 +518,39 @@ export function director(board,api){
  function gallery(){
   const ts=all(),sel=inputs('coArtist',ts),detail=el('div')
   const stage=pick('coWall',Array.from({length:5},(_,i)=>[String(i),'中庭展位 '+(i+1)]))
-  body.append(line(sel,stage),detail)
-  let stamp
+  const preview=field('input','coURL')
+  preview.placeholder='http://127.0.0.1:端口/';preview.type='url'
+  const address=label('本机网站 / 游戏地址',preview),controls=line()
+  body.append(line(sel,stage),detail,address,controls)
+  let stamp,artist,dirty=false
+  preview.oninput=()=>{dirty=true}
   paint=()=>{
    const t=board.get(sel.value)
-   if(!t){detail.textContent='请接入真实会话后再查看。';return}
+   address.hidden=controls.hidden=!t
+   if(!t){stamp=artist=null;detail.textContent='请接入真实会话后再查看。';return}
    const url=t.image?.url||t.delivery?.image?.url||t.messages?.findLast(m=>m.image)?.image?.url
    const link=api.binding(t.project.key)
    const state=[t.id,url,link,t.answer,t.patch,t.updatedAt,stage.value].join('|')
    if(stamp===state)return
    stamp=state
    const actions=line(open(t))
-   const preview=field('input','coURL',link||'');preview.placeholder='http://127.0.0.1:端口/';preview.type='url'
+   // Discovery or new output can arrive while a local URL is being typed.
+   if(artist!==t.id){dirty=false;artist=t.id}
+   if(!dirty)preview.value=link||''
    detail.replaceChildren(actions)
    if(url){
     const img=el('img');img.src=url;img.alt='真实会话图片';detail.append(img)
    }
-   detail.append(el('pre',outputOf(t)||t.patch||'暂无文字交付。'),label('本机网站 / 游戏地址',preview))
+   detail.append(el('pre',outputOf(t)||t.patch||'暂无文字交付。'))
    actions.append(action('展示到墙上',()=>{
     api.pin(+stage.value,t.id,preview.value.trim())
-    note('已更新中庭展位 '+(+stage.value+1)+'，按 E 打开成果。');stamp='';paint()
+    dirty=false;note('已更新中庭展位 '+(+stage.value+1)+'，按 E 打开成果。');stamp='';paint()
    },'ink'))
-   detail.append(line(action('预览网站 / 进入游戏',()=>{
+   controls.replaceChildren(action('预览网站 / 进入游戏',()=>{
     const link=preview.value.trim()
     if(!link)throw Error('请先输入其他端口的本机项目地址。')
     api.pin(+stage.value,t.id,link);dialog.close();api.play(+stage.value,t.project)
-   }),action('撤下展位',()=>{api.pin(+stage.value,null);note('已撤下展示，原项目不变。')})))
+   }),action('撤下展位',()=>{api.pin(+stage.value,null);note('已撤下展示，原项目不变。')}))
   }
   sel.onchange=stage.onchange=paint
  }
@@ -560,6 +631,7 @@ export function director(board,api){
  function floors(){
   const list=suites()
   body.append(el('p','68F 为全员总部，每个项目另有独立楼层。到电梯内按 E 选层。装饰按楼层保存，切换楼层不会中断会话。','coHint'))
+  body.append(line(el('strong','空中会所'),...api.destinations.map(d=>action(d.name,()=>{dialog.close();d.go()}))))
   for(const f of list){
    const ts=board.all().filter(t=>f.owner?t.id===f.owner:!f.key||f.key===t.project.key)
    body.append(block(line(el('strong',f.num+'F　'+f.name),el('small',ts.length+' 人 · '+ts.filter(t=>t.busy).length+' 人工作中'),
@@ -590,7 +662,10 @@ export function director(board,api){
   const ps=projects()
   const any=!['lead','chain','interview','handoff'].includes(page)
   key=preferred??(init?project.value:api.floor())
-  if(!ps.some(p=>p.key===key))key=any?'':ps[0]?.key||''
+  if(!ps.some(p=>p.key===key)){
+   const eligible=['lead','chain'].includes(page)&&ps.find(p=>board.all().filter(t=>t.number&&ready(t)&&t.project.key===p.key).length>=2)
+   key=any?'':eligible?.key||ps[0]?.key||''
+  }
   init=true
   project.replaceChildren(...(any?[new Option('全公司','')]:[]),...ps.map(p=>new Option(p.name+(ps.filter(x=>x.name===p.name).length>1?' · '+p.key.slice(0,5):''),p.key)))
   project.value=key;project.hidden=['lift','decor'].includes(page)

@@ -163,7 +163,7 @@ function btn(title,action,cls){
  return b
 }
 const running=t=>t.busy??['工作中','停止中'].includes(t.status)
-const writable=t=>!!(t&&(t.number||t.control)&&!t.stopOnly&&!t.worker&&!running(t)&&!['等待确认','多个来源','停止中'].includes(t.status))
+const writable=t=>!!(t&&!t.tempJob&&(t.number||t.control)&&!t.stopOnly&&!t.worker&&!running(t)&&!['等待确认','多个来源','停止中'].includes(t.status))
 const token=t=>t.round||t.turnKey||t.version||t.messages?.findLast(m=>m.role==='user')?.at||t.startedAt||t.title
 const latest=t=>t.stream||t.messages?.at(-1)?.text||t.answer||t.current||t.title
 const caption=t=>t.messages?.findLast(m=>m.role==='user')?.text||t.current||t.title||'未提供任务正文'
@@ -188,6 +188,16 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   try{localStorage.setItem(store,JSON.stringify(cards))}
   catch{notice('浏览器存储不可用，改动只保留到本页关闭。')}
  }
+ function reloadCards(){
+  try{cards=JSON.parse(localStorage.getItem(store)||'[]');signature='';draw()}catch{}
+ }
+ window.addEventListener('office-cards',reloadCards)
+ window.addEventListener('storage',e=>{if(e.key===store)reloadCards()})
+ function projects(t){
+  plan.close()
+  window.dispatchEvent(new CustomEvent('office-projects',{detail:{key,ref:t?.number?t.id+'/'+t.round:''}}))
+ }
+ $('projectMore').onclick=()=>projects()
  const mine=()=>cards.filter(c=>c.project===key)
  const targets=()=>[...new Map([...board.projects(),...board.all().map(t=>t.project),...cards.map(c=>({key:c.project,name:c.projectName}))].map(p=>[p.key,p])).values()]
  function create(text,owner=''){
@@ -271,9 +281,10 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   const token=JSON.stringify([key,items,team.map(t=>[name(t),t.id,phaseName(t),writable(t)]),board.connected()])
   if(signature===token)return
   signature=token
-  const columns=['待办','进行中','待审核','已完成'].map((label,i)=>{
+  const display=c=>c.lane===1&&team.find(t=>t.id===c.owner)?.status==='等待确认'?2:c.lane
+  const columns=['待办','进行中','待审批','已完成'].map((label,i)=>{
    const lane=el('div',null,'lane'),head=el('div',label,'laneTitle')
-   head.append(el('span',items.filter(c=>c.lane===i).length));lane.append(head)
+   head.append(el('span',items.filter(c=>display(c)===i).length));lane.append(head)
    return lane
   })
   $('boardSummary').textContent=items.length+' 项任务　·　'+team.length+' 位成员'
@@ -295,6 +306,8 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
     actions.append(btn('编辑 / 分配',()=>edit(c)))
    }else{
     if(t)actions.append(btn('会话',()=>viewSession(t.id)),btn('屏幕',()=>watchDesk(t.id)))
+    if(t?.number&&c.lane===2)actions.append(btn('代码验收',()=>projects(t)))
+    if(c.lane===1&&display(c)===2)actions.append(btn('处理审批',()=>projects()))
     if(c.lane===2)actions.append(btn('验收',()=>track(c,t),'accept'),btn('返工',()=>edit({...create(c.text,c.owner),reworkFor:c.owner})))
     if(c.lane===3)actions.append(btn('撤销验收',()=>{if(c.native)return remove(c.done);c.lane=2;save();draw()}))
     if(!c.native&&!c.pending){
@@ -302,7 +315,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
      actions.append(btn('移除',()=>{if(confirm('只移除本地卡片，已发送的任务会继续运行。'))remove(c)}))
     }
    }
-   columns[c.lane].append(card)
+   columns[display(c)].append(card)
   }
   for(const [i,lane] of columns.entries())if(lane.childElementCount===1)lane.append(el('small',['点击上方新建待办','等待派发','任务结束后在这里验收','验收后在这里归档'][i],'laneEmpty'))
   $('lanes').replaceChildren(...columns)
@@ -727,13 +740,23 @@ function dropBody(o,v,near,dt,r){
  }
 }
 
-function deskObjects({scene,limits,desks,chair,say}){
+function deskObjects({scene,limits,desks,chair,say,board}){
  const seats=new Map(),props=new Map()
  const sphere=new T.SphereGeometry(1,18,12),rim=new T.TorusGeometry(.041,.006,8,32)
  const brass=new T.MeshStandardMaterial({color:0xd6a55c,roughness:.31,metalness:.48})
  const jade=new T.MeshStandardMaterial({color:0x42746c,roughness:.22})
  const china=new T.MeshStandardMaterial({color:0xf0e2ca,roughness:.32})
  const red=new T.MeshStandardMaterial({color:0xc85732,roughness:.53})
+ const tile=new T.BoxGeometry(),ink=new T.MeshStandardMaterial({color:0x20292e,roughness:.34})
+ const lamps=[0x70deb6,0x8acbfd,0xffac66].map(color=>new T.MeshBasicMaterial({color}))
+ function kit({id,style}){
+  if(style.prop!=='auto')return style.prop
+  const t=board.get(id)
+  if(t?.status==='等待确认'||t?.status==='出错')return 'alert'
+  if(t?.display==='image'||t?.behavior==='image'||t?.image&&!t.busy)return 'palette'
+  if(t?.display==='terminal'||t?.terminal||t?.patch||['test','code','terminal'].includes(t?.behavior))return 'console'
+  return 'journal'
+ }
  function build(kind){
   const group=new T.Group()
   function part(geo,mat,x,y,z,a=1,b=a,c=a){
@@ -741,7 +764,26 @@ function deskObjects({scene,limits,desks,chair,say}){
    o.position.set(x,y,z);o.scale.set(a,b,c);group.add(o)
    return o
   }
-  if(kind==='orbit'){
+  if(kind==='palette'){
+   for(let i=0;i<4;i++){
+    const a=.36*i-.54
+    part(tile,[red,jade,brass,china][i],.057*Math.sin(a),-.043+i*.006,.002,.038,.005,.124).rotation.y=a
+   }
+   part(sphere,brass,0,-.02,-.045,.007)
+  }else if(kind==='console'||kind==='alert'){
+   part(tile,ink,0,-.042,0,.131,.012,.08)
+   part(tile,ink,0,-.007,-.009,.124,.07,.018).rotation.x=-.19
+   for(let i=0;i<10;i++){
+    const h=kind==='alert'?.03:.014+.024*(.5+.5*Math.sin(i*1.6))
+    part(tile,lamps[kind==='alert'?2:i%2],-.045+i*.01,-.027+h/2,.003,.006,h,.003).rotation.x=-.19
+   }
+   for(let k=-1;k<2;k++)part(sphere,brass,k*.035,-.035,.024,.006,.005,.006)
+  }else if(kind==='journal'){
+   part(tile,jade,0,-.038,0,.102,.022,.147)
+   part(tile,china,.002,-.037,0,.1,.016,.146)
+   part(tile,ink,.021,-.023,0,.009,.009,.126).rotation.y=.24
+   part(sphere,brass,.033,-.022,.05,.005)
+  }else if(kind==='orbit'){
    part(sphere,brass,0,0,0,.021)
    for(const a of [-1,1])part(rim,a>0?jade:brass,0,0,0).rotation.y=.89*a
   }else if(kind==='bird'){
@@ -762,12 +804,12 @@ function deskObjects({scene,limits,desks,chair,say}){
  }
  const home=p=>{p.o.position.copy(p.origin);p.o.rotation.set(0,p.sign===1?0:Math.PI,0);p.v=null}
  function sync(team){
-  for(const [id,p] of props)if(!team.some(e=>e.id===id&&e.d===p.d&&e.style.prop===p.kind)){
+  for(const [id,p] of props)if(!team.some(e=>e.id===id&&e.d===p.d&&kit(e)===p.kind)){
    p.o.removeFromParent();props.delete(id)
   }
   for(const {id,d,style} of team){
    if(!d||props.has(id)||style.prop==='none')continue
-   const sign=d.reverse?-1:1,kind=style.prop
+   const sign=d.reverse?-1:1,kind=kit({id,style})
    const p={d,kind,sign,o:build(kind),origin:new T.Vector3(d.x-.625*sign,.836,d.z+.315*sign)}
    home(p);props.set(id,p)
   }
@@ -891,23 +933,46 @@ export function officeWorld(api){
   select.value=value;return select
  }
  const offset=new Date().getTimezoneOffset()*60000
- const modes=[['auto','自动 · 本机时间'],['sun','晴朗'],['rain','下雨']]
+ const modes=[['auto','自动 · 本机时间'],['manhattan','曼哈顿 · 实况天气'],['sun','晴朗'],['rain','下雨']]
  let mode=localStorage.officeSky||'auto',volume=Number(localStorage.officeAmbience??42)/100
  let rain=mode==='rain'?1:0,team=[],page=0,nextPage=0,stamp='',shownPage=-1,nextStats=0
+ const weatherInfo=el('small')
+ let forecast,refreshAt=0,fetching=false,cloud=0
+ function reportWeather(){
+  const live=mode==='manhattan'
+  weatherInfo.textContent=live?(forecast?
+   '曼哈顿 · '+forecast.temp+' °C　云量 '+forecast.cloud+'%　降水 '+forecast.mm+' mm　'+new Date(forecast.at).toLocaleTimeString()+' 更新':
+   fetching?'正在查询曼哈顿天气…':'天气暂不可用，使用本机时段模拟。'):'自动天气按本机时段模拟。'
+  weatherInfo.append('　实况模式每 15 分钟由本机服务查询固定的曼哈顿坐标，无需设备定位。天气数据来自 ')
+  const credit=el('a','Open-Meteo')
+  credit.href='https://open-meteo.com/';credit.target='_blank';credit.rel='noreferrer'
+  weatherInfo.append(credit)
+ }
+ async function queryWeather(){
+  if(fetching||document.hidden||mode!=='manhattan'||Date.now()<refreshAt)return
+  fetching=true;reportWeather()
+  try{
+   const response=await fetch('/weather/manhattan')
+   if(!response.ok)throw Error()
+   forecast=await response.json();refreshAt=forecast.at+900000
+  }catch{forecast=null;refreshAt=Date.now()+120000}
+  finally{fetching=false;reportWeather()}
+ }
  $('atmosphere').onclick=()=>{
   open('天气与声场','weather')
   const sky=selector(modes,mode),level=el('input'),output=el('output')
-  sky.onchange=()=>{localStorage.officeSky=mode=sky.value}
+  sky.onchange=()=>{localStorage.officeSky=mode=sky.value;reportWeather();queryWeather()}
+  reportWeather()
   level.type='range';level.min=0;level.max=100;level.value=Math.round(volume*100)
   level.oninput=()=>{localStorage.officeAmbience=level.value;volume=Number(level.value)/100;output.textContent=level.value+'%'}
   level.oninput()
   const audio=el('div',null,'mixLine');audio.append(level,output)
   const label=field('环境音量',audio)
-  body.append(field('窗外天气',sky),label,el('small','自动天气按本机时段模拟，日照随时间变化。环境音包含空调、窗外车流、雨声、脚步与键盘声。'))
+  body.append(field('窗外天气',sky),label,weatherInfo)
  }
  const wardrobe=[['','原有服装'],['#25475a','深海蓝'],['#59674c','橄榄绿'],['#823f3b','砖红'],['#b69d81','沙岩'],['#302e33','墨黑'],['#e8ded0','暖白']]
  const hairColors=[['','原有发色'],['#191717','乌黑'],['#633e2e','栗棕'],['#967856','浅茶'],['#827f7c','银灰']]
- const props=[['orbit','黄铜双环'],['bird','陶瓷小鸟'],['sphere','青瓷星球'],['none','不放摆件']]
+ const props=[['auto','跟随任务 · 工作设备'],['orbit','黄铜双环'],['bird','陶瓷小鸟'],['sphere','青瓷星球'],['none','不放摆件']]
  const pref=id=>'office-staff:'+id
  function settings(id){
   let s
@@ -1000,9 +1065,13 @@ export function officeWorld(api){
  function tick(t,dt,cam,quality,travel){
   // Simulated weather, stable during each local two-hour interval.
   const slot=Math.floor((Date.now()-offset)/7200000)
-  const wet=mode==='rain'||(mode==='auto'&&Math.sin(slot*57.43)>.72)
-  rain=T.MathUtils.damp(rain,wet?1:0,1.32,dt)
-  api.weather(rain)
+  const live=mode==='manhattan'&&forecast
+  if(mode==='manhattan'&&t>nextStats)queryWeather()
+  const wet=live?(live.mm>0?Math.min(1,.34+live.mm*.66):0):
+   Number(mode==='rain'||(mode==='auto'||mode==='manhattan')&&Math.sin(slot*57.43)>.72)
+  rain=T.MathUtils.damp(rain,wet,1.32,dt)
+  cloud=T.MathUtils.damp(cloud,live?live.cloud/100:0,.72,dt)
+  api.weather(rain,cloud)
   windowFX(t,rain,quality)
   mix(t,cam,rain,team,travel,volume,quality)
   objects.tick(dt,cam,quality)

@@ -56,6 +56,7 @@ const r=runner({connected:()=>true,who:t=>t.provider,get:id=>ts.find(t=>t.id===i
 await r.start('chain',ts.map(identity),'goal')
 assert.equal(r.current.status,'已完成')
 assert(calls[1][2].includes('result a')&&calls[2][2].includes('result b'))
+assert.deepEqual(r.current.lines.map(l=>l.transfers),[undefined,[{from:'a',excerpt:'result a'}],[{from:'b',excerpt:'result b'}]])
 ts[0].adjustments=1
 await r.start('chain',ts.map(identity),'different')
 assert.equal(calls.length,4)

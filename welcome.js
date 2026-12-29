@@ -3,12 +3,13 @@ const dialog=$('welcome'),summary=$('systemCheck')
 let data,office,failed=false
 function status(){
  if(failed)return
- const parts=[data?'本机服务在线':'正在连接服务',office?'场景就绪':document.querySelector('canvas')?'正在载入场景':'正在准备 WebGL']
+ const parts=[data?(data.providers.filter(p=>p.status==='found').map(p=>p.name).join('、')||'未发现可用工具'):'正在连接本机服务']
  if(data){
-  parts.push(data.projects+' 个工作区',data.activity?'会话发现已开启':'会话发现已关闭')
+  parts.push(data.projects+' 个项目')
+  if(!office)parts.push('正在加载场景…')
   if(office){
    const all=office.all()
-   parts.push(all.length+' 个会话，其中 '+all.filter(t=>t.number||t.control).length+' 个可操作')
+   parts.push(all.length?all.length+' 个会话':'暂无会话')
   }
  }
  summary.textContent=parts.join('  ·  ')
@@ -35,6 +36,7 @@ function render(){
  $('connectionTip').textContent=data.providers.some(p=>p.status==='found')?
   '在工作台点「新任务」，选择工具和工作区。发现的已有会话会单独标注可用操作。':
   '未找到可派单的工具。请先安装并登录 CLI，确认它在 PATH 中，再重新检测。修改环境变量后请重启服务。'
+ if(!data.providers.some(p=>p.status==='found'))$('connectDetails').open=true
  if(!data.activity)$('connectionTip').textContent+=' 启用已有会话发现请移除 SYA_ACTIVITY=off 后重启。'
  status()
 }
@@ -55,6 +57,7 @@ function show(){
  if(document.pointerLockElement)document.exitPointerLock()
  $('officeMore').open=false
  $('welcomeTitle').textContent=localStorage.officeTour?'接入诊断':'欢迎来到办公室'
+ $('connectDetails').open=!!localStorage.officeTour
  $('goBoard').disabled=!office
  dialog.showModal();check()
 }
@@ -75,6 +78,7 @@ dialog.addEventListener('keydown',e=>{
 dialog.onclose=()=>{pendingTab=false;localStorage.officeTour='1'}
 $('exitWelcome').onclick=$('enterOffice').onclick=()=>dialog.close()
 $('goBoard').onclick=()=>{dialog.close();office.open()}
+$('welcomeLite').onclick=()=>{dialog.close();location.replace('/manage')}
 $('recheck').onclick=()=>check(true)
 $('connectionHelp').onclick=show
 window.addEventListener('office-ready',e=>{

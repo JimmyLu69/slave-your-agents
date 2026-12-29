@@ -35,7 +35,7 @@ try{
  p.setDefaultTimeout(22000)
  await p.route('**/room.js',async r=>{
   const res=await r.fetch()
-  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={staff,drink,cam,drawRig,faceDoor(){yaw=Math.PI;pitch=-.06},activate,spots,roomPaint,bounce,get floor(){return building},get board(){return taskBoard},get ops(){return company}};taskBoard=taskPanel(data=>{')})
+  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={staff,drink,cam,drawRig,get frames(){return renderer.info.render.frame},faceDoor(){yaw=Math.PI;pitch=-.06},activate,spots,roomPaint,bounce,get floor(){return building},get board(){return taskBoard},get ops(){return company}};taskBoard=taskPanel(data=>{')})
  })
  const ready=()=>p.waitForFunction(()=>window.qa&&qa.ops&&qa.board.connected()&&qa.board.projects().length===2,null,{timeout:85000})
  await p.goto('http://127.0.0.1:'+port+'/')
@@ -57,7 +57,36 @@ try{
  },[id,marker],{timeout:100000})
  const txt=()=>p.innerText('#coBody')
  assert.equal(await p.evaluate(()=>qa.board.all().length),0)
+ if(!live){
+  await p.click('#officeMore summary')
+  for(const mode of ['quiet','native','balanced']){
+   await p.click('#frameRate')
+   assert.equal(await p.evaluate(()=>localStorage.officeFrameRate),mode)
+  }
+  await p.click('#officeMore summary')
+  await p.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,value:true})
+   document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const paused=await p.evaluate(()=>qa.frames)
+  const polls=[]
+  const count=r=>{if(r.url().endsWith('/activity'))polls.push(r.url())}
+  p.on('request',count)
+  await p.waitForTimeout(3300)
+  assert.equal(await p.evaluate(()=>qa.frames),paused)
+  assert.equal(polls.length,0)
+  const refresh=p.waitForRequest('**/activity')
+  await p.evaluate(()=>{
+   delete document.hidden
+   document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await refresh
+  p.off('request',count)
+  await p.waitForFunction(before=>qa.frames>before,paused)
+  step('frame presets, hidden tab paused 3D and polling, instant resume')
+ }
  await begin()
+ const frozen=await p.evaluate(()=>qa.frames)
  await tab('interview')
  await p.selectOption('#coProject',{label:'Maple'})
  for(const select of await p.locator('#coBody .coOptions select').all())await select.selectOption('Codex')
@@ -69,12 +98,34 @@ try{
  await photo('interview')
  await button('录用')
  await wait(()=>qa.board.all().some(t=>t.answer?.includes('HIRED_OK')))
- step('12 same prompt, two distinct candidates, continuing the selected thread')
+ assert.equal(await p.evaluate(()=>qa.frames),frozen)
+ step('12 interview and task events continued with the 3D scene paused')
  const ids=await p.evaluate(async()=>{
   const [a,b]=qa.board.projects()
   return Promise.all([qa.board.hire(a.key,'Codex','测试员','','不要调用工具，只回复 QA_OK'),qa.board.hire(b.key,'Codex','对照组','','不要调用工具，只回复 CONTROL_OK')])
  })
  await reply(ids[0],'QA_OK');await reply(ids[1],'CONTROL_OK')
+ await tab('overview')
+ await p.selectOption('#coProject','')
+ await p.fill('#coSearch','harbor')
+ const results=p.locator('#coBody [data-session]')
+ assert.equal(await results.count(),1)
+ assert.equal(await results.first().getAttribute('data-session'),ids[1])
+ await p.selectOption('#coFilter','busy')
+ assert.equal(await results.count(),0)
+ await p.selectOption('#coFilter','idle')
+ assert.equal(await results.count(),1)
+ assert(await p.evaluate(()=>{
+  const b=document.querySelector('[data-session] button')
+  b.focus();qa.ops.sync()
+  return document.activeElement===b
+ }))
+ await p.fill('#coSearch','')
+ await p.selectOption('#coFilter','all')
+ assert.equal(await results.count(),4)
+ await photo('overview')
+ step('overview project search, status filter and stable keyboard focus')
+ await p.selectOption('#coProject',{label:'Maple'})
  await tab('lead')
  await p.selectOption('#coLeader',pair[0])
  for(const box of await p.locator('#coBody input[type=checkbox]').all())await box.check()
@@ -167,6 +218,18 @@ try{
  await p.locator('#coBody .coBlock').filter({hasText:'Harbor'}).getByRole('button').click()
  await wait(()=>qa.floor.floor()===qa.board.projects()[1].key&&!document.querySelector('#liftTrip').open)
  assert(await p.evaluate(id=>qa.board.lead()===id&&!qa.staff.team.length&&qa.board.all().length===4,ids[1]))
+ if(!live){
+  await p.evaluate(([remote,here])=>{
+   qa.drink.reporter=null
+   qa.drink.reportQueue=[remote,here]
+  },ids)
+  await p.waitForTimeout(1450)
+  assert(await p.evaluate(()=>!qa.drink.reporter&&qa.drink.reportQueue.length===2))
+  await p.evaluate(()=>{qa.cam.position.set(16.85,1.58,-16.51);qa.faceDoor()})
+  await p.waitForFunction(id=>qa.drink.reporter===id,ids[1],{timeout:45000})
+  assert(await p.evaluate(id=>qa.drink.reportQueue.includes(id),ids[0]))
+  step('off-floor delivery stays queued while a local visitor proceeds')
+ }
  await photo('lift')
  await p.evaluate(()=>qa.activate(qa.spots.find(s=>s.type==='locked')))
  await p.locator('#coBody .coBlock').filter({hasText:'总部'}).getByRole('button').click()
@@ -233,6 +296,8 @@ try{
  if(!live){
   await wait(()=>document.querySelector('#coBody img')?.naturalWidth>0)
   await p.fill('#coURL','https://example.org')
+  await p.selectOption('#coWall','1')
+  assert.equal(await p.inputValue('#coURL'),'https://example.org')
   await button('展示到墙上')
   assert.match(await p.innerText('#coStatus'),/本机/)
   await p.click('#coRefresh')

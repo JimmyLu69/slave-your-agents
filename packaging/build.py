@@ -1,6 +1,7 @@
 """Build offline user installs. Run after npm ci --ignore-scripts."""
 import argparse
 import hashlib
+import json
 import os
 import plistlib
 import subprocess
@@ -43,8 +44,9 @@ def runtime(platform, cache):
 
 def payload():
     # Do not ship working directories, .env, local previews or optional private assets.
-    files = '''index.html office.css package.json LICENSE SCENE-CREDITS.md media.ps1
-        room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js rig.js task-panel.js personnel.js company.js director.js premises.js firearms.js
+    files = '''theme.css projects.js projects.css operations.mjs delivery.mjs boot.js manage.html manage.css manage.js system.css system.js saves.js
+        control.mjs meter.mjs meter.ps1 tray.ps1 remote.mjs updates.mjs index.html office.css package.json LICENSE SCENE-CREDITS.md media.ps1
+        room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js rig.js task-panel.js personnel.js company.js director.js premises.js immersion.js firearms.js
         acp-bridge.mjs acp.mjs activity.mjs codex-link.mjs conversation.mjs desktop-codex.mjs
         editor-links.mjs external.mjs live-claude.mjs live-opencode.mjs live.mjs local-links.mjs
         local-socket.mjs media.mjs outputs.mjs play-wall.mjs providers.mjs server.mjs sessions.mjs workflow.mjs
@@ -63,6 +65,11 @@ def payload():
         files.extend([base+'LICENSE',base+'files/'+font+'-latin-wght-normal.woff2'])
     files.extend('node_modules/ws/'+n for n in ['index.js','LICENSE','package.json','wrapper.mjs'])
     files.extend(p.relative_to(ROOT).as_posix() for p in (ROOT/'node_modules/ws/lib').glob('*.js'))
+    files.extend(['node_modules/diff/package.json','node_modules/diff/LICENSE'])
+    files.extend(p.relative_to(ROOT).as_posix() for p in (ROOT/'node_modules/diff/libesm').rglob('*') if p.suffix in ('.js','.json'))
+    files.extend(['node_modules/node-forge/package.json','node_modules/node-forge/LICENSE',
+                  'node_modules/qrcode-generator/dist/qrcode.mjs','node_modules/qrcode-generator/README.md'])
+    files.extend(p.relative_to(ROOT).as_posix() for p in (ROOT/'node_modules/node-forge/lib').glob('*.js'))
     result = {name:(ROOT/name).read_bytes() for name in sorted(files)}
     result['desktop.mjs']=(ROOT/'packaging/desktop.mjs').read_bytes()
     return result
@@ -84,8 +91,8 @@ def build(platform,cache,files):
         with zipfile.ZipFile(archive,'w') as z:
             if mac:
                 info=dict(CFBundleIdentifier='io.github.jimmylu69.slave-your-agents',CFBundleName='Slave Your Agents',
-                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='2',
-                          CFBundleShortVersionString='1.1.0',LSMinimumSystemVersion='13.5',LSUIElement=True)
+                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='3',
+                          CFBundleShortVersionString=json.loads(files['package.json'])['version'],LSMinimumSystemVersion='13.5',LSUIElement=True)
                 put(z,base+'Info.plist',plistlib.dumps(info))
                 put(z,base+'MacOS/Office',(ROOT/'packaging/mac-launch').read_bytes().replace(b'\r\n',b'\n'),True)
             for name,content in files.items():

@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict'
-import {frameGovernor,hiddenByWall} from './performance.js'
+import {frameGovernor,framePacer,hiddenByWall} from './performance.js'
 
+for(const hz of [60,90,120,144,165,240]){
+ for(const [mode,active,idle] of [['balanced',60,30],['quiet',30,20],['native',hz,hz]]){
+  const p=framePacer()
+  p.reset(0)
+  function count(start,focused=true,playing=false,reading=false){
+   let n=0
+   for(let i=0;i<hz*3;i++)if(p.due(start+i*1000/hz,mode,focused,playing,reading))n++
+   return n
+  }
+  assert.equal(count(0),active*3)
+  assert.equal(p.capped,mode==='quiet')
+  assert.equal(count(12000),idle*3)
+  assert.equal(count(16000,true,true),active*3)
+  assert.equal(count(20000,false),60)
+  assert.equal(count(24000,true,false,true),60)
+  assert(p.due(30000,mode,true,false,false))
+  p.wake(30001)
+  assert(p.due(30001,mode,true,false,false))
+ }
+}
+console.log('PASS: 60–240 Hz frame pacing, idle, input, focus and reading limits')
 const controller=frameGovernor()
 let now=10,quality=1
 function run(fps,seconds,paused=false){

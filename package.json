@@ -1,13 +1,16 @@
 {
   "name": "slave-your-agents",
-  "version": "1.1.0",
-  "description": "A local-first Three.js office for coding agents and playable project previews",
+  "version": "1.2.0",
+  "description": "Manage local coding agents in a 3D office or a lightweight dashboard with project boards, approvals and code review",
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",
     "test:install": "node install-check.mjs",
     "test:live": "node live-check.mjs",
     "test:browser": "node browser-check.mjs",
+    "test:projects": "node projects-check.mjs",
+    "test:control": "node control-check.mjs",
+    "test:immersion": "node immersion-check.mjs",
     "test:people": "node personnel-check.mjs",
     "test:background": "node background-check.mjs",
     "test:company": "node company-browser.mjs",
@@ -20,7 +23,10 @@
   "dependencies": {
     "@fontsource-variable/fraunces": "^6.0.1",
     "@fontsource-variable/manrope": "^6.0.0",
+    "diff": "8.0.3",
+    "node-forge": "1.6.0",
     "playwright-core": "^1.56.1",
+    "qrcode-generator": "2.0.4",
     "three": "^0.180.0",
     "ws": "8.23.4"
   },

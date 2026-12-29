@@ -58,6 +58,7 @@ export async function dispatch(provider,prompt,cwd,signal,append,options={}){
   if(options.conversation)args.unshift('--conversation',options.conversation)
  }
  const child=spawn(bin,args,{cwd,windowsHide:true,env,signal,stdio:['ignore','pipe','pipe']})
+ options.process?.(child)
  let response=''
  child.stdout.setEncoding('utf8').on('data',part=>{if(structured)response+=part;else append(part)})
  let err=''

@@ -121,13 +121,14 @@ export function taskPanel(change,seatName){
   return el
  }
  function list(){
-  const items=all(),groups=new Map(),counts={all:items.length,work:0,idle:0,issue:0}
+  const items=all(),groups=new Map(),counts={all:0,work:0,idle:0,issue:0}
   const query=$('#agentSearch').value.trim().toLowerCase()
   for(const t of items){
    const kind=group(t)
+   if(query&&![t.provider,t.project.name,t.model,t.ref,who(t),brief(t),t.answer,...(t.messages||[]).map(m=>m.text)].some(v=>v?.toLowerCase().includes(query)))continue
+   counts.all++
    counts[kind]++
    if(filter!=='all'&&kind!==filter)continue
-   if(query&&![t.provider,t.project.name,t.model,t.ref,who(t),brief(t),t.answer,...(t.messages||[]).map(m=>m.text)].some(v=>v?.toLowerCase().includes(query)))continue
    if(!groups.has(t.project.key))groups.set(t.project.key,[])
    groups.get(t.project.key).push(t)
   }
@@ -136,7 +137,8 @@ export function taskPanel(change,seatName){
    b.textContent=({all:'全部',work:'工作中',idle:'空闲',issue:'需关注'})[key]+' '+counts[key]
    b.setAttribute('aria-pressed',String(key===filter))
   }
-  $('#taskCount').textContent=!online?'服务离线':syncProblem?'外部会话同步失败':items.length+' 个会话　'+counts.work+' 工作中'+(counts.issue?'　'+counts.issue+' 需关注':'')
+  const totalWork=items.filter(t=>group(t)==='work').length,totalIssues=items.filter(t=>group(t)==='issue').length
+  $('#taskCount').textContent=!online?'服务离线':syncProblem?'外部会话同步失败':items.length+' 个会话　'+totalWork+' 工作中'+(totalIssues?'　'+totalIssues+' 需关注':'')
   const entries=[]
   for(const [key,tasks] of groups){
    const p=tasks[0].project
@@ -148,6 +150,7 @@ export function taskPanel(change,seatName){
     entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),phaseName(t)+(t.queued?' +'+t.queued:''),tag,shortTime(t.updatedAt||t.startedAt),group(t),seat])
    }
   }
+  $('#revealSession').hidden=!get(selected)||entries.some(([id])=>id===selected)
   const token=JSON.stringify(entries)+String(!!items.length)
   if(lastRows!==token){
    const top=rows.scrollTop
@@ -161,6 +164,7 @@ export function taskPanel(change,seatName){
     }
     const b=element('button',kind==='work'?'running':'')
     b.dataset.task=id;b.classList.toggle('problem',kind==='issue')
+    if(kind==='issue')b.dataset.issue=get(id)?.status==='出错'?'error':'wait'
     const line=element('span','agentLine'),icon=element('span','agentIcon','')
     iconFor(icon,title)
     line.append(icon,element('strong','',seat||title),element('span','health',status))
@@ -234,7 +238,8 @@ export function taskPanel(change,seatName){
   $('#dispatch').hidden=!newTask
   $('#run').hidden=!newTask
   $('#run').disabled=disabled||!available||!workspace.value
-  $('#steer').hidden=newTask||readOnly||!!task?.stopOnly
+  const waiting=task?.status==='等待确认'
+  $('#steer').hidden=newTask||readOnly||!!task?.stopOnly||waiting||!!task?.tempJob
   $('#steer').disabled=disabled||busy&&(!working||task?.canSteer===false)
   $('#steer').textContent=(queueOnly||working&&queued)?'排队追加':background&&busy?'中断并追加':'发送消息'
   $('#stop').hidden=queueOnly&&!task?.desktopStop||readOnly||!(busy||task?.worker)
@@ -247,7 +252,7 @@ export function taskPanel(change,seatName){
   $('#resume').disabled=disabled
   $('#closeTask').hidden=!task?.number||busy
   $('#closeTask').disabled=disabled
-  input.hidden=readOnly||!!task?.stopOnly
+  input.hidden=readOnly||!!task?.stopOnly||waiting||!!task?.tempJob
   $('#urge').hidden=input.hidden||newTask
   input.placeholder=readOnly?'':newTask?'写下要交给 '+name+' 的任务…':working&&queued?'追加指令，将在本轮结束后发送…':'给 '+(who(task)||name)+' 发消息…'
   $('#taskTitle').textContent=task?who(task)||task.provider:newTask?'新任务':'会话已离线'
@@ -258,7 +263,43 @@ export function taskPanel(change,seatName){
   phase.dataset.kind=task?group(task):''
   iconFor($('#taskIcon'),task?.provider)
   $('#taskIcon').hidden=!task&&!newTask
-  $('#emptyTask span').textContent=newTask?'选择项目和 Agent，在下方写下任务。':'请从左侧选择其他会话。'
+  $('#emptyTask span').textContent=newTask?'在下方写任务，发送后将新建一条 '+name+' 会话。':'请从左侧选择其他会话。'
+  $('#planTeam').hidden=!newTask
+  const next=$('#taskNext')
+  next.hidden=true
+  $('#inlineRequest').hidden=true
+  function hint(title,text,action,fn,tone){
+   next.hidden=false;next.dataset.tone=tone
+   next.querySelector('strong').textContent=title
+   next.querySelector('span').textContent=text
+   const b=next.querySelector('button')
+   b.hidden=!action;b.textContent=action||'';b.onclick=fn
+  }
+  if(waiting){
+   const can=task.approvals?.length
+   hint('等待你的授权',can?task.approvals[0].title+' · 确认后才能继续':'请在原客户端处理这次请求。',can?'查看并审批':'',()=>$('#openOps').dispatchEvent(new CustomEvent('approval',{detail:task.id})),'wait')
+   if(can===1&&task.number){
+    const request=task.approvals[0]
+    const block=$('#inlineRequest')
+    block.hidden=false
+    const code=block.querySelector('code')
+    if(code.textContent!==request.detail)code.textContent=request.detail
+    const deny=$('#inlineDeny'),allow=$('#inlineAllow')
+    deny.disabled=allow.disabled=disabled
+    allow.hidden=!request.allow
+    const decide=async action=>{
+     if(!confirm((action==='allow'?'仅允许一次':'拒绝请求')+' · '+task.project.name+' / '+(who(task)||task.provider)+'\n'+request.detail))return
+     const live=get(task.id)
+     if(!live||live.round!==task.round||!live.approvals?.some(a=>a.key===request.key))return render()
+     try{await send('decision',task.id,JSON.stringify({key:request.key,action}))}
+     catch(e){$('#error').textContent=e.message}
+    }
+    deny.onclick=()=>decide('deny')
+    allow.onclick=()=>decide('allow')
+   }
+  }else if(task?.status==='出错')hint('本轮出错',(task.problem||'查看记录，修改要求后重新发送。').slice(0,140),task.number?'查看日志':'',()=>$('#log').click(),'error')
+  else if(task?.number&&task.status==='已完成')hint('本轮已交付','查看执行结果和代码差异，可接受或返工。','查看交付',()=>showProjects({ref:task.id+'/'+task.round}),'done')
+  else if(task?.tempJob)hint('临时团队执行中','本阶段完成后会自动释放会话。','查看团队',()=>showProjects({tab:2}),'done')
   $('.sendHint').hidden=input.hidden
   $('.sendHint').textContent=(/Mac/.test(navigator.platform)?'⌘':'Ctrl')+' ↵'
   const path=task?[task.project.name,task.provider,task.model!==name?task.model:null,mode(task),task.ref].filter(Boolean).join('  /  '):newTask?project()?.cwd:''
@@ -280,7 +321,8 @@ export function taskPanel(change,seatName){
    task?.mode==='opencode'?'向本机 OpenCode 服务的原会话发送请求，执行进度和回复见原客户端。':
    task?.control?'消息会直接发到原 Codex 会话。':
    !available?'未检测到 '+name+'，请检查本机 CLI 或 API 配置。':
-   ({Codex:'可在执行中追加指令，中断后可继续。',Claude:'使用本机 Claude 会话，执行中追加的指令将排队。',Antigravity:'使用本机 agy，按会话 ID 继续。没有 ID 时使用近期记录。',DeepSeek:'仅向 DeepSeek 发送此会话文字，按账户计费，无文件操作。'})[name]||'通过本机 ACP 会话执行。运行中追加会排队，授权请求请在管理中心处理。'
+   ({Codex:'可在执行中追加指令，中断后可继续。',Claude:'使用本机 Claude 会话，执行中追加的指令将排队。',Antigravity:'使用本机 agy，按会话 ID 继续。没有 ID 时使用近期记录。',DeepSeek:'仅向 DeepSeek 发送此会话文字，按账户计费，无文件操作。'})[name]||'通过本机 ACP 会话执行。运行中追加会排队，授权请求请在「审批与异常」处理。'
+  if(waiting||task?.tempJob)$('#agentInfo').textContent=''
   transcript(task)
   const image=task?.image
   $('#output').hidden=!image
@@ -419,8 +461,21 @@ export function taskPanel(change,seatName){
    }
   }catch(e){$('#error').textContent=e.message}
  }
- $('#newTask').onclick=()=>{select();input.focus()}
+ function showProjects(extra={}){
+  window.dispatchEvent(new CustomEvent('office-projects',{detail:{key:project()?.key,...extra}}))
+ }
+ $('#boardProjects').onclick=()=>showProjects()
+ $('#planTeam').onclick=()=>showProjects({tab:2,draft:input.value})
+ $('#newTask').onclick=()=>{
+  const key=project()?.key
+  if(projects.has(key))workspace.value=key
+  select();input.focus()
+ }
  picker.onchange=workspace.onchange=render
+ $('#revealSession').onclick=()=>{
+  $('#agentSearch').value='';filter='all';list()
+  rows.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'})
+ }
  $('#agentSearch').oninput=list
  for(const b of document.querySelectorAll('#filters button'))b.onclick=()=>{filter=b.dataset.status;list()}
  $('#expandBoard').onclick=()=>{
@@ -479,7 +534,10 @@ export function taskPanel(change,seatName){
   sync(!!packet.tasks)
  }
  events.onerror=()=>{online=false;sync()}
- setInterval(()=>{if(!scanning)scan()},3000)
+ // The server keeps running workflows and streaming changes while the tab sleeps.
+ const pollActivity=()=>{if(!document.hidden&&!scanning)scan()}
+ setInterval(pollActivity,3000)
+ document.addEventListener('visibilitychange',pollActivity)
  render()
  return {redraw:render,select,project,get,send,all,hire,detach,record,workflow,
   jobs:()=>[...jobs.values()].sort((a,b)=>Number(b.running)-Number(a.running)||b.startedAt-a.startedAt),scope(key,owner){floorKey=key;suiteOwner=owner;sync()},
@@ -711,7 +769,7 @@ export function management(board,tools,scene){
   render()
  })
  scope.onchange=()=>{selected='';signature='';render()}
- setInterval(()=>{if(dialog.open&&view==='usage')render()},1000)
+ setInterval(()=>{if(!document.hidden&&dialog.open&&view==='usage')render()},1000)
  function sync(snapshot=false){
   const tasks=board.all()
   for(const t of tasks){
@@ -725,7 +783,8 @@ export function management(board,tools,scene){
   for(const id of last.keys())if(!board.get(id))last.delete(id)
   initialized=true
   const count=issues(tasks).length
-  $('#openOps').textContent='管理中心'+(count?' · '+count:'')
+  $('#openOps').dataset.attention=String(count>0)
+  $('#openOps').textContent='审批与异常'+(count?' · '+count:'')
   render()
  }
  return {open,sync,report:id=>open('deliveries',id)}

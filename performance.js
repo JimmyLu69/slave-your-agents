@@ -1,3 +1,22 @@
+// Carry fractional deadlines across refreshes (including 120/144 Hz panels).
+// A late frame never creates a backlog. User input immediately ends idle pacing.
+export function framePacer(){
+ let next=0,rate=-1,activeUntil=0
+ function wake(now){activeUntil=now+10000}
+ function reset(now){next=0;rate=-1;wake(now)}
+ function due(now,mode,focused,playing,reading){
+  if(playing)wake(now)
+  const target=!focused||reading?20:mode==='native'?Infinity:
+   mode==='quiet'?(now<activeUntil?30:20):(now<activeUntil?60:30)
+  if(target!==rate){next=now;rate=target}
+  if(now+.75<next)return false
+  const step=1000/rate
+  next=next+step<=now?now+step:next+step
+  return true
+ }
+ return {wake,reset,due,get capped(){return rate<55}}
+}
+
 // Sample wall time, not the simulation delta (which is clamped for physics).
 export function frameGovernor(){
  let last=0,elapsed=0,frames=0,slow=0,fast=0,hold=0

@@ -69,6 +69,7 @@ export function personnel(board,scene){
    tr.append(who,cell('td',t.project.name),cell('td',status))
    for(const n of [m.done,m.rework,m.failed,m.stopped,t.usage?.total])tr.append(cell('td',fmt(n)))
    const ops=cell('td','')
+   if(t.number)ops.append(action('简历',()=>window.dispatchEvent(new CustomEvent('office-projects',{detail:{key:t.project.key,person:t.id}}))))
    if(history){
     if(!t.number)ops.append(action('重新接入',()=>{board.detach(t.id,false);show('review')}))
     else ops.append(cell('small',new Date(t.endedAt).toLocaleString('zh-CN')))

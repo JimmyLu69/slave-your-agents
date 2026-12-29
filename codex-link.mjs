@@ -57,6 +57,6 @@ export function connect(cwd,notify,closed,proxy=false,request){
   await call('initialize',{clientInfo:{name:'office',title:'Office',version:'1.1'}})
   send({method:'initialized'})
  }
- return {call,close,initialize}
+ return {call,close,initialize,get pid(){return dead?null:child.pid}}
 }
 export const input=text=>[{type:'text',text,text_elements:[]}]

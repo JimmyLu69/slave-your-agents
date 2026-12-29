@@ -2,6 +2,7 @@ import cp from 'node:child_process'
 import {syncBuiltinESMExports} from 'node:module'
 const spawn=cp.spawn
 cp.spawn=(bin,args,opts)=>{
+ if(bin==='powershell.exe'&&args.at(-1)==='meter.ps1')return spawn(bin,args,opts)
  if(bin!=='codex')throw Error(bin)
  return spawn(process.execPath,['-e',`
  const send=data=>console.log(JSON.stringify(data))
@@ -27,12 +28,20 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
    complete('completed')
   },s.includes('职责是审查')?12500:1300)
  }
- if(s==='approval-check'){
+ if(s==='approval-check'||s==='修复登录页的移动端布局'){
   const turn={threadId:'test',turnId:String(current)}
   send({method:'turn/started',params:turn})
   for(const num of [60,93,93])send({method:'thread/tokenUsage/updated',params:{...turn,tokenUsage:{total:{inputTokens:70,outputTokens:23,totalTokens:num}}}})
-  return send({id:'permission',method:'item/commandExecution/requestApproval',params:{...turn,command:'node --test',reason:'test only'}})
+  return send({id:'permission',method:'item/commandExecution/requestApproval',params:{...turn,command:'node --test',reason:s==='approval-check'?'test only':'验证登录页在窄屏下的布局'}})
  }
+ if(s==='code-review-check'&&process.env.SYA_REVIEW_FIXTURE==='1'){
+  const fs=require('node:fs'),path='fixture-review.js'
+  if(fs.readFileSync(path,'utf8')!=='// archived\\nlet old = 1\\n')throw Error('not a review fixture')
+  fs.writeFileSync(path,'// archived\\nlet old = 2\\n')
+  send({method:'item/completed',params:{item:{type:'fileChange',id:'change1',changes:[{kind:{type:'update'},path,diff:'@@ -2 +2 @@\\n-let old = 1\\n+let old = 2\\n'}]}}})
+  send({method:'item/completed',params:{item:{type:'commandExecution',id:'verify1',command:'node --test',aggregatedOutput:'1 test passed',exitCode:0}}})
+ }
+ if(s==='error-check')return complete('failed')
  if(s==='monitor-check'){
   const emit=(method,params)=>send({method,params})
   const cmd={type:'commandExecution',id:'mock-1',command:'node --test'}

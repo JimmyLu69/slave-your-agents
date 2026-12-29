@@ -15,7 +15,7 @@ async function changes(cwd){
  try{return ((await git(['status','--short','--','.']))+(await git(['diff','--no-ext-diff','--no-textconv','HEAD','--','.']))).slice(0,40000)||'没有 Git 改动'}
  catch{return '无法读取 Git 差异，请检查项目仓库和改动大小。'}
 }
-export function office(projects,available,emit){
+export function office(projects,available,emit,hooks={}){
  const tasks=new Map(),workspaces=new Map(),departures=[]
  let serial=0
  for(const project of projects){
@@ -39,9 +39,9 @@ export function office(projects,available,emit){
   if(!ws||!Object.hasOwn(available,provider)||!available[provider])throw Error('项目或 Agent 不可用')
   if(tasks.size>=60)throw Error('会话已满，请先关闭已结束的会话')
   const {project}=ws,cwd=project.cwd,id=randomUUID()
-  const state={id,provider,hireName:name.trim(),hiredAt:Date.now(),metrics:{done:0,failed:0,stopped:0,rework:0},model:model||(provider==='DeepSeek'?process.env.DEEPSEEK_MODEL||'deepseek-v4-flash':provider),
+  const state={id,provider,tempJob:hire.tempJob,hireName:name.trim(),hiredAt:Date.now(),metrics:{done:0,failed:0,stopped:0,rework:0},model:model||(provider==='DeepSeek'?process.env.DEEPSEEK_MODEL||'deepseek-v4-flash':provider),
    number:++serial,project,round:0,log:'',messages:[],title:text.split(/\r?\n/)[0].slice(0,64),queued:0}
-  let acp,rpc,thread,turn,previousTurn,ctrl,running=false,disposed=false,lastRecall=0,stopTimer
+  let cli,acp,rpc,thread,turn,previousTurn,ctrl,running=false,disposed=false,lastRecall=0,stopTimer
   const queue=[],history=[]
   let writing=false,prompt,started=false,conversation
   let priorUsage,departing=false
@@ -67,6 +67,7 @@ export function office(projects,available,emit){
    state.busy=running
    state.canSteer=state.status==='工作中'&&(provider!=='Codex'||!!turn)
    state.canResume=!running
+   if(state.approvals?.length)hooks.report?.(state)
    emit({task:state})
   }
   function finish(status,line=''){
@@ -95,6 +96,7 @@ export function office(projects,available,emit){
     state.delivery={round:state.round,at:state.endedAt,startedAt:state.startedAt,request:prompt.slice(0,2000),
      answer:state.answer?.slice(-6000),patch:state.patch,image,sharedImage:!image&&ws.revision>state.startRevision&&ws.image?.revision>state.startRevision?ws.image:undefined}
    }
+   hooks.finish?.(state)
    ws.files.summary(status,state.answer,provider+' #'+state.number)
    ws.changed({})
    if(departing){close();return}
@@ -176,6 +178,7 @@ export function office(projects,available,emit){
      if(image){state.display='';state.image=image;message('assistant','',image);publish()}
     }
     for(const c of i.changes||[]){
+     if(i.type==='fileChange'&&(!i.status||i.status==='completed')&&typeof c.path==='string')hooks.record?.(state,c)
      ws.files.add(c.path)
      if(typeof c.path==='string'&&!state.changed.includes(c.path)&&state.changed.length<32)state.changed.push(c.path)
     }
@@ -205,7 +208,7 @@ export function office(projects,available,emit){
     })
     rpc=link
     await link.initialize()
-    const result=await link.call('thread/start',{cwd,...(model?{model}:{}),ephemeral:true,sandbox:'workspace-write',approvalPolicy:'on-request'})
+    const result=await link.call('thread/start',{cwd,...(model?{model}:{}),ephemeral:true,sandbox:hire.readOnly?'read-only':'workspace-write',approvalPolicy:hire.readOnly?'never':'on-request'})
     if(!running||state.round!==round||rpc!==link)return
     thread=result.thread.id
     if(typeof result.model==='string')state.model=result.model.slice(0,64)
@@ -222,6 +225,7 @@ export function office(projects,available,emit){
    message('user',text)
    Object.assign(state,{stage:'work',adjustments:0,changed:[],stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now(),
     patch:'',terminal:'',display:'',problem:'',endedAt:null,startRevision:ws.revision})
+   hooks.begin?.(state,text)
    if(ws.running++===0)ws.files.start()
    publish((round===1?'› ':'\n↳ ')+text+'\n')
    if(provider==='Codex'){
@@ -249,7 +253,7 @@ export function office(projects,available,emit){
      const value=counters(u,price)
      if(valid()&&value){state.usage=combine(state.usage,value);publish()}
     }
-    if(!isACP(provider))return dispatch(provider,context+text,cwd,signal,append,{session:id,resume:started,history,conversation,usage})
+    if(!isACP(provider))return dispatch(provider,context+text,cwd,signal,append,{session:id,resume:started,history,conversation,usage,process:child=>{cli=child}})
     if(!acp||acp.dead)acp=acpSession(provider,cwd)
     return acp.prompt(context+text,signal,append,stage=>{if(valid())setStage(stage)},
      (source,info,resolve)=>valid()?review.put(source,info,resolve):resolve(false))
@@ -263,6 +267,7 @@ export function office(projects,available,emit){
   async function control(action,text,round){
    if(disposed||state.round!==round)throw Error('会话已切换，请刷新后重试')
    if(departing)throw Error('正在办理离职')
+   if(state.tempJob&&!['decision','stop','close','dismiss'].includes(action))throw Error('临时员工由自动任务管理，请在交付后返工')
    if(action==='dismiss'){
     if(writing||state.status==='停止中')throw Error('请等待上一条操作完成')
     departing=state.departing=true
@@ -313,12 +318,13 @@ export function office(projects,available,emit){
     if(state.round===round){nudge();state.adjustments++;state.current=text.slice(0,100);message('user',text);publish('↳ '+text+'\n')}
    }finally{writing=false}
   }
-  tasks.set(id,{state,control,dispose(){disposed=true;queue.length=0;ctrl?.abort();acp?.close();rpc?.close()}})
+  tasks.set(id,{state,control,pid:()=>rpc?.pid||acp?.pid||(cli?.exitCode===null&&!cli.signalCode?cli.pid:null),dispose(){disposed=true;queue.length=0;ctrl?.abort();acp?.close();rpc?.close()}})
   start(text)
   return id
  }
  return {
   create,workspaces,
+  pid:id=>tasks.get(id)?.pid(),
   snapshot:()=>({providers:available,departures,workspaces:[...workspaces.values()].map(expose),tasks:[...tasks.values()].map(t=>t.state)}),
   control(id,action,text,round){
    const task=tasks.get(id)

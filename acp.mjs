@@ -160,7 +160,7 @@ export function acpSession(name,cwd,argv=command(name)){
   sessionId=created.sessionId
  }
  return {
-  close,get dead(){return dead},
+  close,get pid(){return dead?null:child.pid},get dead(){return dead},
   async prompt(text,signal,append,onStage,onPermission){
    let timer
    function abort(){
