@@ -218,7 +218,9 @@ function fitIdentity(base,id,f){
   // instead of letting wider cheeks drag the eyes towards the temples.
   const dx=r-31
   X+=s*eye*(spacing*1.04-(f?1.12:1.43)-width*18+dx*eyes*.065)
-  Y+=eye*(dx*slope*.040+y*(lid*.064+(f?-.035:.028))+asymmetry*s*.19)
+  // Keep canthal height in the lid profile only. Shearing the socket here
+  // would also tilt the iris and double the slope at the outer corner.
+  Y+=eye*(y*(lid*.064+(f?-.035:.028))+asymmetry*s*.19)
   Z=mix(Z,cornea-.012*dx*dx-.116*dx-.038*y*y,
     face*(1-smooth(abs(dx),7,16))*(1-smooth(abs(y),3,9)))
   Z+=eye*(socket*.49-(f?1.36:1.44))
@@ -328,7 +330,7 @@ function sidePart(base){
   let Y=y-2.35*brow+2.1*nose-.108*lip*(y+64)+1.2*jaw
   let Z=mix(z,scan.getZ(i),.86)-nose*5.4-lip*2.85
   X+=.069*x*lip-1.62*sign(x)*socket
-  Y+=socket*(.018*y-.046*(r-31))
+  Y+=socket*.018*y
   Z+=face*jaw*bell(x/26)*smooth(-y,74,95)*1.25
   // The baked scan has steps at the eye rims. Round the exposed cornea
   // and blend it into the lids without moving the tear ducts.
@@ -345,7 +347,7 @@ function sidePart(base){
   Z+=sweep*3.5
   p.setXYZ(i,X,Y,Z)
  }
- return {levels:fittedLevels(base,p),swept:true,part:.58,wave:-.57,swing:-.14,cut:2,lipZ:98.1,lipY:-63.1}
+ return {levels:fittedLevels(base,p),swept:true,eyeFit:new V(.58,-.57,-.61),part:.58,wave:-.57,swing:-.14,cut:2,lipZ:98.1,lipY:-63.1}
 }
 
 function fittedLevels(base,p){
@@ -749,7 +751,7 @@ function lashTexture(){
   for(let k=0;k<count;k++){
    const t=(k+rnd())/count
    const root=-10.7+t*23+(lower?.7:0)*(rnd()-.5)
-   const lean=1.54*t-.36+.62*(rnd()-.5)
+   const lean=1.23*t-.32+.62*(rnd()-.5)
    const tuft=(lower?1.07:1.97)*(.5+.79*rnd())*(.46+.62*Math.sin(t*2.83))
    const hairs=lower?1+Math.floor(2*rnd()):2+Math.floor(3*rnd())
    for(let i=0;i<hairs;i++){
@@ -867,7 +869,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  const identity=locked?null:swept?sidePart(base):fitIdentity(base,id,f)
  const levels=identity?.levels||profiles[shape]
  const flow=locked?new T.Vector4():new T.Vector4(1,identity.part,identity.wave,identity.swing)
- const eyeFit=identity?.eyeFit??new V(flow.y,flow.z,flow.w)
+ const eyeFit=identity?.eyeFit??new V(0,0,f?.05:-.3)
  const mat=material.clone()
  const gaze=createGaze(id),pupilSize={value:2.08},lidDelay={value:0}
  const look=new T.Vector4(),mood=new T.Vector4()
@@ -878,13 +880,13 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
   .75*Math.sin(id*1.73),Math.sin(id*2.37))
  const frame=new T.Vector4(f?1:0,spec.mouth,player?-.86:Math.sin(id*7.93),.5+.5*Math.sin(id*2.4))
  const detail=new T.Vector4(player?0:.5+.5*Math.sin(6.81*id+.4),player?0:.5+.5*Math.cos(2.2*id+.2),!player&&!f&&(number+2)%5===0?.87:0,Math.sin(id*4.1))
- const sculpt=new T.Vector4(0,0,player?0:Math.sin(id*3.8),player?0:Math.cos(id*2.19))
+ const sculpt=new T.Vector3(0,0,player?0:Math.sin(id*3.8))
  const pigment=tone.clone().lerp(new T.Color(0xeebd9d),.48)
  if(!locked){
   pigment.lerp(tone,.38).multiplyScalar(.95+.11*cos(id*1.9))
   variant.set(0,0,0,0)
   frame.z=0
-  sculpt.set(1,0,0,0)
+  sculpt.set(1,0,0)
   detail.w=0
   if(identity.loose)flow.x=2
   if(swept){
@@ -904,7 +906,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
   skinShader(shader)
   Object.assign(shader.uniforms,{pupilSize,lidDelay,lashMap:{value:lashTexture()},browMap:{value:browsTexture()},surfaceDetail:{value:skinDetailTexture()},faceSeed:{value:id+1},
    fibreMap:{value:hairTexture()},tiedUp:{value:identity?.tied?1:0},eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
-  const common='uniform vec4 look,mood,variant,portraitFit,sculpt,traits,flow; varying vec3 facePoint; varying float roots;varying vec2 marginFit; varying vec3 eyeView,orbitNormal;\n'
+  const common='uniform vec4 look,mood,variant,portraitFit,traits,flow; uniform vec3 sculpt; varying vec3 facePoint; varying float roots;varying vec2 marginFit; varying vec3 eyeView,orbitNormal;\n'
   shader.vertexShader=common+'attribute float scalp;attribute vec2 hairEdge;attribute vec3 restFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
    facePoint=restFace;roots=scalp;marginFit=hairEdge;
@@ -937,7 +939,6 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    float orbit=fw*exp(-pow(abs(r-31.)/16.,4.)-pow(abs(h)/9.,2.));
    transformed.x+=orbit*sign(position.x)*sculpt.z*1.65;
    transformed.y+=orbit*(h+.5)*traits.w*.18;
-   transformed.y+=orbit*(r-30.)*sculpt.w*.115;
    transformed.x+=sign(position.x)*bridge*sculpt.z*2.1*smoothstep(0.,8.,r);
    // Relax the scan's baked upper-lid shelf onto a continuous orbital bed.
    // All gaze calculations below still use the undeformed face coordinates.
@@ -1110,25 +1111,28 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     float halfSpan=mix(13.28-.55*f,13.06+.54*eyeFit.x,sculpt.x);
     float t=(r-center)/halfSpan;
     float arch=max(0.,1.-t*t);
-    float bow=pow(arch,.95-.058*f);
-    float tilt=mix(1.54-.54*f,.72+.37*eyeFit.z,sculpt.x);
-    float line=h-tilt*t+mix(.85,.58,sculpt.x)+.42*t*t-.24*sin(3.75*t)*arch;
+    // Define the angle once around a level baseline. Shape the two arcs
+    // separately so fuller eyes do not need a raised temporal corner.
+    float tilt=.29*eyeFit.z-.105*max(eyeFit.z,0.);
+    float line=h-tilt*t+mix(.64,.48,sculpt.x)+.18*t*t;
     float follow=look.z+lidDelay;
-    float upper=mix(3.74+1.08*f,4.23+.54*f+.39*eyeFit.y,sculpt.x);
-    upper=(upper+follow*5.6-.76*mood.w+.1*lateral*sin(faceSeed))*bow*(1.-.185*t);
-    float lower=-(3.18+.36*f-follow*2.2-.41*mood.w)*bow*(1.+.29*t);
+    float fullness=sin(2.91*faceSeed);
+    float bow=pow(arch,.90-.054*f-.09*eyeFit.y+.078*fullness);
+    float upper=mix(3.48+.87*f,3.88+.48*f+.42*eyeFit.y,sculpt.x);
+    upper=(upper+follow*5.6-.76*mood.w+.1*lateral*sin(faceSeed))*bow*(1.-(.145+.11*eyeFit.x)*t);
+    float lower=-(3.23+.35*f+.11*fullness-follow*2.2-.41*mood.w)*pow(arch,.96+.11*eyeFit.x)*(1.+(.149-.074*eyeFit.y)*t);
     float close=smoothstep(.018,.96,look.x);
     float seam=mix(lower,upper,.17);
-    float nasal=smoothstep(.53,.965,-t)*arch;
-    float top=mix(upper-1.17*nasal,seam,close)-line;
-    float bottom=line-mix(lower-.95*nasal,seam,close);
+    float nasal=smoothstep(.56,.965,-t)*arch;
+    float top=mix(upper-.69*nasal,seam,close)-line;
+    float bottom=line-mix(lower-.45*nasal,seam,close);
     float corner=1.-smoothstep(.84,1.024,abs(t));
     float aperture=corner*(1.-smoothstep(.88,.988,-t+.026*line))*(1.-smoothstep(.84,1.,close))*smoothstep(-aa,aa,min(top,bottom));
     lidMask=(1.-smoothstep(.81,1.13,length(vec2((r-31.)/20.,(h-.1)/9.7))))*smoothstep(54.,66.,p.z);
 
     // Rounded lid roll, changing crease depth and the pink lower margin.
     vec3 lidSkin=complexion*vec3(.86,.715,.678)*skinTint(pore)*(1.-.107*sculpt.x);
-    float fold=line-upper-(.81+1.21*bow+.39*eyeFit.y+.67*t+.18*lateral*arch)+.84*close*bow;
+    float fold=line-upper-(.67+(1.18+.37*fullness)*bow+.37*eyeFit.y+.23*t+.14*lateral*arch)+.84*close*bow;
     float crease=exp(-pow(abs(fold)/(.32+.46*aa),2.));
     float roll=exp(-pow(abs(top+1.04)/1.12,2.));
     float rim=exp(-pow(abs(bottom+.39)/(.41+.33*aa),2.))*(1.-close);
@@ -1149,7 +1153,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
 
     // Rotate the iris on a sphere. The visible disc narrows on sideways
     // glances and the shaded limbus follows the same surface as the pupil.
-    vec2 local=vec2(p.x-lateral*(center-1.14),h-.24);
+    vec2 local=vec2(p.x-lateral*(center-1.14),h+.23);
     vec2 angle=vec2(look.y-lateral*(look.w-.03),look.z*.87);
     vec2 tangent=vec2(local.x*(1.-.12*lateral*angle.x),local.y);
     vec3 sphere=vec3(tangent,sqrt(max(.01,121.-dot(tangent,tangent))));
@@ -1185,7 +1189,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     diffuseColor.rgb=mix(base,eye,wet);
 
     // The lash fan curves out from the lid; only the roots form a dark line.
-    float rootsBand=exp(-pow(abs(top)/(.48+.19*f+.31*aa+.21*smoothstep(-.18,.64,t)),2.));
+    float rootsBand=exp(-pow(abs(top)/(.47+.17*f+.31*aa+.074*smoothstep(-.18,.64,t)),2.));
     float fan=t*13.+.19*sin(t*9.+faceSeed);
     float strip=mod(faceSeed+(lateral+1.)*.5,4.)*2.;
     float scale=.89+.21*f+.095*cos(faceSeed);

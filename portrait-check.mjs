@@ -111,6 +111,8 @@ try{
    complexion.width=3*540;complexion.height=2*540
    const lids=document.createElement('canvas'),lidViews=lids.getContext('2d',{willReadFrequently:true})
    lids.width=2*800;lids.height=7*210
+   const paired=document.createElement('canvas'),frontView=paired.getContext('2d')
+   paired.width=2*540;paired.height=540
    const skinExamples=['14','06','01','05','11','32']
    const hairline=panel.cloneNode(),edgesView=hairline.getContext('2d')
    const hairSheet=panel.cloneNode(),hairReview=hairSheet.getContext('2d')
@@ -126,6 +128,45 @@ try{
    const eyeBuffer=document.createElement('canvas'),failures=[]
    eyeBuffer.width=320*4;eyeBuffer.height=28
    const eyeContext=eyeBuffer.getContext('2d',{willReadFrequently:true})
+   // Compare actual projected canthi after mesh, vertex and eyelid deformations.
+   // A separate aperture pass excludes eyeliner, lashes, brows and hair.
+   const inclinations=[]
+   const lineup=document.createElement('canvas'),rowView=lineup.getContext('2d')
+   lineup.width=360*5;lineup.height=100*12
+   const maskStage=new T.Scene(),aperture=new Uint8Array(360*100*4)
+   function measureCorners(face,view,name){
+    const material=face.material.clone()
+    material.onBeforeCompile=shader=>{
+     face.material.onBeforeCompile(shader)
+     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
+      'gl_FragColor=vec4(vec3(wet),1.);return;')
+    }
+    const eyes=new T.Mesh(face.geometry,material)
+    eyes.matrixAutoUpdate=false;eyes.matrix.copy(face.matrixWorld)
+    maskStage.add(eyes)
+    renderer.render(maskStage,view)
+    maskStage.remove(eyes)
+    material.dispose()
+    // WebGL rows start at the bottom, so a higher outer corner gives a positive rise.
+    const gl=renderer.getContext()
+    gl.readPixels(0,0,360,100,gl.RGBA,gl.UNSIGNED_BYTE,aperture)
+    for(const sign of [-1,1]){
+     const columns=[]
+     for(let i=0;i<180;i++){
+      const x=sign<0?179-i:180+i
+      let weight=0,ySum=0
+      for(let y=0;y<100;y++){
+       const w=aperture[4*(y*360+x)]
+       ySum+=w*y;weight+=w
+      }
+      if(weight>120)columns.push(ySum/weight)
+     }
+     if(columns.length<60||columns.length>125)throw Error('Check exposed eye width '+name+' '+columns.length)
+     const mean=xs=>xs.reduce((a,b)=>a+b,0)/xs.length
+     const rise=mean(columns.slice(-5))-mean(columns.slice(0,5))
+     inclinations.push([name,sign,+(Math.atan2(rise,columns.length-5)*180/Math.PI).toFixed(2)])
+    }
+   }
    const size=320
    sheet.width=6*size;sheet.height=3*size*Math.ceil(cast.size/6)
    renderer.setSize(size,size)
@@ -325,10 +366,28 @@ try{
      renderer.render(stage,view)
      ctx.drawImage(renderer.domElement,(i%6)*size,(Math.floor(i/6)*3+j)*size)
     }
+    view.position.set(0,centerY,.336)
+    view.lookAt(0,centerY,.084)
+    view.setViewOffset(500,500,70,190,360,100)
+    renderer.setSize(360,100)
+    renderer.render(stage,view)
+    const sx=(i%5)*360,sy=Math.floor(i/5)*100
+    rowView.drawImage(renderer.domElement,sx,sy)
+    rowView.font='600 13px sans-serif'
+    rowView.fillStyle='#fff'
+    rowView.fillText(name,sx+6,sy+17)
+    measureCorners(face,view,name)
+    view.clearViewOffset()
+    renderer.setSize(size,size)
     if(face.userData.preserved){
      // Isolate the original two scans at a fixed image scale. The corners
      // should stay put at maximum gaze while the iris hides under closed lids.
      const col=name==='01'?0:800
+     view.position.set(0,centerY+.002,.482)
+     view.lookAt(0,centerY-.014,.085)
+     renderer.setSize(540,540)
+     renderer.render(stage,view)
+     frontView.drawImage(renderer.domElement,col?540:0,0)
      renderer.setSize(800,800)
      for(const [index,[yaw,pitch,blink,angle]] of [[0,0,0,0],[-.36,0,0,0],[.36,0,0,0],[0,-.25,0,0],[0,0,.51,0],[0,0,1,0],[.23,0,0,.47]].entries()){
       view.position.set(.24*Math.sin(angle),centerY+.005,.084+.24*Math.cos(angle))
@@ -414,6 +473,16 @@ try{
     }
     stage.remove(root)
    }
+   inclinations.sort((a,b)=>a[2]-b[2])
+   const anglesDeg={min:inclinations[0],max:inclinations.at(-1),
+    mean:+(inclinations.reduce((sum,x)=>sum+x[2],0)/inclinations.length).toFixed(2),
+    original01:inclinations.filter(x=>x[0]==='01').map(x=>x[2]),original32:inclinations.filter(x=>x[0]==='32').map(x=>x[2])}
+   // Bounds for this frontal camera and our neutral lid profiles, in degrees.
+   // Check both tails as well as a systematic bias across the whole roster.
+   if(Math.abs(anglesDeg.mean)>.85||inclinations.some(([name,,deg])=>Math.abs(deg)>(preserved.includes(name)?1.4:2.65)))
+    throw Error('Eye inclination outside neutral range '+JSON.stringify(anglesDeg))
+   frames.lineup=lineup.toDataURL('image/jpeg',.98).split(',')[1]
+   frames.paired=paired.toDataURL('image/jpeg',.98).split(',')[1]
    frames.lids=lids.toDataURL('image/jpeg',.99).split(',')[1]
    frames.complexion=complexion.toDataURL('image/jpeg',.99).split(',')[1]
    frames.hairline=hairline.toDataURL('image/jpeg',.98).split(',')[1]
@@ -431,7 +500,7 @@ try{
     const ordered=metrics.slice().sort((a,b)=>a.depth[axis]-b.depth[axis])
     return [label,[ordered[0],ordered.at(-1)].map(entry=>entry.key+' / '+entry.depth[axis].toFixed(1))]
    })
-   return {frames,results:{detailChecks,cornerChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
+   return {frames,results:{anglesDeg,detailChecks,cornerChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
   }
   const frame=t=>{
    drawRig.render(renderer,cam,t,1/30,false,false,true)
