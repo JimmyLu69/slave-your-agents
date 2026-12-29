@@ -68,6 +68,10 @@ try{
    if(cast.size!==60||ids.size!==60||preserved.sort().join()!=='01,32')
     throw Error('Unexpected roster '+JSON.stringify([cast.size,ids.size,preserved]))
    const sample=['01','21','34','42','11','32','05','38']
+   const close=document.createElement('canvas'),detail=close.getContext('2d')
+   close.width=1800;close.height=1200
+   const motion=document.createElement('canvas'),eyes=motion.getContext('2d')
+   motion.width=1600;motion.height=360
    const overview=document.createElement('canvas'),summary=overview.getContext('2d')
    overview.width=1440;overview.height=720
    const profiles=overview.cloneNode(),side=profiles.getContext('2d')
@@ -113,6 +117,49 @@ try{
     portraits.font='600 15px sans-serif'
     portraits.fillStyle='#fff'
     portraits.fillText(name,(i%6)*300+11,Math.floor(i/6)*300+23)
+    const focus=['11','32','05','38','21','34'].indexOf(name)
+    if(focus>=0){
+     // Repeat the reported three-quarter angle at close range.
+     const yaw=focus===1||focus===3?0:-.39
+     view.position.copy(center).add(v(.54*Math.sin(yaw),.012,.54*Math.cos(yaw)))
+     view.lookAt(center.clone().add(v(0,-.023,0)))
+     for(let n=27;n<45;n++)face.userData.animate(n/60,true,.54,{},view)
+     renderer.setSize(600,600)
+     renderer.render(stage,view)
+     detail.drawImage(renderer.domElement,600*(focus%3),600*Math.floor(focus/3))
+     if(name==='11')frames.employee11=renderer.domElement.toDataURL('image/jpeg',.98).split(',')[1]
+     if(focus===0||focus===4){
+      view.position.copy(center).add(v(0,.008,.48))
+      view.lookAt(center)
+      renderer.setSize(800,800)
+      const uniform=a.userData.lip.look,prev=uniform.clone()
+      // Exercise the same input limits as the live gaze controller.
+      for(const [j,[yaw,blink]] of [[0,0],[-.36,0],[.36,0],[0,1]].entries()){
+       uniform.set(blink,yaw,0,.03)
+       renderer.render(stage,view)
+       eyes.drawImage(renderer.domElement,192,308,416,184,j*400,focus*45,400,177)
+      }
+      uniform.copy(prev)
+      // Compare both eyes in screen space, including the mirrored head.
+      // Dark iris centres have to travel together and vanish under closed lids.
+      for(const left of [43,264]){
+       const dark=[]
+       for(let j=0;j<4;j++){
+        const {data}=eyes.getImageData(400*j+left,focus*45+76,94,40)
+        let mass=0,sum=0
+        for(let k=0;k<data.length;k+=4){
+         const weight=Math.max(0,93-data[k])
+         sum+=weight*((k/4)%94)
+         mass+=weight
+        }
+        dark.push({x:sum/Math.max(1,mass),mass})
+       }
+       if(!(dark[1].x>dark[0].x+3&&dark[2].x<dark[0].x-3&&dark[3].mass<dark[0].mass*.55))
+        throw Error('Gaze or blink regression for '+name+': '+JSON.stringify(dark))
+      }
+     }
+     renderer.setSize(360,360)
+    }
     if(cell>=0){
      view.position.copy(center).add(v(.78,.018,.12))
      view.lookAt(center.clone().add(v(0,-.046,0)))
@@ -155,6 +202,8 @@ try{
     stage.remove(root)
    }
    frames.profiles=profiles.toDataURL('image/jpeg',.97).split(',')[1]
+   frames.eyes=motion.toDataURL('image/jpeg',.98).split(',')[1]
+   frames.close=close.toDataURL('image/jpeg',.98).split(',')[1]
    frames.overview=overview.toDataURL('image/jpeg',.97).split(',')[1]
    frames.team=team.toDataURL('image/jpeg',.97).split(',')[1]
    frames[gallery]=sheet.toDataURL('image/jpeg',.97).split(',')[1]

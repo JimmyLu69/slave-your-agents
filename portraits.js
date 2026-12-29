@@ -87,7 +87,7 @@ export async function loadPortraits(loader){
 const silhouettes=[
  // breadth, cheek, jaw, chin length, chin width
  [ .03, 2.8,-.095, 2,-.16],[-.05,-1.3,-.038, 6, .08],
- [ .06, 1.6, .031,-5,-.07],[ .00, 3.4,-.072,-4,-.15],
+ [-.018, .6,-.048, 2,-.03],[ .00, 3.4,-.072,-4,-.15],
  [ .02,-1.8, .074, 3, .04],[-.06, 1.7, .026, 1,-.14],
  [-.02,-1.2,-.080,-2, .05],[ .04, 2.4, .008, 5,-.10]
 ]
@@ -104,7 +104,7 @@ function fitIdentity(base,id,f){
  const near=profiles[1+(id*3+2)%(f?3:4)][2].attributes.position
  const other=profiles[1+(id*3+1)%4][2].attributes.position
  const scan=f?profiles[4][2].attributes.position:other
- const a=.34+.2*sample(17),b=f?.48+.22*sample(23):.28
+ const a=.24+.16*sample(17),b=f?.39+.17*sample(23):.17
  const eyes=sample(29),spacing=sample(13),slope=sample(19),lid=sample(7)
  const browHeight=sample(3),arch=sample(27),browSlope=sample(26)
  const nose=sample(11),tip=sample(21),nostril=sample(5),root=sample(16)
@@ -134,21 +134,21 @@ function fitIdentity(base,id,f){
   const bulb=face*bell(x/15)*bell((y+35)/11)
   const mouthY=y-spec.mouth
   const lips=face*bell(r/22)*bell(mouthY/11)
-  let X=x*(1+width*temple+.82*jaw*lower+.76*chin*chinArea*bell(r/34))
-  let Y=y-length*chinArea
+  let X=x*(1+width*.83*temple+.58*jaw*lower+.53*chin*chinArea*bell(r/34))
+  let Y=y-length*.72*chinArea
   let Z=z+a*(near.getZ(i)-z)+b*(scan.getZ(i)-z)
-  X+=s*cheek*cheeks
+  X+=s*cheek*cheeks*.74
   Z+=cheek*(1.94*malar-.48*cheeks)+chinArea*projection*4
-  X+=s*eye*(spacing*3.5+(r-30)*eyes*.22)
-  Y+=eye*((r-30)*slope*.155+y*(lid*.16+.065)+asymmetry*s*.85)
+  X+=s*eye*(spacing*1.58+(r-30)*eyes*.088)
+  Y+=eye*((r-30)*slope*.064+y*(lid*.076+.032)+asymmetry*s*.24)
   Z+=eye*socket*.98
   Y+=brow*(2.1*browHeight+arch*(2.1*bell((r-39)/9)-.85)+browSlope*(r-31)*.074)
   Z+=brow*ridge*1.65
   X+=x*bulb*nostril*.32
   Y+=bulb*tip*2.5
   Z+=bridge*root*3.2+bulb*nose*3.3
-  X+=x*lips*lipWidth*.30
-  Y+=lips*(mouthY*lipHeight*.41+lipLine*3.3*smooth(r,5,20))
+  X+=x*lips*lipWidth*.125
+  Y+=lips*(mouthY*lipHeight*.185+lipLine*1.42*smooth(r,5,20))
   Z+=lips*pout*1.45
   // Move the part, fringe and tips *with* the scanned scalp. No second
   // rigid hair shell, and no open perimeter at the nape or ears.
@@ -156,9 +156,9 @@ function fitIdentity(base,id,f){
   const edge=hair*smooth(z,42,81)*(1-top)
   const ends=Math.min(1,hair*1.9)*smooth(-y,8,122)
   const curl=sin(.039*y+.012*z+wave*2.2)
-  X+=top*(part*17+wave*6*curl)
+  X+=top*(part*10+wave*5*curl)
   X+=s*hair*sides*(3.5*wave*curl+swing*3)
-  Y+=top*(crown+5.5*swing*x/81)+edge*(forehead*7+x*part*.12)
+  Y+=top*(crown*.63+4.5*swing*x/81)+edge*(forehead*7+x*part*.12)
   Z+=top*swing*9+edge*3
   if(f){
    X+=ends*(s*(swing*6+wave*4*curl)+part*6)
@@ -193,7 +193,7 @@ function fitIdentity(base,id,f){
    const crop=cut===1||cut===5
    const tuft=hair*smooth(y,8,63)
    X+=s*tuft*sides*(crop?-6:2)*(.72+.28*curl)
-   Y+=tuft*(crop?6.-top*8.:sin(x*.04+cut)*4.)+edge*(crop?11:-3)
+   Y+=tuft*(crop?2.-top*8.:sin(x*.04+cut)*4.)+edge*(crop?4:-3)
    Z+=tuft*(crop?-4:4)*smooth(z,-20,69)
    const comb=smooth(y,19,55)*smooth(z,-42,68)
    if(cut===4||cut===2){
@@ -281,7 +281,8 @@ function fringe(g,id,f,style,hair){
   }else if(cut===1||cut===5){
    endX=side*(34+abs(2*t-1)*27)
    endY=clamp((f?74:66)-abs(endX)*.8,17,58)+rnd()*8
-   width=1.1+rnd()*3.3
+   width=1.1+rnd()*2.3
+   if(!f)endY+=cut===5?28:12
   }else{
    endX=side*(26+abs(2*t-1)*34)+split*.35
    endY=clamp((f?73:67)-arc*.65,19,63)+rnd()*4
@@ -476,6 +477,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     collar*=1.-lining;
    }
    diffuseColor.rgb=mix(diffuseColor.rgb,complexion*.72*skinTint(pore),collar);
+   if(flow.x>.5)diffuseColor.rgb*=1.-.18*smoothstep(92.,124.,-h)*(1.-smoothstep(35.,77.,p.z))*(1.-hair);
    float lips=h-portraitFit.y-.002*r*r;
    float opening=front*(1.-smoothstep(13.,23.,r))*(1.-smoothstep(.09,.62,abs(lips)/(.61+2.4*mood.y)));
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.095,.023,.018),opening*(.18+.62*mood.y));
@@ -484,7 +486,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    float stubble=traits.z*max(beard,aboveMouth*.68)*(1.-smoothstep(52.,62.,r));
    diffuseColor.rgb*=1.-stubble*(.5+.21*pore.w);
    float flush=front*exp(-pow(abs(r-40.)/17.,2.)-pow(abs(h+30.)/15.,2.));
-   diffuseColor.gb*=1.-flush*traits.x*.135;
+   diffuseColor.gb*=1.-flush*traits.x*mix(.135,.067,step(.5,flow.x));
    float lipstick=front*exp(-pow(r/19.,4.)-pow(abs(lips)/6.,2.));
    diffuseColor.gb*=1.-lipstick*traits.y*(.16+.23*f);
    float brows=front*exp(-pow(abs(r-32.)/22.,4.)-pow(abs(h-18.)/6.,2.));
@@ -494,7 +496,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     float underEye=front*exp(-pow(abs(r-30.)/16.,2.)-pow(abs(h+9.)/5.,2.));
     float temple=front*exp(-pow(abs(r-55.)/12.,2.)-pow(abs(h-6.)/25.,2.));
     diffuseColor.rgb*=1.-underEye*(.044+.108*traits.y)-temple*.057;
-    diffuseColor.gb*=1.-flush*.09*(1.+flow.z);
+    diffuseColor.gb*=1.-flush*.038*(1.+flow.z);
     diffuseColor.rgb*=1.+brows*(flow.w*.22-.17);
     // Break up smooth cheeks without distributing noise over the eyes.
     float freckles=pow(max(0.,pore.z+.28),5.)*flush*traits.x;
@@ -505,43 +507,87 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     float lipShadow=front*exp(-pow(r/15.,4.)-pow(abs(lips+9.)/3.,2.));
     diffuseColor.rgb*=1.-lipShadow*(.11+.04*flow.y);
    }
-   float wet=0.;
+   float wet=0.,lidMask=0.;
    vec2 dx=dFdx(p.xy),dy=dFdy(p.xy),du=dFdx(vMapUv),dv=dFdy(vMapUv);
    if(front>.01&&r>11.&&r<50.&&abs(h)<10.){
-    // Track the iris with the authored albedo, even across tilted faces.
-    // Convert a small tangent-plane offset to UV using the local Jacobian.
-    float a=r-mix(30.7,30.1,f);
-    float b=h-.043*a;
-    float radius=max(0.,1.-a*a/212.);
-    float blink=look.x;
-    float bed=1.-smoothstep(.72,1.1,length(vec2(a/16.,(b+.3)/7.6)));
-    float det=dx.x*dy.y-dx.y*dy.x;
-    vec2 shift=vec2(look.y-sign(p.x)*(look.w-.03),look.z)*11.2;
-    float track=(1.-smoothstep(6.4,14.7,abs(a)))*(1.-smoothstep(2.7,6.6,abs(b)));
-    if(abs(det)>.00001&&track>.01){
-     vec2 offset=(du*dot(shift,vec2(dy.y,-dy.x))+dv*dot(shift,vec2(-dx.y,dx.x)))/det;
-     if(length(offset)<.044){
-      vec3 moved=textureGrad(map,vMapUv-offset,du,dv).rgb;
-      diffuseColor.rgb=mix(diffuseColor.rgb,moved,track);
+    if(flow.x>.5){
+     // The source maps have painted pupils. Rebuild the exposed eye between
+     // two fixed canthi instead of dragging the tear ducts with a UV offset.
+     float t=(r-31.65)/(13.65+.54*flow.y);
+     float arch=max(0.,1.-t*t);
+     float line=h-(.058+.029*flow.w)*(r-31.)+.46+.20*t*t;
+     float lower=-mix(3.36,3.82,f)*arch*(1.+.22*t);
+     float upper=(mix(4.24,5.30,f)+.34*flow.z)*arch*(1.-.17*t);
+     float closure=smoothstep(.025,.96,look.x);
+     float seam=mix(lower,upper,.14);
+     float lid=mix(upper,seam,closure);
+     float rim=mix(lower,seam,closure);
+     float spread=clamp(length(vec2(dx.y,dy.y))*.86,.86,1.38);
+     float corner=1.-smoothstep(.69,1.045,abs(t));
+     float open=corner*smoothstep(-spread,spread*1.55,min(lid-line,line-rim))*(1.-closure);
+     float clean=1.-smoothstep(.76,1.09,length(vec2(t*.91,(h-.15)/7.3)));
+     vec3 lidSkin=complexion*vec3(.82,.66,.64)*skinTint(pore);
+     float fold=exp(-pow(abs(line-upper-2.1)/1.04,2.))*corner*(1.-.76*closure);
+     float lashes=exp(-pow(abs(line-lid)/(.84+.32*f+.31*spread),2.))*corner;
+     lidMask=clean;
+     vec3 base=mix(diffuseColor.rgb,lidSkin,clean);
+     float waterline=exp(-pow(abs(line-rim+.4)/.69,2.))*corner*(1.-closure);
+     base*=1.-.12*fold-.79*lashes;
+     base.gb*=1.-.085*waterline;
+     vec2 offset=vec2(look.y-sign(p.x)*(look.w-.03),look.z*.82)*7.85;
+     vec2 q=vec2((r-31.1)*sign(p.x),h-.1)-offset;
+     float d=length(q);
+     float iris=1.-smoothstep(5.38-spread*.91,5.38+spread*.91,d);
+     float shade=smoothstep(0.,3.5,lid-line);
+     float light=(.57+.43*shade)*(.94-.59*t*t);
+     vec3 sclera=vec3(.59,.506,.46)*light;
+     sclera=mix(sclera,vec3(.46,.205,.151),.48*smoothstep(.43,1.,abs(t)));
+     float fibers=sin(atan(q.y,q.x+.0001)*41.+.8*sin(d*3.));
+     vec3 brown=vec3(.045,.023,.014)*(.85+.16*fibers-.085*q.y);
+     brown*=.24+.76*smoothstep(1.8,2.68,d)*(1.-smoothstep(3.69,4.91,d));
+     vec3 eye=mix(sclera,brown*light,iris);
+     vec2 gl=q-vec2(-1.48,1.25)+.28*offset;
+     eye+=vec3(.66,.71,.75)*exp(-dot(gl,gl)*2.1)+vec3(.046,.058,.075)*exp(-dot(gl,gl)*.16);
+     diffuseColor.rgb=mix(base,eye,open);
+     diffuseColor.rgb*=1.-.36*lashes;
+     wet=open*iris*.68;
+    }else{
+     // Track the iris with the authored albedo, even across tilted faces.
+     // Convert a small tangent-plane offset to UV using the local Jacobian.
+     float a=r-mix(30.7,30.1,f);
+     float b=h-.043*a;
+     float radius=max(0.,1.-a*a/212.);
+     float blink=look.x;
+     float bed=1.-smoothstep(.72,1.1,length(vec2(a/16.,(b+.3)/7.6)));
+     float det=dx.x*dy.y-dx.y*dy.x;
+     vec2 shift=vec2(look.y-sign(p.x)*(look.w-.03),look.z)*11.2;
+     float track=(1.-smoothstep(6.4,14.7,abs(a)))*(1.-smoothstep(2.7,6.6,abs(b)));
+     if(abs(det)>.00001&&track>.01){
+      vec2 offset=(du*dot(shift,vec2(dy.y,-dy.x))+dv*dot(shift,vec2(-dx.y,dx.x)))/det;
+      if(length(offset)<.044){
+       vec3 moved=textureGrad(map,vMapUv-offset,du,dv).rgb;
+       diffuseColor.rgb=mix(diffuseColor.rgb,moved,track);
+      }
      }
+     vec2 q=vec2(a*sign(p.x),b)-shift;
+     float d=length(q);
+     float cap=mix(4.15,4.93,f)*radius;
+     float iris=(1.-smoothstep(4.,5.7,d))*smoothstep(-cap-1.,-cap+1.,b)*(1.-smoothstep(cap-.9,cap+.9,b));
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.014,.012)*smoothstep(1.6,2.8,d),.49*iris);
+     float glint=1.-smoothstep(.18,.97,length(q-vec2(-1.5,1.18)));
+     diffuseColor.rgb+=iris*(vec3(.71,.75,.81)*glint+vec3(.069,.086,.114)*exp(-dot(q-vec2(-2.,2.),q-vec2(-2.,2.))*.17));
+     float seam=-1.73+.007*a*a;
+     float shut=smoothstep(.05,.92,blink);
+     vec3 eyelid=complexion*vec3(.81,.702,.67)*skinTint(pore);
+     float cover=shut*bed;
+     float lashes=1.-smoothstep(.12,.68,abs(b-seam));
+     diffuseColor.rgb=mix(diffuseColor.rgb,eyelid*(1.-.85*lashes),cover);
+     wet=iris*(1.-shut);
     }
-    vec2 q=vec2(a*sign(p.x),b)-shift;
-    float d=length(q);
-    float cap=mix(4.15,4.93,f)*radius;
-    float iris=(1.-smoothstep(4.,5.7,d))*smoothstep(-cap-1.,-cap+1.,b)*(1.-smoothstep(cap-.9,cap+.9,b));
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.014,.012)*smoothstep(1.6,2.8,d),.49*iris);
-    float glint=1.-smoothstep(.18,.97,length(q-vec2(-1.5,1.18)));
-    diffuseColor.rgb+=iris*(vec3(.71,.75,.81)*glint+vec3(.069,.086,.114)*exp(-dot(q-vec2(-2.,2.),q-vec2(-2.,2.))*.17));
-    float seam=-1.73+.007*a*a;
-    float shut=smoothstep(.05,.92,blink);
-    vec3 eyelid=complexion*vec3(.81,.702,.67)*skinTint(pore);
-    float cover=shut*bed;
-    float lashes=1.-smoothstep(.12,.68,abs(b-seam));
-    diffuseColor.rgb=mix(diffuseColor.rgb,eyelid*(1.-.85*lashes),cover);
-    wet=iris*(1.-shut);
    }
   `).replace('#include <normal_fragment_maps>',`
    #include <normal_fragment_maps>
+   if(lidMask>.01)normal=normalize(mix(normal,nonPerturbedNormal,.64*lidMask));
    normal=skinNormal(normal,-vViewPosition,tissue,pore.xy*skin*.72*(1.-wet));
   `).replace('#include <roughnessmap_fragment>',`
    #include <roughnessmap_fragment>
