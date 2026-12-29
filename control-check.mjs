@@ -90,12 +90,32 @@ try{
  mobile.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
  mobile.setDefaultTimeout(15000)
  await mobile.goto(link)
+ await mobile.selectOption('select[data-typeface]','editorial')
+ await mobile.evaluate(()=>document.fonts.ready)
+ assert(await mobile.evaluate(()=>document.fonts.check('575 26px "Office Song"','连接办公室')))
+ assert.equal((await mobile.request.get(link+'/fonts/unknown.woff2')).status(),404)
+ await mobile.selectOption('select[data-typeface]','modern')
  const status=async path=>mobile.evaluate(async path=>(await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,path)
  assert.equal(await status('/snapshot'),401)
+ for(const lang of ['ar','he','de','zh-CN']){
+  await mobile.selectOption('[data-language]',lang)
+  await mobile.waitForFunction(lang=>document.documentElement.lang===lang,lang)
+  assert.equal(await mobile.locator('html').getAttribute('dir'),['ar','he'].includes(lang)?'rtl':'ltr')
+  assert(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ }
+ assert.equal((await mobile.request.get(link+'/locales/invalid.json')).status(),404)
  await mobile.fill('#pin',pin);await btn(mobile,'配对').click()
  await mobile.waitForSelector('.review')
  assert(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
  await photo(mobile,'mobile')
+ for(const lang of ['en','ar','he','zh-CN']){
+  await mobile.selectOption('[data-language]',lang)
+  await mobile.waitForFunction(lang=>document.documentElement.lang===lang,lang)
+  assert(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  assert(await mobile.locator('.review').isVisible())
+  if(lang!=='zh-CN')await photo(mobile,'mobile-'+lang)
+ }
+ console.log('PASS TLS phone language selector, localized pairing and approval, mobile width and static routes')
  assert.equal(await status('/pair'),401)
  const stale=await mobile.evaluate(async()=>{
   const headers={'Content-Type':'application/json',Authorization:'Bearer '+sessionStorage.officePair}

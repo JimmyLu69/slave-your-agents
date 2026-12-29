@@ -1,0 +1,478 @@
+/* Workbench only. The 3D drawer and expanded window use the same content
+   breakpoints so translated labels don't depend on the viewport width. */
+body > aside:not([hidden]):not(.full) {
+  --paper: inherit;
+  --ink: inherit;
+  --pine: inherit;
+  --deep: inherit;
+  --line: inherit;
+  --tint: inherit;
+  --mist: inherit;
+}
+body > aside:not([hidden]) {
+  --gutter: clamp(18px, 2.4vw, 36px);
+  --soft-hover: #2424320b;
+  container: workbench / inline-size;
+  font: 400 14px/1.52 var(--sans);
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: var(--lift), 0 0 0 100vmax #0b11264d;
+  border-radius: 18px;
+  isolation: isolate;
+}
+body > aside.full:not([hidden]) {
+  width: min(97vw, 1640px);
+  height: 96dvh;
+}
+@media (min-width: 900px) {
+  body > aside:not([hidden]):not(.full) {
+    width: clamp(510px, 39vw, 648px);
+    inset: 0;
+    inset-inline-start: auto;
+    border-radius: 0;
+    box-shadow: 0 0 34px #0b112622, 0 0 0 1px #0b112610;
+  }
+}
+@media (max-width: 899px), (max-height: 530px) {
+  body > aside:not([hidden]), body > aside.full:not([hidden]) {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+  }
+}
+body > aside :is(button,summary,select) {
+  min-height: 34px;
+  font-weight: 530;
+  border-radius: 8px;
+  line-height: 1.45;
+}
+body > aside :is(button,summary):hover { background: var(--soft-hover); filter: none }
+body > aside :is(button,summary,select):focus-visible { outline-offset: 1px }
+body > aside :is(input,textarea)::placeholder { color: var(--muted); opacity: 1 }
+body > aside :is(.primary,#newTask) {
+  padding: 8px 15px;
+  background: var(--accent);
+  color: white;
+  border-radius: 9px;
+}
+body > aside :is(.primary,#newTask):enabled:hover { background: var(--deep) }
+body > aside button:disabled { cursor: default; opacity: .52 }
+
+/* One toolbar, with the secondary actions on their own line in the drawer. */
+body > aside .boardTop {
+  position: relative;
+  z-index: 2;
+  min-height: 68px;
+  padding-block: 14px;
+  padding-inline: 24px 18px;
+  background: var(--paper);
+  box-shadow: 0 1px #0d0d140b;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+body > aside .boardTop :is(.brand,kbd) { display: none }
+:root body > aside .boardTop h2 {
+  display: block;
+  margin: 0;
+  font: var(--head-weight) 20px/1.35 var(--heading);
+  letter-spacing: -.02em;
+}
+body > aside .boardTop #taskCount:not(:empty) {
+  display: block;
+  color: var(--amber);
+  padding-inline: 6px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+body > aside .boardTop :is(button:not([hidden]),#deskMore summary) {
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: start;
+}
+body > aside .boardTop #boardProjects:not([hidden]) { margin: 0; margin-inline-start: auto }
+:root[dir=rtl] body > aside .boardTop [data-meeting] { margin: 0 }
+body > aside .boardTop :is(#expandBoard,#close):not([hidden]) {
+  border-radius: 50%;
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+  color: #515158;
+}
+body > aside .boardTop #newTask:not([hidden]) {
+  color: white;
+  margin-inline: 6px;
+  padding-inline: 14px;
+  border-radius: 9px;
+}
+body > aside .boardTop #openOps[data-attention=true] {
+  color: var(--amber);
+  background: transparent;
+}
+body > aside .boardTop #openOps[data-attention=true]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+body > aside .boardTop #deskMore summary { display: flex; align-items: center; list-style: none }
+body > aside #deskMore summary::-webkit-details-marker { display: none }
+body > aside #deskMore[open] summary { background: var(--mist) }
+:root body > aside .boardTop #deskMore .boardMenu {
+  inset-inline: auto 0;
+  transform: none;
+  max-height: min(65dvh, 420px);
+  overflow-y: auto;
+  width: min(244px, 90cqw);
+  padding: 7px;
+  border-radius: 13px;
+  border: 0;
+  box-shadow: var(--lift);
+}
+body > aside .boardTop #deskMore .boardMenu button { padding: 8px 12px }
+body > aside .boardTop #deskMore .boardMenu button:hover { background: var(--tint); color: var(--accent) }
+
+/* The project browser remains independently scrollable. */
+body > aside #boardBody {
+  display: grid;
+  grid-template-columns: clamp(296px, 27%, 362px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+body > aside #agentList {
+  container: roster / inline-size;
+  height: auto;
+  border-radius: 0;
+  padding-top: 20px;
+  background: var(--mist);
+}
+body > aside #agentList #agentQuery {
+  flex-shrink: 0;
+  background: #e9e9ed;
+  border: 0;
+  border-radius: 9px;
+  margin-inline: 16px;
+  padding-inline: 11px;
+}
+body > aside #agentList #agentQuery:focus-within,
+body > aside #taskDetail #composer:not(:has(textarea[hidden])):focus-within {
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px #0066cc1a;
+}
+body > aside #agentSearch { padding-block: 8px; font: 400 14px/1.45 var(--sans) }
+body > aside #agentSearch::placeholder { color: #65656c }
+:root body > aside #agentList #filters {
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  align-items: stretch;
+  margin: 12px 13px 4px;
+  gap: 2px;
+}
+:root body > aside #agentList #filters button {
+  min-width: 0;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  text-align: center;
+  padding: 7px 2px;
+  border-radius: 8px;
+  color: var(--muted);
+  font: 500 12px/1.35 var(--sans);
+  gap: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+body > aside #agentList #filters button::after { content: none }
+body > aside #agentList #filters button span {
+  font: 610 24px/1.15 var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+}
+:root body > aside #agentList #filters button:hover { background: var(--soft-hover) }
+:root body > aside #agentList #filters button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--paper);
+  box-shadow: var(--control);
+}
+body > aside #agentList #taskRows { min-height: 0; padding: 0 10px 16px }
+body > aside #taskRows .sessionGroup { margin-top: 10px }
+body > aside #taskRows .sessionGroup summary {
+  padding-inline: 12px;
+  min-height: 33px;
+  gap: 8px;
+  color: var(--muted);
+}
+body > aside #taskRows .sessionGroup summary :is(strong,em) { font-size: 13px; font-style: normal }
+body > aside #taskRows .sessionGroup summary em { font-weight: 450 }
+body > aside:dir(rtl) .sessionGroup:not([open]) > summary::before { transform: rotate(135deg) }
+body > aside #agentList #taskRows button {
+  text-align: start;
+  padding: 10px 12px;
+  border-radius: 9px;
+  box-shadow: none;
+}
+body > aside #taskRows button:hover { background: var(--soft-hover) }
+body > aside #agentList #taskRows button[aria-pressed=true] { background: #dfeafa }
+body > aside #taskRows button[aria-pressed=true] strong { color: #004e9f }
+body > aside .agentIcon, body > aside #taskHeading .agentIcon { color: #4e4e56 }
+body > aside .agentLine { gap: 8px; font-size: 14px }
+body > aside #taskRows .taskAbstract { margin: 3px 0 0; margin-inline-start: 26px; color: #55555f }
+body > aside #taskRows .health {
+  margin: 0;
+  margin-inline-start: auto;
+  max-width: 48%;
+  text-align: end;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+body > aside :is(.running .health,#taskPhase[data-kind=work]) { color: #4b4b53 }
+body > aside :is(.running .health,#taskPhase[data-kind=work])::before { background: #41414b }
+body > aside .health::before { flex: none }
+body > aside #taskRows > small { margin: 20px 14px; font-weight: 450 }
+
+/* The editor, transcript and task setup share one reading column. */
+body > aside #taskDetail {
+  container: session / inline-size;
+  min-height: 0;
+  padding-block: clamp(20px, 3.3dvh, 36px);
+  padding-inline: max(var(--gutter), calc((100% - 900px) / 2));
+  background: var(--paper);
+  gap: 16px;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+body > aside #taskDetail > :not(pre,#emptyTask) { flex-shrink: 0 }
+body > aside #taskHeading { gap: 12px; padding: 0 }
+body > aside #taskHeading .agentIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 0;
+  background: none;
+}
+body > aside #taskHeading .agentIcon .ico { width: 28px; height: 28px }
+body > aside #taskHeading:has(#taskTitle[data-empty]) .agentIcon { display: none }
+body > aside #taskTitle { font-size: 23px; line-height: 1.35 }
+body > aside #taskPhase { margin: 0; max-width: 50%; overflow-wrap: anywhere }
+body > aside #path { font-size: 13px }
+body > aside #closeTask { flex-shrink: 0; max-width: 32%; font-size: 13px }
+body > aside #closeTask:hover { color: var(--danger); background: #fff3f2 }
+body > aside #taskDetail #taskTabs {
+  gap: 2px clamp(14px,2cqw,25px);
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+body > aside #taskDetail #taskTabs button {
+  padding: 6px 0 8px;
+  font-weight: 510;
+  font-size: 14px;
+  min-height: 30px;
+  color: var(--muted);
+  border-color: transparent;
+}
+body > aside #taskDetail #taskTabs button.active { border-color: var(--accent); color: var(--accent) }
+body > aside #taskDetail #taskTabs button:not(.active):hover { color: var(--ink) }
+body > aside #inspectAlex { margin: 0; margin-inline-start: auto }
+body > aside #taskDetail pre {
+  font: 400 15px/1.68 var(--sans);
+  color: var(--ink);
+  min-height: 132px;
+  padding: 6px 0 3px;
+  padding-inline-end: 7px;
+}
+body > aside #taskDetail pre.code {
+  font: 13px/1.65 var(--mono);
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--mist);
+  color: var(--ink);
+  tab-size: 2;
+}
+body > aside #taskDetail .bubble { margin-block: 0 24px }
+body > aside #taskDetail .bubble:last-child { margin-bottom: 0 }
+body > aside #taskDetail .bubble.user {
+  border-radius: 16px;
+  margin-inline-start: auto;
+  background: var(--mist);
+  padding: 12px 16px;
+  max-width: 88%;
+}
+body > aside #taskDetail .bubble small { color: var(--ink); font-weight: 610; margin-bottom: 5px }
+body > aside #taskDetail .bubble time { color: var(--muted) }
+body > aside #taskDetail .bubble img { max-width: 100%; border-radius: 10px }
+body > aside #taskDetail #taskNext:not([hidden]),
+body > aside #taskDetail #taskNext:has(#inlineRequest:not([hidden])) {
+  color: var(--ink);
+  background: var(--mist);
+  border: 0;
+  border-radius: 10px;
+  padding: 13px 15px;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+body > aside #taskNext > div:first-child { flex: 1 1 200px; min-width: 0 }
+body > aside #taskNext span { color: var(--muted); line-height: 1.5 }
+body > aside #taskNext[data-tone=wait] strong { color: var(--amber) }
+body > aside #taskNext[data-tone=error] strong { color: var(--danger) }
+body > aside #taskDetail #taskNext button,
+body > aside #taskDetail #taskNext:has(#inlineRequest:not([hidden])) > button,
+body > aside #taskDetail #taskNext #inlineRequest #inlineDeny {
+  margin: 0;
+  margin-inline-start: auto;
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: var(--control);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-radius: 8px;
+}
+body > aside #taskDetail #taskNext #inlineRequest #inlineAllow { color: white; background: var(--accent); margin-inline-start: 0 }
+body > aside #taskDetail #taskNext #inlineRequest #inlineDeny { color: var(--danger); margin-inline-start: 0 }
+body > aside #taskNext #inlineRequest button { margin: 0 }
+body > aside #taskNext #inlineRequest button:enabled:hover { filter: brightness(.97) }
+body > aside #inlineRequest > div { flex-wrap: wrap }
+body > aside #inlineRequest code { background: var(--paper); border-radius: 7px }
+body > aside #output { color: var(--accent); background: var(--mist); text-align: start; max-width: 100% }
+body > aside #taskDetail :is(#agentInfo,#receipt,#error) { font: 400 13px/1.55 var(--sans) }
+body > aside #receipt { color: var(--muted) }
+body > aside #error,body > aside #stop { color: var(--danger) }
+body > aside #taskDetail #composer {
+  border: 1px solid #d3d3da;
+  padding: 11px 13px;
+  box-shadow: 0 1px 4px #18182109;
+  border-radius: 14px;
+}
+body > aside #taskDetail #composer:has(textarea[hidden]) { border: none; padding: 0; box-shadow: none }
+body > aside #composer textarea { padding: 3px 4px; font-size: 15px; line-height: 1.55; height: 68px }
+body > aside #composer .boardActions { margin-top: 8px; gap: 4px }
+body > aside #composer .boardActions button { padding: 7px 11px; font-size: 13px; border: 0 }
+body > aside .boardActions :is(.sendHint,.primary) { margin: 0; margin-inline-start: auto }
+body > aside .boardActions .sendHint { font: 12px var(--sans); padding-inline: 0 6px }
+body > aside .boardActions:has(.sendHint:not([hidden])) .primary { margin-inline-start: 0 }
+body > aside #composer .boardActions #stop:hover { background: #fff2f2 }
+body > aside #dispatch { align-items: flex-end; gap: 14px; padding: 0 }
+body > aside #dispatch label { font-weight: 520; font-size: 13px; min-width: min(140px,100%); flex-basis: 35% }
+body > aside #dispatch label:first-child { flex-grow: 2 }
+body > aside #dispatch select { border-radius: 8px; font: 14px var(--sans); text-overflow: ellipsis; cursor: pointer }
+body > aside #taskDetail #emptyTask {
+  font-size: 14px;
+  justify-items: start;
+  align-content: start;
+  text-align: start;
+  flex: none;
+  min-height: 0;
+  gap: 5px;
+}
+body > aside #taskDetail #emptyTask svg { display: none }
+body > aside #planTeam { padding: 5px 0; color: var(--accent); border: 0; font-size: 14px }
+body > aside #planTeam:hover { background: transparent; text-decoration: underline }
+body > aside #taskDetail:has(#dispatch:not([hidden])) #agentInfo { order: 1 }
+body > aside #taskDetail #composer .boardActions .primary:disabled { color: #fff; background: #79797f; opacity: 1 }
+body > aside #taskDetail #composer .boardActions .primary:disabled:hover { filter: none }
+body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { height: clamp(110px,22dvh,260px); max-height: 35dvh }
+
+/* Narrow drawer. Put the current conversation first, with a scrollable list
+   below it. Keep the first line available for the task and window actions. */
+@container workbench (width < 760px) {
+  :root body > aside .boardTop {
+    padding: 14px 18px 10px;
+    min-height: 0;
+    gap: 3px;
+    flex-wrap: wrap;
+  }
+  :root body > aside .boardTop h2 {
+    margin: 0;
+    margin-inline-end: auto;
+    max-width: 45%;
+    overflow-wrap: anywhere;
+  }
+  :root body > aside .boardTop::after {
+    content: "";
+    flex-basis: 100%;
+    order: 1;
+  }
+  :root body > aside .boardTop :is(#boardProjects,#openOps,#deskMore,[data-meeting],#deskLight,#standUp,#taskCount) {
+    order: 2;
+    margin: 0;
+  }
+  :root body > aside .boardTop #taskCount:not(:empty) { flex-basis: 100%; padding: 0 }
+  :root body > aside .boardTop :is(#boardProjects,#openOps,#deskMore summary,[data-meeting],#deskLight,#standUp) {
+    padding: 6px 7px;
+    min-height: 31px;
+  }
+  :root body > aside .boardTop #boardProjects:not([hidden]) { margin-inline-start: -7px }
+  :root body > aside .boardTop [data-meeting]:not([hidden]) { display: flex }
+  :root body > aside .boardTop #deskMore { order: 3; margin-inline-start: auto }
+  :root body > aside .boardTop #deskMore .boardMenu { inset-inline-end: 0; max-height: max(120px, calc(100dvh - 205px)) }
+  body > aside #boardBody {
+    display: flex;
+    flex-direction: column-reverse;
+    min-height: 0;
+  }
+  body > aside:not([hidden]) #agentList { flex: 0 0 clamp(188px, 30dvh, 354px); padding-top: 12px }
+  body > aside:not([hidden]) #taskDetail { flex: 1 1 auto; min-height: 0; gap: 12px; padding: 17px 22px }
+  body > aside #taskHeading .agentIcon { display: none }
+  body > aside #taskTitle { font-size: 20px }
+  body > aside #taskDetail pre { min-height: 96px }
+  body > aside #taskDetail #composer { padding: 9px }
+  body > aside #taskDetail #composer textarea { height: 58px }
+  body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { height: clamp(84px, 15dvh, 150px) }
+}
+@container roster (min-width: 390px) {
+  :root body > aside #agentList #filters { margin-top: 8px; gap: 4px }
+  :root body > aside #agentList #filters button { flex-direction: row; justify-content: center; font-size: 13px; gap: 6px }
+  :root body > aside #agentList #filters button span { font-size: 16px }
+  body > aside #taskRows .sessionGroup { margin-top: 3px }
+  body > aside #agentList #taskRows button { padding-block: 8px }
+  body > aside #taskRows .sessionGroup summary { padding-block: 4px; min-height: 27px }
+}
+@container session (width < 600px) {
+  body > aside #taskDetail #taskTabs { gap: 2px 14px }
+  body > aside #taskDetail #taskTabs button { font-size: 13px; padding-block: 4px 6px }
+  body > aside #inspectAlex { margin-inline-start: 0 }
+  body > aside #taskDetail #taskNext:has(#inlineRequest:not([hidden])) { display: flex }
+  body > aside #taskNext #inlineRequest { flex: 1 0 100% }
+  body > aside #taskDetail pre { font-size: 14px; line-height: 1.6 }
+  body > aside #taskDetail pre.code { font-size: 13px }
+  body > aside .boardActions .sendHint { display: none }
+  body > aside #composer .boardActions .primary { margin-inline-start: auto }
+  body > aside #composer .boardActions button { padding-inline: 9px }
+}
+@container workbench (width < 480px) {
+  :root body > aside .boardTop { padding: 10px 13px 6px; gap: 2px }
+  :root body > aside .boardTop h2 { font-size: 18px; max-width: 42% }
+  :root body > aside .boardTop #newTask { padding: 7px 11px; margin: 0 }
+  :root body > aside .boardTop :is(#boardProjects,#newTask,[data-meeting]) .ico { display: none }
+  :root body > aside .boardTop :is(#boardProjects,#openOps,#deskMore summary,[data-meeting],#deskLight,#standUp) { font-size: 12px }
+  body > aside:not([hidden]) #taskDetail { padding: 14px; gap: 11px }
+  body > aside #taskHeading { gap: 6px }
+  body > aside #taskTitle { font-size: 18px }
+  body > aside #taskDetail #taskTabs { gap: 2px 10px }
+  body > aside #taskDetail #taskTabs button { font-size: 12px }
+  body > aside #taskDetail #composer textarea { font-size: 16px }
+  body > aside #dispatch { gap: 8px }
+}
+@media (max-height: 700px) {
+  :root body > aside .boardTop { padding-block: 8px; min-height: 0 }
+  body > aside:not([hidden]) #taskDetail { gap: 10px; padding-block: 14px }
+  body > aside #taskDetail #composer textarea { min-height: 44px; height: 48px }
+  body > aside #taskDetail pre { min-height: 82px }
+  body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { height: 90px }
+  :root body > aside #agentList #filters { margin-top: 6px }
+  :root body > aside #agentList #filters button { padding-block: 5px; min-height: 30px }
+  @container workbench (width < 760px) {
+    body > aside:not([hidden]) #agentList { flex-basis: 176px; padding-top: 8px }
+    body > aside #agentList #agentSearch { padding-block: 5px }
+  }
+}
+@media (max-height: 665px) {
+  @container workbench (width < 760px) {
+    body > aside #boardBody { flex-direction: column; overflow-y: auto }
+    body > aside:not([hidden]) #taskDetail { flex: none; order: -1; min-height: 325px }
+    body > aside #taskDetail pre { max-height: 180px }
+    body > aside:not([hidden]) #agentList { flex-basis: 240px }
+  }
+}

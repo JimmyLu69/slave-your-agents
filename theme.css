@@ -1,53 +1,90 @@
 @font-face{font-family:Manrope;src:url('/manrope.woff2') format('woff2');font-weight:200 800;font-display:swap}
+@font-face{font-family:"Office Latin";src:url('/fonts/latin.woff2') format('woff2');font-weight:100 1000;font-display:swap}
+@font-face{font-family:"Office Hans";src:url('/fonts/hans.woff2') format('woff2');font-weight:100 900;font-display:swap;unicode-range:U+3000-303F,U+3400-9FFF,U+FF01-FF60}
+@font-face{font-family:"Office Display";src:url('/fonts/display.woff2') format('woff2');font-weight:200 800;font-display:swap}
+@font-face{font-family:"Office Song";src:url('/fonts/song.woff2') format('woff2');font-weight:200 900;font-display:swap;unicode-range:U+3000-303F,U+3400-9FFF,U+FF01-FF60}
 :root{
- --cn:MiSans,"MiSans Regular","PingFang SC","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei UI",sans-serif;
- --sans:Manrope,var(--cn);
- --heading:Manrope,"Noto Sans SC","PingFang SC","Noto Sans CJK SC","Microsoft YaHei UI",sans-serif;
+ --native:"PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;
+ --cn:"Office Hans","Noto Sans SC",var(--native);
+ --sans:"Office Latin",var(--cn);
+ --heading:var(--sans);
+ --head-weight:560;
+ --head-track:-.018em;
+ --reading:"Office Song","Noto Serif SC","Songti SC",STSong,serif;
  font-synthesis:none;
- --ink:#1b2927;
- --muted:#64716e;
- --paper:#fbfbf9;
- --mist:#f4f6f5;
- --line:#dfe5e2;
- --pine:#14614e;
- --deep:#0e473c;
- --tint:#e3f1eb;
- --amber:#925313;
- --wheat:#fff6e6;
- --danger:#ac4031;
- --lift:0 16px 54px #152d2524,0 2px 8px #152d2510;
+ --ink:#1d1d1f;
+ --muted:#676770;
+ --paper:#fff;
+ --mist:#f5f5f7;
+ --line:#dedee3;
+ --accent:#0066cc;
+ --pine:var(--accent);
+ --deep:#004fa3;
+ --tint:#eaf3ff;
+ --amber:#95500d;
+ --wheat:#fff5e8;
+ --danger:#bb2929;
+ --lift:0 24px 65px #0c102022,0 4px 12px #0c102016,0 0 0 1px #11131a0d;
+ --control:0 1px 3px #10162814,0 0 0 1px #10162810;
+ accent-color:var(--accent);
  font-variant-numeric:tabular-nums;
 }
-:focus-visible{outline:2px solid #428272;outline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 :where(button,input,select,textarea){font:inherit}
 :where(button,summary){transition:color .14s,background .14s,border-color .14s}
-:where(aside,dialog,main) ::selection{background:#cfebdc;color:#132d25}
-:where(aside,dialog,main){scrollbar-color:#c5ceca transparent;scrollbar-width:thin}
+:where(aside,dialog,main) ::selection{background:#cfe5ff;color:#0e2238}
+:where(aside,dialog,main){scrollbar-color:#c7c7cc transparent;scrollbar-width:thin}
 @media(prefers-reduced-motion:reduce){button,summary{transition:none}}
 
 
 /* Shared across the 3D overlay, management page and phone. */
 :root body :is(h1,h2,h3,#taskTitle,#welcomeTitle,.choosePath b){
- font-family:var(--heading);font-weight:500;letter-spacing:.015em
+ font-family:var(--heading);font-weight:var(--head-weight);letter-spacing:var(--head-track)
 }
 :root body :is(.agentLine strong,.headline strong,#people b,#prCenter article b,.item strong,.boardTop button,button.ink){
- font-weight:500;letter-spacing:.01em
+ font-weight:550;letter-spacing:0
 }
-:root body :is(#path,#taskPhase,.health,.taskAbstract){font-weight:450;letter-spacing:.015em}
+:root body :is(#path,#taskPhase,.health,.taskAbstract){font-weight:450;letter-spacing:0}
 :root body :is(#prCenter small,#connection,#taskCount,#tally){font-variant-numeric:tabular-nums}
-:root body :is(#identity b,header .wrap>b,#welcome .studioBar strong){font-weight:660;letter-spacing:-.025em}
+:root body :is(#identity b,header .wrap>b,#welcome .studioBar strong){font-weight:600;letter-spacing:-.019em}
 :root body .bubble small time{font:500 12px var(--sans);letter-spacing:.02em}
 
 /* Shared project disclosure in both workspaces. */
 .sessionGroup{margin-top:15px}
 .sessionGroup>summary{display:flex;align-items:center;gap:10px;min-height:38px;cursor:pointer;list-style:none;padding:6px 13px;color:var(--muted);border-radius:10px}
 .sessionGroup>summary::-webkit-details-marker{display:none}
-.sessionGroup>summary:hover{color:var(--ink);background:#192f2908}
+.sessionGroup>summary:hover{color:var(--ink);background:#1d1d1f09}
 .sessionGroup>summary:before{content:"";width:6px;height:6px;flex:none;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
 .sessionGroup[open]>summary:before{transform:translateY(-2px) rotate(45deg)}
-.sessionGroup>summary strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:650 14px/1.5 var(--sans)}
-.sessionGroup>summary :is(small,em){margin-left:auto;font:550 13px/1.5 var(--sans)}
-#filters button span{display:block;font:620 clamp(32px,3.4vw,48px)/1.16 var(--sans);letter-spacing:-.045em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.sessionGroup>summary strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:545 14px/1.5 var(--sans)}
+.sessionGroup>summary :is(small,em){margin-inline-start:auto;font:550 13px/1.5 var(--sans)}
+#filters button span{display:block;font:510 clamp(32px,3.4vw,48px)/1.16 var(--sans);letter-spacing:-.045em;font-variant-numeric:tabular-nums;color:var(--ink)}
 #filters button[aria-pressed=true] span{color:var(--pine)}
 #filters button[aria-pressed=true]{position:relative}
 #filters button[aria-pressed=true]:after{content:"";position:absolute;bottom:0;left:0;width:20px;height:3px;border-radius:3px;background:var(--pine)}
+
+/* Respect regional glyph forms. Keep the CJK variants out of each other’s fallback chain. */
+:root:lang(ja){--cn:"Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif}
+:root:lang(ko){--cn:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;word-break:keep-all}
+:root:lang(zh-TW){--cn:"PingFang TC","Microsoft JhengHei UI","Noto Sans TC",sans-serif}
+:root:lang(ar){--cn:"Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif}
+:root:lang(he){--cn:"Segoe UI",Arial,"Noto Sans Hebrew",sans-serif}
+:root:is(:lang(zh),:lang(ja),:lang(ko)){--head-track:.006em}
+:root:lang(zh-TW){--reading:"Songti TC","Noto Serif TC","PMingLiU",serif}
+:root:lang(ja){--reading:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif}
+:root:lang(ko){--reading:"AppleMyungjo","Batang","Noto Serif KR",serif}
+:root:is(:lang(ar),:lang(he)){--reading:"Times New Roman",serif;--head-track:normal}
+:root[data-typeface=system]{--sans:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",system-ui,var(--native);--head-weight:600}
+:root[data-typeface=editorial]{--heading:"Office Display",var(--reading);--head-weight:575;--head-track:.01em}
+:root[data-typeface=editorial] body :is(.studioBar>strong,#taskTitle,.title h1,#welcomeTitle){font-family:var(--heading)}
+:root body .fontChoice{position:relative;display:inline-grid;place-items:center;flex:none;width:36px;height:36px;color:var(--muted);font:520 17px/1 var(--sans);border-radius:9px;letter-spacing:-.04em}
+.fontChoice:hover,.fontChoice:focus-within{background:var(--mist);color:var(--ink)}
+.fontChoice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+:root body .fontChoice select[data-typeface]{position:absolute;inset:0;cursor:pointer;opacity:0;width:100%;height:100%;min-height:0;max-width:none;font:15px/1.5 var(--sans);color:var(--ink);background:white;padding:0}
+@media(pointer:coarse){:root body .fontChoice{width:44px;height:44px}}
+:root body select:is([data-language],[data-typeface]){width:auto;max-width:100%;min-width:0;padding:6px 8px;line-height:1.45;cursor:pointer;font:500 13px/1.5 var(--sans);background:var(--mist);color:var(--ink);border:1px solid transparent;border-radius:9px}
+:root body select:is([data-language],[data-typeface]):hover{border-color:#afb0bb}
+:root[dir=rtl] body :is(h1,h2,h3,button,small,select,summary,textarea,.health){letter-spacing:normal}
+:root[dir=rtl] body :is(code,pre,kbd,#path,#pin,input[type=number],input[type=url],time){direction:ltr;unicode-bidi:isolate;text-align:left}
+:root[dir=rtl] body :is(textarea,.taskAbstract,#taskTitle,.bubble,#receiver,#detail p){unicode-bidi:plaintext;text-align:start}
+:root[dir=rtl] .sessionGroup summary{text-align:start}

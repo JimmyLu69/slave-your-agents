@@ -1,9 +1,11 @@
+import {tr,currentLanguage,ask as confirm} from './language.js'
 const node=(tag,text='',cls='')=>{
  const n=document.createElement(tag)
  n.textContent=text
  if(cls)n.className=cls
  return n
 }
+const verbatim=(tag,value)=>{const el=node(tag,value);el.translate=false;return el}
 function group(cls,...children){
  const g=node('div','',cls)
  g.append(...children);return g
@@ -11,7 +13,7 @@ function group(cls,...children){
 const line=(...c)=>group('prLine',...c)
 const label=(text,input)=>{const n=node('label',text);n.append(input);return n}
 const money=n=>n==null?'未上报':'$'+n.toFixed(4)
-const time=at=>new Date(at).toLocaleString('zh-CN')
+const time=at=>new Date(at).toLocaleString(currentLanguage())
 const store='office-tickets-v1'
 function cards(){return JSON.parse(localStorage.getItem(store)||'[]')}
 function save(rows){
@@ -80,7 +82,7 @@ export function openProjects(api,initial){
   }):node('small',floor)
   const price=spent.cost||spent.estimate?money(spent.cost+spent.estimate)+(spent.estimate?' 含估算':''):spent.unknown||spent.unpriced?'费用未上报':money(0)
   top.replaceChildren(node('h2','项目'),picker,trip,node('small',tasks.length+' 人 · '+tasks.filter(inProgress).length+' 进行中 · '+tasks.filter(t=>t.status==='等待确认').length+' 等待授权'),
-   node('small',(spent.over?'预算预警　':'今日 ')+price+(prefs.usd?' / $'+prefs.usd:'')+' · '+spent.tokens.toLocaleString()+' tokens',spent.over?'prWarn':''),
+   node('small',(spent.over?'预算预警　':'今日 ')+price+(prefs.usd?' / $'+prefs.usd:'')+' · '+spent.tokens.toLocaleString(currentLanguage())+' tokens',spent.over?'prWarn':''),
    button('关闭',()=>panel.close(),'prClose'))
   nav.replaceChildren(...tabs.map((title,i)=>button(title,()=>go(i),tab===i?'sel':'')))
   if(state.storageError)tell('本机履历文件不可用，本次改动仅保留到服务关闭。')
@@ -165,7 +167,7 @@ export function openProjects(api,initial){
   if(!list.length)members.append(node('small','暂时没有会话。可以先保存待办，或使用自动招聘。'))
   function card(i,title,author,status,...buttons){
    const n=node('article')
-   n.append(node('small',author),node('b',title||'未命名任务'),node('small',status,i===2?(status==='待验收'?'prSubmitted':'prNeed'):''),line(...buttons))
+   n.append(node('small',author),title?verbatim('b',title):node('b','未命名任务'),node('small',status,i===2?(status==='待验收'?'prSubmitted':'prNeed'):''),line(...buttons))
    lanes[i].append(n);return n
   }
   for(const c of rows.filter(c=>!c.nativeKey)){
@@ -197,7 +199,7 @@ export function openProjects(api,initial){
    if(waiting&&!t.approvals?.length)n.append(node('small','请在原客户端审批'))
    for(const a of t.approvals||[]){
     const decide=choice=>submit(async()=>{
-     if(!confirm(t.name+' · '+(choice==='allow'?'仅允许一次':'拒绝')+'\n'+a.detail))return
+     if(!window.confirm(t.name+' · '+tr(choice==='allow'?'仅允许一次':'拒绝')+'\n'+a.detail))return
      await api('command',{id:t.id,ref:t.ref,action:'decision',text:JSON.stringify({key:a.key,action:choice})});await go(0)
     })
     const tools=group('prLine prDecide',button('拒绝',()=>decide('deny')))
@@ -318,14 +320,14 @@ export function openProjects(api,initial){
   if(r.status==='已完成'&&!r.rolled&&!r.reworked)head.append(button(ok?'撤回验收':'接受',()=>submit(async()=>{
    await action('accept',{ref,accepted:!ok});mark(r,!ok);await go(3)
   }),'primary'))
-  body.append(head,node('p',r.title),node('h3','交付内容'),node('pre',r.text||'没有文本回复'),
+  body.append(head,verbatim('p',r.title),node('h3','交付内容'),node('pre',r.text||'没有文本回复'),
    node('h3','运行结果'),node('pre',r.terminal||'执行器未回传命令输出，无法确认测试是否通过。'),node('h3','代码差异'))
   const live=state.tasks.find(t=>t.id===r.id)
   if(live)head.append(sessionButton(live))
   const free=!live||live.ref===r.round&&!live.busy
   if(!r.files.length)body.append(node('pre',r.patch||'没有本轮文件差异'))
   for(const f of r.files){
-   const tools=line(node('strong',f.path))
+   const tools=line(verbatim('strong',f.path))
    if(f.canUndo)tools.append(button('回滚此文件',()=>submit(async()=>{
     if(!confirm('仅撤销这份交付中的文件补丁？\n'+f.path+'\n不会执行 Git 重置。'))return
     await action('undo',{ref,file:f.key});mark(r,false);await go(3)

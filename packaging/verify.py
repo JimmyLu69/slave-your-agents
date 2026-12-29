@@ -25,7 +25,7 @@ for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
             assert z.getinfo(entry).external_attr>>16 & 0o111 == 0o111
         with z.open(root+'Resources/node') as f:
             assert struct.unpack('<II',f.read(8))==(0xfeedfacf,cpu)
-        for name in ['theme.css','manage.css','projects.js','desktop.mjs','server.mjs','native-wall.mjs','exe-games.mjs','workflow.mjs','company.js','director.js','premises.js','performance.js','node_modules/ws/wrapper.mjs','portraits.js','male-hair.js','male-ears.js','assets/portrait-man.glb','assets/portrait-woman.glb','assets/office-profiles.bin']:
+        for name in ['fonts/latin.woff2','fonts/display.woff2','fonts/hans.woff2','fonts/song.woff2','language.js','locales/en.json','locales/zh-TW.json','locales/ja.json','locales/ko.json','locales/es.json','locales/pt-BR.json','locales/fr.json','locales/de.json','locales/nl.json','locales/pl.json','locales/ar.json','locales/he.json','theme.css','workbench.css','manage.css','projects.js','desktop.mjs','server.mjs','native-wall.mjs','exe-games.mjs','workflow.mjs','company.js','director.js','premises.js','atrium.js','gallery.js','tube.js','spiral.js','tower-lift.js','interiors.js','circulation.js','behavior.js','workspace-props.js','penthouse.js','broadcast.js','voice-pcm.js','dictation.mjs','dictation.ps1','performance.js','node_modules/ws/wrapper.mjs','portraits.js','male-hair.js','male-ears.js','assets/portrait-man.glb','assets/portrait-woman.glb','assets/office-profiles.bin']:
             assert root+'Resources/'+name in z.namelist()
         assert not any(n.endswith(('/operator.glb','/.env')) or '/studio/' in n for n in z.namelist())
         print('PASS macOS package structure:',arch)
@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with urllib.request.urlopen(urllib.request.Request(url+'/diagnostics',headers=headers)) as r:
             info=json.load(r)
             assert info['app']=='slave-your-agents' and not info['activity']
-        for name in ['theme.css','manage.css','projects.js','performance.js','welcome.js','three.module.js','three.core.js','assets/office-wardrobe.bin','manrope.woff2']:
+        for name in ['fonts/latin.woff2','fonts/display.woff2','fonts/hans.woff2','fonts/song.woff2','language.js','locales/en.json','locales/zh-TW.json','locales/ja.json','locales/ko.json','locales/es.json','locales/pt-BR.json','locales/fr.json','locales/de.json','locales/nl.json','locales/pl.json','locales/ar.json','locales/he.json','theme.css','workbench.css','manage.css','projects.js','performance.js','welcome.js','three.module.js','three.core.js','assets/office-wardrobe.bin','manrope.woff2']:
             with urllib.request.urlopen(url+'/'+name) as r: assert r.read()
         subprocess.run(cmd,cwd=tmp,env=env,creationflags=flags,check=True,timeout=8)
         assert child.poll()==None

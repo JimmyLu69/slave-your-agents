@@ -7,9 +7,13 @@
 <link rel="stylesheet" href="/manage.css">
 <body>
 <header><div class="wrap">
- <b><svg width="28" height="27" aria-hidden="true" viewBox="0 0 34 32"><path fill="currentColor" d="M1 29V14l7-3v18zm10 0V8l8-4v25zm11 0V13l7 3v13z"/><path fill="#eb965c" d="M22 3h7v7h-7z"/></svg>Slave Your Agents</b>
- <span id="connection">正在连接</span>
- <nav hidden id="local"><button id="systemMenu">性能与系统</button><button id="fullMode">进入 3D</button></nav>
+ <div class="brand"><b><svg width="26" height="25" aria-hidden="true" viewBox="0 0 34 32"><path fill="currentColor" d="M1 29V14l7-3v18zm10 0V8l8-4v25zm11 0V13l7 3v13z"/><path fill="currentColor" d="M22 3h7v7h-7z"/></svg>Slave Your Agents</b>
+ <span id="connection">正在连接</span></div>
+ <select data-language aria-label="Language · 语言"></select>
+ <nav hidden id="local">
+  <button id="systemMenu"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg>性能与系统</button>
+  <button id="fullMode"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>进入 3D</button>
+ </nav>
 </div></header>
 <main class="wrap">
 <section hidden id="pair">

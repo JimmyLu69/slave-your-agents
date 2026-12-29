@@ -1,3 +1,4 @@
+import {tr,currentLanguage,canvasSans,typographyKey,ask as confirm} from './language.js'
 import {phaseName} from './task-panel.js'
 import * as T from './three.module.js'
 const $=id=>document.getElementById(id)
@@ -140,6 +141,7 @@ export function fractures(scene,desks=[],limits=[]){
  const speed=new T.Vector3(Math.random()-.5,Math.random(),Math.random()-.5).multiplyScalar(2.4).add(axis)
  chips.push({o,speed,t:0,near:nearBodies(point,desks,limits,3.5)})
  }
+ return mark
  }
  return {breakAt,update(dt){
  for(let i=chips.length-1;i>=0;i--){
@@ -541,7 +543,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
    text=stream||latest(t)||t.log||'该会话仅提供状态。'
    if(stream&&!t.stream)label=t.display==='patch'?'会话补丁':'会话终端'
   }
-  $('displayInfo').textContent=label+'　·　'+(t?.updatedAt?new Date(t.updatedAt).toLocaleTimeString():'按可用事件刷新')
+  $('displayInfo').textContent=label+'　·　'+(t?.updatedAt?new Date(t.updatedAt).toLocaleTimeString(currentLanguage()):'按可用事件刷新')
   if(code.textContent!==text){
    const follow=code.scrollHeight-code.scrollTop-code.clientHeight<55||code.dataset.view!==watch+mode
    code.dataset.view=watch+mode
@@ -729,8 +731,8 @@ function dropBody(o,v,near,dt,r){
    else {p.z+=Math.sign(dz)*sz;v.z*=-.36}
   }
   if(p.z< -20.97+r){p.z=-20.97+r;v.z=Math.abs(v.z)*.32}
-  const table=old>=.787+r&&near.tops.some(d=>Math.abs(d.x-p.x)<1.17&&Math.abs(d.z-p.z)<.55)
-  const y=r+(table?.788:0)
+  const table=near.tops.find(d=>old>=(d.ledge?.h??.788)-.001+r&&Math.abs(d.x-p.x)<1.17&&Math.abs(d.z-p.z)<.55)
+  const y=r+(table?.ledge?.h??(table?.788:0))
   if(p.y<=y&&v.y<0){
    p.y=y;v.y=Math.abs(v.y)>.37?-v.y*.34:0
    const friction=Math.exp(-h*8)
@@ -880,34 +882,35 @@ function workload(tasks){
 }
 function paintWall(screen,data,called,page){
  const g=screen.map.image.getContext('2d')
- const ink='#f6f3e9',muted='#a7b5af',green='#ade6ce',alert='#f5b87c'
+ const ink='#f5f5f7',muted='#b8bbc7',activeColor='#8dc7ff',alert='#f5b87c'
  function text(s,x,y,size,tone=ink,bold=500,width=1480){
-  g.fillStyle=tone;g.font=bold+' '+size+'px Manrope, "Microsoft YaHei", sans-serif'
+  g.fillStyle=tone;g.font=bold+' '+size+'px '+canvasSans()
   g.fillText(s,x,y,width)
  }
- g.fillStyle='#182621';g.fillRect(0,0,1600,800)
- text('项目进度',66,99,57,ink,650)
- text('OPERATIONS    /    '+String(page+1).padStart(2,'0'),1201,92,30,green)
+ g.fillStyle='#1c1c1e';g.fillRect(0,0,1600,800)
+ text(tr('项目进度'),66,99,57,ink,650,1080)
+ text('OPERATIONS    /    '+String(page+1).padStart(2,'0'),1201,92,30,activeColor)
  ;[['会话',data.total],['工作中',data.busy],['需处理',data.blocked],['本轮完成',data.done]].forEach(([label,num],i)=>{
   const x=66+i*382
-  text(num,x,222,78,[ink,green,alert,ink][i],600)
-  text(label,x+g.measureText(String(num)).width+18,219,29,muted)
+  text(num,x,222,78,[ink,activeColor,alert,ink][i],600)
+  const advance=g.measureText(String(num)).width+18
+  text(tr(label),x+advance,219,29,muted,500,350-advance)
  })
- if(!data.rows.length)text('等待本机项目接入',68,440,40,muted)
+ if(!data.rows.length)text(tr('等待本机项目接入'),68,440,40,muted)
  data.rows.slice(page*5,page*5+5).forEach((r,i)=>{
   const y=276+i*84
-  g.fillStyle='#3b4944';g.fillRect(68,y,1464,2)
+  g.fillStyle='#37373b';g.fillRect(68,y,1464,2)
   text(r.name,68,y+54,35,ink,600,545)
   let x=660
-  for(const [n,c] of [[r.busy,green],[r.blocked,alert],[r.done,ink],[r.total-r.busy-r.blocked-r.done,'#485650']]){
+  for(const [n,c] of [[r.busy,activeColor],[r.blocked,alert],[r.done,ink],[r.total-r.busy-r.blocked-r.done,'#44444b']]){
    const w=n/r.total*491
    g.fillStyle=c;g.fillRect(x,y+33,w,15);x+=w
   }
-  text(r.busy+' 工作中    '+r.done+' / '+r.total+' 完成',1200,y+53,28,muted,500,337)
+  text(tr(r.busy+' 工作中    '+r.done+' / '+r.total+' 完成'),1200,y+53,28,muted,500,337)
  })
- g.fillStyle='#2a3d36';g.fillRect(0,708,1600,92)
- text('E    打开进度墙',66,767,31,green,600)
- text(called?'全员会议进行中':'工时与用量     /     项目会议     /     召集全员',885,767,29,ink,500,633)
+ g.fillStyle='#2c2c2e';g.fillRect(0,708,1600,92)
+ text(tr('E    打开进度墙'),66,767,31,activeColor,600,800)
+ text(tr(called?'全员会议进行中':'工时与用量     /     项目会议     /     召集全员'),885,767,29,ink,500,633)
  screen.map.needsUpdate=true
 }
 
@@ -941,7 +944,7 @@ export function officeWorld(api){
  function reportWeather(){
   const live=mode==='manhattan'
   weatherInfo.textContent=live?(forecast?
-   '曼哈顿 · '+forecast.temp+' °C　云量 '+forecast.cloud+'%　降水 '+forecast.mm+' mm　'+new Date(forecast.at).toLocaleTimeString()+' 更新':
+   '曼哈顿 · '+forecast.temp+' °C　云量 '+forecast.cloud+'%　降水 '+forecast.mm+' mm　'+new Date(forecast.at).toLocaleTimeString(currentLanguage())+' 更新':
    fetching?'正在查询曼哈顿天气…':'天气暂不可用，使用本机时段模拟。'):'自动天气按本机时段模拟。'
   weatherInfo.append('　实况模式每 15 分钟由本机服务查询固定的曼哈顿坐标，无需设备定位。天气数据来自 ')
   const credit=el('a','Open-Meteo')
@@ -1035,7 +1038,7 @@ export function officeWorld(api){
  }
  function stats(force=false){
   const data=workload(board.all()),called=meeting()
-  const signature=JSON.stringify([data,called])
+  const signature=JSON.stringify([typographyKey(),data,called])
   if(page*5>=data.rows.length)page=0
   const update=force||signature!==stamp
   if(!update&&page===shownPage)return

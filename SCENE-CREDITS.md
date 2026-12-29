@@ -21,3 +21,12 @@
 * Office textures from Poly Haven under CC0 — [parquet](https://polyhaven.com/a/herringbone_parquet), [terrazzo](https://polyhaven.com/a/terrazzo_tiles), [veneer](https://polyhaven.com/a/white_oak_veneer).
 * The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. Runtime joint directions sampled from [CMU BVH](https://github.com/una-dinosauria/cmu-mocap/tree/master/data) sequences 07_01, 09_01, 22_14, 49_02, 79_38, 79_90, 79_93 and 111_03. No raw recordings included.
 * Three.js (MIT), Manrope and Fraunces (OFL) are installed by npm. See the respective license files in the installed packages.
+
+## 界面字体
+
+随应用分发的 WOFF2 为保留可变字重的界面字符子集，已重命名，采用 SIL Open Font License 1.1。版权与完整许可见 `fonts/` 内的对应文件。
+
+- Office Latin 源自 [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans)，见 `latin-OFL.txt`。
+- Office Display 源自 [Newsreader](https://github.com/google/fonts/tree/main/ofl/newsreader)，见 `display-OFL.txt`。
+- Office Hans 源自 [Noto Sans SC](https://github.com/notofonts/noto-cjk/tree/main/Sans)，见 `hans-OFL.txt`。
+- Office Song 源自 [Noto Serif SC](https://github.com/notofonts/noto-cjk/tree/main/Serif)，见 `song-OFL.txt`。

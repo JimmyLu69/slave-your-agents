@@ -1,3 +1,4 @@
+import {tr,currentLanguage,preserveName,ask as confirm} from './language.js'
 const $=s=>document.querySelector(s)
 const active=t=>t.busy??['工作中','停止中'].includes(t.status)
 const stageNames={think:'思考中',code:'编辑代码',image:'生成图片',review:'查看图片',test:'运行测试',read:'查阅资料',terminal:'执行命令',reply:'正在回复',work:'工作中',wait:'等待确认',error:'出错',done:'本轮结束',report:'本轮汇报',idle:'待命',stop:'已停止',stopping:'停止中',conflict:'多个来源'}
@@ -114,7 +115,7 @@ export function taskPanel(change,seatName){
  const feedback=new Map(),folded=new Set()
  let filter='all',firstScan=true,transcriptKey='',lastSelection='',syncProblem=false
  const group=t=>['等待确认','出错','多个来源'].includes(t.status)?'issue':active(t)?'work':'idle'
- const shortTime=at=>at?new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):''
+ const shortTime=at=>at?new Date(at).toLocaleTimeString(currentLanguage(),{hour:'2-digit',minute:'2-digit',hour12:false}):''
  const who=t=>seatName(t.id)||t.hireName||(t.id===lead?'Alex':null)
  const brief=t=>t.current||t.title||t.messages?.findLast(m=>m.text)?.text||t.answer||'此会话未提供正文'
  const mode=t=>t.number?'#'+t.number:t.mode==='editor'?'编辑器':t.desktopStop?'桌面':t.mode==='queue'?'队列':t.mode==='background'?'后台':t.control?'联动':'只读'
@@ -215,12 +216,12 @@ export function taskPanel(change,seatName){
   lastSelection=selected+view
   transcriptKey=signature
   out.classList.toggle('code',view!=='messages')
-  if(view!=='messages')out.textContent=content
+  if(view!=='messages')out.textContent=task[view]||tr(content)
   else if(!messages.length)out.textContent=task.title||'当前连接只提供运行状态，未提供会话正文。'
   else out.replaceChildren(...messages.map(m=>{
    const user=m.role==='user'
    const line=element('span','bubble '+(user?'user':'assistant'))
-   const byline=element('small','',user?'你':task.provider)
+   const byline=element('small','',user?tr('你'):task.provider)
    byline.append(element('time','',shortTime(m.at)))
    line.append(byline)
    if(m.text)line.append(element('span','',m.text))
@@ -272,6 +273,7 @@ export function taskPanel(change,seatName){
   input.hidden=readOnly||!!task?.stopOnly||waiting||!!task?.tempJob
   $('#urge').hidden=input.hidden||newTask
   input.placeholder=readOnly?'':newTask?'写下要交给 '+name+' 的任务…':working&&queued?'追加指令，将在本轮结束后发送…':'给 '+(who(task)||name)+' 发消息…'
+  $('#taskTitle').toggleAttribute('data-empty',!task)
   $('#taskTitle').textContent=task?who(task)||task.provider:newTask?'新任务':'会话已离线'
   $('#watchDesk').hidden=!task
   const phase=$('#taskPhase')
@@ -305,7 +307,7 @@ export function taskPanel(change,seatName){
     deny.disabled=allow.disabled=disabled
     allow.hidden=!request.allow
     const decide=async action=>{
-     if(!confirm((action==='allow'?'仅允许一次':'拒绝请求')+' · '+task.project.name+' / '+(who(task)||task.provider)+'\n'+request.detail))return
+     if(!window.confirm(tr(action==='allow'?'仅允许一次':'拒绝请求')+' · '+task.project.name+' / '+(who(task)||task.provider)+'\n'+request.detail))return
      const live=get(task.id)
      if(!live||live.round!==task.round||!live.approvals?.some(a=>a.key===request.key))return render()
      try{await send('decision',task.id,JSON.stringify({key:request.key,action}))}
@@ -319,7 +321,7 @@ export function taskPanel(change,seatName){
   else if(task?.tempJob)hint('临时团队执行中','本阶段完成后会自动释放会话。','查看团队',()=>showProjects({tab:2}),'done')
   $('.sendHint').hidden=input.hidden
   $('.sendHint').textContent=(/Mac/.test(navigator.platform)?'⌘':'Ctrl')+' ↵'
-  const path=task?[task.project.name,task.provider,task.model!==name?task.model:null,mode(task),task.ref].filter(Boolean).join('  /  '):newTask?project()?.cwd:''
+  const path=task?[task.project.name,task.provider,task.model!==name?task.model:null,tr(mode(task)),task.ref].filter(Boolean).join('  /  '):newTask?project()?.cwd:''
   $('#path').textContent=path||''
   $('#path').title=task?.project.cwd||path||''
   $('#composer').hidden=readOnly
@@ -364,6 +366,8 @@ export function taskPanel(change,seatName){
   for(const [id,phase,headline,detail] of items){
    const card=element('div',phase),open=element('button','reportOpen',''),close=element('button','reportDismiss','×')
    open.append(element('b','',stageNames[phase]),element('strong','',headline),element('span','',detail))
+   open.querySelector('strong').translate=false
+   if(phase==='done'&&detail!=='查看本轮产出')open.querySelector('span').translate=false
    open.onclick=()=>{
     if(!get(id))return
     $('#agentSearch').value='';filter='all'
@@ -380,8 +384,9 @@ export function taskPanel(change,seatName){
  }
  let floorKey='',suiteOwner=''
  function sync(snapshot=false){
-  for(const t of all())record(t)
+  for(const t of all()){preserveName(t.project?.name);preserveName(who(t));record(t)}
   const notices=history.update(all(),performance.now())
+  for(const {project} of projects.values())preserveName(project.name)
   const home=projects.get(floorKey)||projects.values().next().value
   const here=all().filter(t=>suiteOwner?t.id===suiteOwner:!floorKey||t.project.key===floorKey)
   const tasks=here.filter(t=>t.number)
@@ -611,7 +616,7 @@ export function management(board,tools,scene){
    return [{id:t.id,key:t.id+'/'+t.status,t,title:t.status}]
   })
  }
- const count=n=>n==null?'—':n.toLocaleString('zh-CN')
+ const count=n=>n==null?'—':n.toLocaleString(currentLanguage())
  const price=n=>n==null?'—':n===0?'$0':n<.0001?'<$0.0001':'$'+n.toFixed(4)
  function time(t){
   const a=t.startedAt,b=active(t)?Date.now():t.endedAt
@@ -679,7 +684,7 @@ export function management(board,tools,scene){
    section(a.title,a.detail||'客户端未提供请求内容')
    detail.append(node('p',a.allow?'允许只对本次请求生效。执行命令或修改文件前，请核对目标项目和内容。':'请求没有足够信息，或需要持续授权。这里仅可拒绝。'))
    const respond=async action=>{
-    if(action==='allow'&&!confirm('允许这一次操作？\n'+identify(t)+' / '+t.project.name+'\n'+a.title))return
+    if(action==='allow'&&!window.confirm(tr('允许这一次操作？')+'\n'+identify(t)+' / '+t.project.name+'\n'+a.title))return
     for(const b of actions.children)b.disabled=true
     try{
      await board.send('decision',t.id,JSON.stringify({key:a.key,action}))
@@ -763,7 +768,7 @@ export function management(board,tools,scene){
    if(r.request)b.append(node('span',r.request.slice(0,75)))
    list.append(b)
   }
-  detail.append(node('h2',entry.name||identify(entry.t)),node('small',(entry.project||entry.t.project).name+(entry.at?'　·　'+new Date(entry.at).toLocaleString('zh-CN'):'')))
+  detail.append(node('h2',entry.name||identify(entry.t)),node('small',(entry.project||entry.t.project).name+(entry.at?'　·　'+new Date(entry.at).toLocaleString(currentLanguage()):'')))
   if(view==='issues')showIssue(entry)
   else{
    entry.fresh=false;scene.dismiss(entry.id)

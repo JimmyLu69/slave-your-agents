@@ -1,38 +1,63 @@
+import {tr,currentLanguage,canvasSans,typographyKey} from './language.js'
 import * as T from '/three.module.js'
 
-// The scene is shared by all floors. Only the selected roster and furnishing layout are mounted.
-export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,roomPaint,wall,bounce,ceilingLights,board,seats,doors,enter,updateSigns,free,checkTrip}){
+// Actors and editable furniture use local deck coordinates. Walking and the
+// elevator share stable floor IDs and the same arrival transaction.
+export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,roomPaint,wall,bounce,ceilingLights,board,seats,doors,enter,ride,updateSigns,free,checkTrip,changeLevel,inPrivateOffice,privateLift}){
  const load=(k,fallback)=>{try{return JSON.parse(localStorage.getItem(k))??fallback}catch{return fallback}}
- const floorIDs=load('office-levels',[])
- let current={key:'',num:68,name:'总部'},flight=null
+ const headquarters={key:'',num:68,name:'总部'}
+ let current=headquarters,flight=null
+ const suites=new Map()
  function floors(projects,leaders=[]){
-  projects=[...projects,...leaders]
-  for(const p of projects)if(!floorIDs.includes(p.key))floorIDs.push(p.key)
-  localStorage.setItem('office-levels',JSON.stringify(floorIDs))
-  return [{key:'',num:68,name:'总部'},...projects.map(p=>({...p,num:69+floorIDs.indexOf(p.key)}))]
+  const keys=load('office-levels',[])
+  const list=[...new Map([...projects,...leaders].map(p=>[p.key,p])).values()]
+  const size=keys.length
+  for(const p of list)if(!keys.includes(p.key))keys.push(p.key)
+  if(size!==keys.length)localStorage.setItem('office-levels',JSON.stringify(keys))
+  const result=list.map(p=>({...p,num:69+keys.indexOf(p.key)}))
+  for(const f of result)if(f.owner)suites.set(f.num,f)
+  return [headquarters,...result]
+ }
+ function directory(){
+  const list=floors([...board.projects(),...board.all().map(t=>t.project)])
+  for(const f of suites.values())if(board.get(f.owner))list.push(f)
+  const top=Math.max(69,current.num,...list.map(f=>f.num))
+  const occupied=new Set(list.map(f=>f.num))
+  for(let num=69;num<=top;num++)if(!occupied.has(num))list.push({num,key:'@gallery'+num,name:'空中回廊'})
+  return list.sort((a,b)=>a.num-b.num)
+ }
+ function arrive(f){
+  current=f
+  suite.visible=!!f.owner
+  for(const {rect,w,d} of walls){
+   rect[2]=suite.visible?w:0;rect[3]=suite.visible?d:0
+  }
+  changeLevel(f)
+  board.scope(f.project||f.key,f.owner)
+  install()
+  updateSigns(f)
+ }
+ function cross(num){
+  if(flight||!checkTrip()||staff.exits.length)return false
+  const f=directory().find(f=>f.num===num)
+  if(!f)return false
+  if(f.key!==current.key)arrive(f)
+  return true
  }
  function travel(f){
   if(flight||!checkTrip()||staff.exits.length)throw Error('请先结束会议、离职或设施互动。')
+  if(inPrivateOffice())return privateLift(false,f)
+  if(f.key===current.key)return
   flight=f
   enter()
-  const curtain=document.getElementById('liftTrip')
-  curtain.textContent=current.num+'F　 →　'+f.num+'F　'+f.name
-  curtain.showModal()
-  curtain.oncancel=e=>e.preventDefault()
+  const panel=document.getElementById('liftTrip')
+  panel.textContent=current.num+'F  →  '+f.num+'F   '+f.name
+  panel.showModal()
+  panel.oncancel=e=>e.preventDefault()
   for(const d of doors)d.open=false
-  setTimeout(()=>{
-   current=f
-   suite.visible=!!f.owner
-   for(const {rect,w,d} of walls){
-    rect[2]=suite.visible?w:0;rect[3]=suite.visible?d:0
-   }
-   board.scope(f.project||f.key,f.owner)
-   install()
-   updateSigns(f)
-   curtain.textContent='到达　'+f.num+'F　'+f.name
-   for(const d of doors)d.open=true
-   setTimeout(()=>{flight=null;curtain.close()},600)
-  },780)
+  ride(current.num,f.num,panel,()=>{
+   try{arrive(f)}finally{flight=null;panel.close()}
+  })
  }
  // Physical pieces have the same collision rectangles on the map and in the navigation grid.
  const suite=new T.Group(),walls=[]
@@ -56,14 +81,14 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
  function dashboard(t,name){
   if(!suite.visible||current.owner!==t.id)return
   const team=board.all().filter(x=>x.project.key===t.project.key)
-  const stamp=[name,t.project.key,t.status,t.round,team.length,team.filter(x=>x.busy).length,t.current].join('|')
+  const stamp=[typographyKey(),name,t.project.key,t.status,t.round,team.length,team.filter(x=>x.busy).length,t.current].join('|')
   if(stamp===signature)return
   signature=stamp
   const g=canvas.getContext('2d')
-  g.fillStyle='#142424';g.fillRect(0,0,1200,364)
-  g.fillStyle='#e3c89e';g.font='bold 39px Manrope, Microsoft YaHei';g.fillText('主管   /   '+name+'      ·      '+t.project.name,48,73,1104)
-  g.fillStyle='#f7f4ed';g.font='62px Microsoft YaHei';g.fillText(team.filter(x=>x.busy).length+' / '+team.length+' 工作中      '+t.status,48,187,1104)
-  g.fillStyle='#95cebd';g.font='36px Microsoft YaHei';g.fillText(t.current||t.provider,48,302,1104)
+  g.fillStyle='#1c1c1e';g.fillRect(0,0,1200,364)
+  g.fillStyle='#e3c89e';g.font='600 39px '+canvasSans();g.fillText(tr('主管')+'   /   '+name+'      ·      '+t.project.name,48,73,1104)
+  g.fillStyle='#f7f4ed';g.font='62px '+canvasSans();g.fillText(team.filter(x=>x.busy).length+' / '+team.length+' '+tr('工作中')+'      '+tr(t.status),48,187,1104)
+  g.fillStyle='#b6d8ff';g.font='36px '+canvasSans();g.fillText(t.current||t.provider,48,302,1104)
   map.needsUpdate=true
  }
  const stock=[]
@@ -118,7 +143,17 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
  function allowed(i,v){
   const {x,z,turn}=v,p=stock[i],w=(turn%2?p.d:p.w)/2,d=(turn%2?p.w:p.d)/2
   if(!Number.isFinite(x+z+turn)||!free(x,z,true)||Math.abs(x)+w>24||z-d< -20.5||z+d>12.3)return false
+  if(x-w< -15&&z-d< -15.2)return false
   if(z>1.2&&z<5&&x>12.6&&x<16.6||Math.abs(z+7.5)<.83||Math.abs(z-.13)<.7)return false
+  // Keep the stair, bridge approaches and the slide runout clear even
+  // when restoring furniture saved before the atrium was opened.
+  if(z+d> -10.98&&z-d< -3.66){
+   if([-7.02,5.45].some(a=>Math.abs(x-a)<w+1.1))return false
+   if(Math.abs(x+4.7)<w+1.15||Math.abs(x+15)<w+1.74||Math.abs(x-15.5)<w+1.12)return false
+   if(z-d< -7.4&&z+d> -10.45&&x+w>6.32&&x-w<15.72)return false
+   if(z-d< -4.6&&z+d> -5.32&&x+w> -16&&x-w< -3.4)return false
+   if(x+w>1.6&&x-w<4.33&&z-d< -5.7&&z+d> -7.3)return false
+  }
   if([cam.position,...seats().map(s=>s.actor.position)].some(q=>Math.abs(q.x-x)<w+.43&&Math.abs(q.z-z)<d+.43))return false
   return !limits.some(r=>r!==p.rect&&r[2]&&r[3]&&Math.abs(r[0]-x)<r[2]+w&&Math.abs(r[1]-z)<r[3]+d)
  }
@@ -150,7 +185,7 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
    for(const [text,x,z] of [['中庭',-1,-7.3],['电梯',13.6,4],['老板办公室',17,-18],['休息区',-6,8]])g.fillText(text,x,z)
    for(const t of seats()){
     const p=t.actor.position
-    g.fillStyle='#3b756c';g.fillRect(p.x-.22,p.z-.22,.44,.44)
+    g.fillStyle='#367ccc';g.fillRect(p.x-.22,p.z-.22,.44,.44)
    }
    layout.items.forEach((v,i)=>{
     if(!v)return
@@ -158,7 +193,7 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
     g.fillStyle='#fff';g.fillText(String(i+1),v.x-.2,v.z+.25)
    })
    if(ghost){
-    g.fillStyle=valid(ghost)?'#378967aa':'#bd4332aa'
+    g.fillStyle=valid(ghost)?'#007affaa':'#bd4332aa'
     g.fillRect(ghost.x-.55,ghost.z-.55,1.1,1.1)
    }
    g.restore()
@@ -231,10 +266,13 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
    }
    for(let y=0;y<h;y++)frame.data.set(bytes.subarray((h-y-1)*w*4,(h-y)*w*4),y*w*4)
    screen.getContext('2d').putImageData(frame,0,0)
-   tag.textContent=current.num+'F　'+(t?t.status+'　':'')+new Date().toLocaleTimeString()
+   tag.textContent=current.num+'F　'+(t?t.status+'　':'')+new Date().toLocaleTimeString(currentLanguage())
   }
   return ()=>{capture=null;target.dispose()}
  }
  install()
- return {floors,travel,dashboard,floor:()=>current.key,camera,update:ms=>capture?.(ms),decorate,layout:()=>layout}
+ // PH has its own lift, outside the employee routes and public stairwell.
+ const topFloor=()=>directory().at(-1).num+1
+ return {floors,travel,directory,cross,topFloor,inPrivateOffice,privateLift,level:()=>inPrivateOffice()?topFloor():current.num,
+  dashboard,floor:()=>inPrivateOffice()?'':current.key,camera,update:ms=>capture?.(ms),decorate,layout:()=>layout}
 }

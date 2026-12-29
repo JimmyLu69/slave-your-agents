@@ -1,3 +1,5 @@
+import {tr,currentLanguage,initLanguage,preserveName,ask as confirm} from './language.js'
+await initLanguage()
 const $=id=>document.getElementById(id)
 const remote=location.protocol==='https:',parked=location.pathname==='/park'
 const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n}
@@ -81,8 +83,8 @@ function newTask(){
 function paint(){
  if(!model)return
  const {tasks,providers,projects,flows}=model
- const scopes=new Map(projects.map(p=>[p.key,p.name]))
- for(const t of tasks)scopes.set(t.key,t.project)
+ const scopes=new Map(projects.map(p=>[p.key,preserveName(p.name)]))
+ for(const t of tasks){scopes.set(t.key,preserveName(t.project));preserveName(name(t))}
  const label=key=>{
   const name=scopes.get(key)
   return [...scopes.values()].filter(v=>v===name).length>1?name+' · '+key.slice(0,5):name
@@ -173,18 +175,19 @@ function paint(){
  const meta=el('small',[label(t.key),t.model||t.provider,t.tokens!=null?t.tokens+' tokens':''].filter((v,i)=>v&&!(i===1&&name(t).startsWith(v))).join('  ·  '))
  const state=el('em',statusText(t))
  state.className=['warn','error','running','idle'][priority(t)]
- const heading=el('h2',name(t))
+ const heading=el('h2',''),identityName=el('span',name(t))
+ identityName.translate=false;meta.translate=false;heading.append(identityName)
  heading.append(state)
  identity.append(heading,meta)
  headline.append(badge(t),identity)
  if(!remote)headline.append(button('员工简历',()=>showBoard({key:t.key,person:t.id})))
  detail.replaceChildren(headline)
- if(t.title)detail.append(el('p',t.title))
+ if(t.title){const intro=el('p',t.title);intro.translate=false;detail.append(intro)}
  if(t.background)detail.append(el('p','继续或追加会结束原后台进程并接续同一会话。'))
  for(const a of t.approvals||[]){
   const box=el('section','');box.className='review'
   const decide=action=>{
-   if(confirm(title+'\n'+(action==='allow'?'仅允许本次操作？':'拒绝本次操作？')+'\n'+a.detail))
+   if(window.confirm(title+'\n'+tr(action==='allow'?'仅允许本次操作？':'拒绝本次操作？')+'\n'+a.detail))
     execute({action:'decision',id:t.id,ref:t.ref,text:JSON.stringify({action,key:a.key})})
   }
   box.append(el('b','等待你的授权 · '+a.title),el('pre',a.detail),button('拒绝',()=>decide('deny')))
@@ -201,7 +204,7 @@ function paint(){
  ops.replaceChildren()
  function op(label,action){
   const message=action==='continue'?'向此会话发送「继续干活」':action==='close'?'关闭此会话，后续无法在原会话中追加指令':label
-  const item=button(label,()=>{if(confirm(message+' · '+title+'？'))execute({action,id:t.id,ref:t.ref})})
+  const item=button(label,()=>{if(window.confirm(tr(message)+' · '+title+'?'))execute({action,id:t.id,ref:t.ref})})
   item.dataset.action=action;ops.append(item)
  }
  if(!remote&&t.number&&t.status==='已完成'){
@@ -212,7 +215,8 @@ function paint(){
  if(!t.busy&&t.steer)op('继续','continue')
  if(!t.busy&&!remote&&!t.manual)op('关闭会话','close')
  $('send').hidden=!t.steer
- $('receiver').textContent='发送给 '+name(t)
+ $('receiver').replaceChildren(document.createTextNode('发送给 '),el('bdi',name(t)))
+ $('receiver').lastChild.translate=false
  $('more').placeholder=t.busy?'追加指令或调整方向…':'继续这条会话，补充新要求…'
  $('send').onsubmit=e=>{
   e.preventDefault()

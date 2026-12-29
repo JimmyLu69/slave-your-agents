@@ -70,7 +70,7 @@ function firstTask(){
  office.open(true)
 }
 dialog.addEventListener('keydown',e=>{
- if(e.key!=='Tab'||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||localStorage.officeTour||e.target!==$('exitWelcome'))return
+ if(e.key!=='Tab'||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||localStorage.officeTour||e.target!==$('welcomeTitle'))return
  e.preventDefault();e.stopPropagation()
  if(office)firstTask()
  else pendingTab=true

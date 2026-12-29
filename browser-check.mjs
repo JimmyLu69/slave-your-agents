@@ -108,7 +108,7 @@ try{
  await p.waitForSelector('#keysHelp .menu')
  await p.keyboard.press('Escape')
  await p.click('#map')
- assert(await p.evaluate(()=>document.querySelectorAll('#floorPlan button').length===qa.routes.length))
+ assert(await p.evaluate(()=>document.querySelectorAll('#islands button,#destinations button').length===qa.routes.length))
  assert.equal(await p.locator('#islands button').count(),5)
  await p.click('#hideMap')
  await p.keyboard.press('Tab')

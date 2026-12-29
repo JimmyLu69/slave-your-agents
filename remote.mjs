@@ -57,8 +57,10 @@ export function phone({snapshot,command,test=false}){
     if(s!==session||Date.now()>=s.until||'https://'+req.headers.host!==s.url||
        (test?req.socket.remoteAddress!==ip:!privateIp(req.socket.remoteAddress)))return send(403,{})
     if(req.method==='GET'){
+     if(/^\/fonts\/(?:latin|display|hans|song)\.woff2$/.test(req.url))return send(200,readFileSync(req.url.slice(1)),'font/woff2')
      if(req.url==='/manrope.woff2')return send(200,readFileSync('node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2'),'font/woff2')
-     const file=new Map([['/theme.css',['theme.css','text/css']],['/',['manage.html','text/html']],['/manage.css',['manage.css','text/css']],['/manage.js',['manage.js','text/javascript']]]).get(req.url)
+     if(/^\/locales\/(en|zh-TW|ja|ko|es|pt-BR|fr|de|nl|pl|ar|he)\.json$/.test(req.url))return send(200,readFileSync(req.url.slice(1)),'application/json; charset=utf-8')
+     const file=new Map([['/language.js',['language.js','text/javascript']],['/theme.css',['theme.css','text/css']],['/',['manage.html','text/html']],['/manage.css',['manage.css','text/css']],['/manage.js',['manage.js','text/javascript']]]).get(req.url)
      return file?send(200,readFileSync(file[0],'utf8'),file[1]+'; charset=utf-8'):send(404,{})
     }
     if(req.method!=='POST'||req.headers.origin!==s.url||req.headers['content-type']!=='application/json')return send(403,{})

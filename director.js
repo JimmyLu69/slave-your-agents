@@ -1,5 +1,7 @@
+import {tr,currentLanguage,ask as confirm,requestText as prompt} from './language.js'
 import {weekRanks,morale,account,daily,dayKey,handover,identity,outputOf,promptOf,ready,signal,totals,version} from './company.js'
 import {phaseName} from './task-panel.js'
+import {createBroadcast} from './broadcast.js'
 
 const $=id=>document.getElementById(id)
 function el(tag,text='',cls=''){
@@ -7,7 +9,7 @@ function el(tag,text='',cls=''){
  n.className=cls;n.textContent=text
  return n
 }
-const fmt=n=>n==null?'—':n.toLocaleString('zh-CN')
+const fmt=n=>n==null?'—':n.toLocaleString(currentLanguage())
 const usd=n=>n==null?'—':'$'+n.toFixed(4)
 function field(tag,id,value=''){
  const n=el(tag);n.id=id;n.value=value
@@ -78,7 +80,10 @@ export function director(board,api){
   return refs
  }
  function required(a){const text=a.value.trim();if(!text)throw Error('请先填写内容。');return text}
- function confirmSend(text){return confirm(text+'\n\n会向真实会话发送指令，可能修改项目或消耗额度。')}
+ function confirmSend(text,literal=false){
+  const [label,...lines]=text.split('\n')
+  return window.confirm((literal?text:[tr(label),...lines].join('\n'))+'\n\n'+tr('会向真实会话发送指令，可能修改项目或消耗额度。'))
+ }
  function updateBook(){
   const now=Date.now(),today=dayKey(now)
   let changed=false
@@ -178,7 +183,7 @@ export function director(board,api){
    if(previous?.job===j&&previous.signature===signature){next.set(j.id,previous);continue}
    const completed=j.lines.filter(l=>l.state==='已完成').length
    const state=j.cancel?'已停止后续派发':j.status||(board.connected()?'后台执行中':'重新连接中')
-   const row=line(el('strong',j.project+'　·　'+pages[j.mode]),el('small',new Date(j.startedAt).toLocaleTimeString()+'　'+completed+' / '+j.total+'　'+state))
+   const row=line(el('strong',j.project+'　·　'+pages[j.mode]),el('small',new Date(j.startedAt).toLocaleTimeString(currentLanguage())+'　'+completed+' / '+j.total+'　'+state))
    const live=j.lines.filter(l=>!l.endedAt&&j.running)
    const status=el('p',j.goal.slice(0,165),'coExcerpt')
    const card=block(row,status);card.dataset.job=j.id;card.dataset.state=j.running?'running':'ended'
@@ -207,7 +212,7 @@ export function director(board,api){
    let node=card
    if(collapsed){
     node=el('details');node.open=!!previous?.node.open
-    node.append(el('summary',j.project+' · '+pages[j.mode]+' · '+new Date(j.startedAt).toLocaleString()+' · '+state),card)
+    node.append(el('summary',j.project+' · '+pages[j.mode]+' · '+new Date(j.startedAt).toLocaleString(currentLanguage())+' · '+state),card)
    }
    next.set(j.id,{job:j,node,signature})
   }
@@ -385,38 +390,11 @@ export function director(board,api){
    if(!rows.length)table.append(el('p','当天没有用量记录。'))
   }
  }
+ const draft={value:''}
  function radio(){
-  const list=el('div','','coOptions'),text=area('coBroadcast','输入广播内容，或点麦克风进行本地听写。'),output=el('div')
-  const receivers=all().filter(t=>(t.number||t.control)&&!t.worker&&!t.stopOnly&&!t.departing&&t.canSteer!==false&&t.mode!=='background'&&t.status==='工作中'||ready(t)&&t.mode!=='background')
-  const entries=receivers.map(t=>{
-   const i=field('input','',t.id);i.type='checkbox'
-   list.append(label(taskName(t)+' / '+t.project.name+' / '+t.status,i))
-   return {i,ref:identity(t)}
-  })
-  const mic=action('麦克风',async()=>{
-   const Speech=window.SpeechRecognition||window.webkitSpeechRecognition
-   if(!Speech||!('processLocally' in Speech.prototype))throw Error('此浏览器不支持离线听写，可使用系统听写或键盘输入。')
-   const rec=new Speech();rec.processLocally=true;rec.lang='zh-CN'
-   rec.onresult=e=>{text.value+=e.results[0][0].transcript;note('听写已填入，请核对后发送。')}
-   rec.onerror=()=>note('本地听写不可用，请检查语言包和麦克风权限。')
-   clean=()=>rec.abort()
-   rec.start();note('正在听写，不会自动发送。')
-  })
-  body.append(el('p','按项目选择收件人。排除只读和需要重启进程的会话，运行中的员工可能收到追加指令或排队任务。','coHint'),
-   line(action('全选',()=>entries.forEach(e=>e.i.checked=true)),action('清空',()=>entries.forEach(e=>e.i.checked=false)),mic),list,text,
-   action('发送广播',async()=>{
-    const msg=required(text),selected=entries.filter(e=>e.i.checked)
-    if(!selected.length)throw Error('请勾选收件人')
-    if(!confirmSend('广播给 '+selected.length+' 人\n'+selected.map(e=>e.i.parentElement.textContent).join('\n')+'\n'+msg))return
-    output.replaceChildren()
-    for(const {i,ref} of selected){
-     const t=board.get(ref.id)
-     const status=el('p',i.parentElement.textContent+'　');output.append(status)
-     if(!t||version(t)!==ref.stamp){status.append('状态已变化，已跳过');continue}
-     try{await board.send('steer',ref.id,msg);i.checked=false;status.append('已提交')}
-     catch(e){status.append(e.message)}
-    }
-   },'ink'),output)
+  const session=createBroadcast({body,board,all,confirmSend,draft})
+  clean=session.close
+  paint=session.paint
  }
  function interview(){
   const agents=Object.keys(board.sources()).filter(p=>board.sources()[p])
@@ -435,7 +413,7 @@ export function director(board,api){
   const draw=()=>{
    list.replaceChildren()
    for(const batch of book.interviews.filter(b=>b.key===key)){
-    list.append(el('h3',new Date(batch.time).toLocaleString()+' · '+(batch.winner?'已录用 '+batch.winner:'面试中')))
+    list.append(el('h3',new Date(batch.time).toLocaleString(currentLanguage())+' · '+(batch.winner?'已录用 '+batch.winner:'面试中')))
     for(const row of batch.rows){
      const t=board.get(row.id)
      const header=line(el('strong',row.name+' / '+(t?.model||row.provider)),el('small',row.error||t?.status||'已离线'))
@@ -494,7 +472,7 @@ export function director(board,api){
    for(const a of t.approvals||[]){
     const decide=async mode=>{
      check()
-     if(confirm((mode==='allow'?'仅允许这一次操作':'拒绝请求')+'\n'+taskName(t)+'\n'+a.detail))await board.send('decision',t.id,JSON.stringify({key:a.key,action:mode}))
+     if(window.confirm(tr(mode==='allow'?'仅允许这一次操作':'拒绝请求')+'\n'+taskName(t)+'\n'+a.detail))await board.send('decision',t.id,JSON.stringify({key:a.key,action:mode}))
     }
     const row=line(action('拒绝',()=>decide('deny')))
     if(a.allow)row.append(action('允许一次',()=>decide('allow'),'ink'))
@@ -630,19 +608,28 @@ export function director(board,api){
   }
  }
  function floors(){
-  const list=suites()
-  body.append(el('p','68F 为全员总部，每个项目另有独立楼层。到电梯内按 E 选层。装饰按楼层保存，切换楼层不会中断会话。','coHint'))
+  suites()
+  const list=api.directory()
+  const upstairs=api.inPrivateOffice()
+  body.append(block(line(el('strong',list.at(-1).num+1+'F　老板私人楼层'),el('small','全景办公室 · 公司指挥中心'),
+   action(upstairs?'返回办公区':'乘私人电梯',()=>{dialog.close();api.privateLift(!upstairs)},'ink'))))
+  body.append(el('p','68F 为总部。东侧观光电梯可直达项目层，西侧旋转楼梯可逐层步行。装饰按楼层保存，切换楼层不会中断会话。','coHint'))
   body.append(line(el('strong','空中会所'),...api.destinations.map(d=>action(d.name,()=>{dialog.close();d.go()}))))
   for(const f of list){
    const ts=board.all().filter(t=>f.owner?t.id===f.owner:!f.key||f.key===t.project.key)
    body.append(block(line(el('strong',f.num+'F　'+f.name),el('small',ts.length+' 人 · '+ts.filter(t=>t.busy).length+' 人工作中'),
-    action(api.floor()===f.key?'当前楼层':'乘电梯',()=>{
-     if(api.floor()===f.key)return
+    action(!upstairs&&api.floor()===f.key?'当前楼层':'乘电梯',()=>{
+     if(!upstairs&&api.floor()===f.key)return
      api.travel(f);dialog.close()
-    },api.floor()===f.key?'':'ink'))))
+    },!upstairs&&api.floor()===f.key?'':'ink'))))
   }
  }
  function decor(){
+  if(api.inPrivateOffice()){
+   body.append(el('p','顶层指挥中心采用固定陈设。乘私人电梯返回办公区后，可编辑对应的项目楼层。','coHint'),
+    action('选择办公楼层',()=>show('lift','')))
+   return
+  }
   const map=el('canvas','','coMap');map.width=920;map.height=610
   const scene=api.decorate(map,note)
   const target=pick('coItem',scene.items)
@@ -700,6 +687,7 @@ export function director(board,api){
  $('coExit').onclick=()=>dialog.close()
  dialog.onclose=()=>{clean();clean=paint=()=>{};save()}
  $('coRunning').onclick=()=>show('overview','')
+ for(const trigger of document.querySelectorAll('[data-broadcast]'))trigger.onclick=()=>show('radio','')
  $('coOpen').onclick=$('coMenu').onclick=()=>show('overview',api.floor())
  $('coMobile').onclick=()=>show('phone',api.floor())
  return {show,sync,transfer(id){chosen=id;show('handoff',board.get(id)?.project.key)}}

@@ -1,5 +1,6 @@
+import {currentLanguage,ask as confirm} from './language.js'
 // Snapshot design and preferences only. Never persist a task, command or pairing token here.
-const fixed=new Set(['officeMusic','officeSky','officeAmbience','officeBlinds','officeQuality','officeFrameRate',
+const fixed=new Set(['officeMusic','officeSky','officeAmbience','officeBlinds','officeQuality','officeFrameRate','officeLanguage','officeTypeface',
  'staffBadgeMode','officeFPS','officeDeskStyles','office-levels','officeTour'])
 const accepted=k=>fixed.has(k)||k.startsWith('office-decor:')||k.startsWith('office-staff:')
 const record=v=>v&&typeof v==='object'&&!Array.isArray(v)
@@ -72,11 +73,11 @@ export function designs({node,button,body,run,group}){
  function draw(){
   body.replaceChildren(node('h3','办公室存档'),node('p','按楼层保留装修、家具坐标和朝向、工位样式、员工造型与偏好。员工按会话 ID 匹配，不恢复进程或聊天记录。'),
    group(input,button('保存当前',()=>{
-    const name=input.value.trim()||new Date().toLocaleString()
+    const name=input.value.trim()||new Date().toLocaleString(currentLanguage())
     if(list().some(s=>s.name===name)&&!confirm('覆盖同名存档？'))return
     saveDesign(name);input.value='';draw()
    }),button('导入',()=>file.click()),file))
-  for(const [i,s] of list().entries())body.append(group(node('strong',s.name),node('small',new Date(s.at).toLocaleString()),
+  for(const [i,s] of list().entries())body.append(group(node('strong',s.name),node('small',new Date(s.at).toLocaleString(currentLanguage())),
    button('恢复',()=>load(s)),button('导出',()=>download(s)),button('删除',()=>{
     if(!confirm('删除「'+s.name+'」？'))return
     localStorage.setItem(slots,JSON.stringify(list().filter((_,n)=>n!==i)));draw()

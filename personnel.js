@@ -1,3 +1,4 @@
+import {currentLanguage} from './language.js'
 // The roster is a view of the session directory, never a separate population.
 export function personnel(board,scene){
  const $=id=>document.getElementById(id)
@@ -17,7 +18,7 @@ export function personnel(board,scene){
  const display=t=>[board.who(t)||t.hireName||t.provider,t.provider,t.number?'#'+t.number:t.ref||'外部'].join('  ·  ')
  const task=t=>t.current||t.title||t.messages?.findLast(m=>m.role==='user')?.text||''
  const version=t=>t.round||t.version||t.turnKey
- const fmt=n=>n==null?'—':n.toLocaleString('zh-CN')
+ const fmt=n=>n==null?'—':n.toLocaleString(currentLanguage())
  let tab='review',signature='',sending=false
  function fill(select,items,preferred){
   const prev=preferred||select.value
@@ -72,7 +73,7 @@ export function personnel(board,scene){
    if(t.number)ops.append(action('简历',()=>window.dispatchEvent(new CustomEvent('office-projects',{detail:{key:t.project.key,person:t.id}}))))
    if(history){
     if(!t.number)ops.append(action('重新接入',()=>{board.detach(t.id,false);show('review')}))
-    else ops.append(cell('small',new Date(t.endedAt).toLocaleString('zh-CN')))
+    else ops.append(cell('small',new Date(t.endedAt).toLocaleString(currentLanguage())))
    }else{
     ops.append(action('会话',()=>{dialog.close();scene.show(t.id)}),action('巡视',()=>{
      const error=scene.visit(t.id)

@@ -1,6 +1,7 @@
-<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Slave Your Agents</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Slave Your Agents</title>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/office.css">
+<link rel="stylesheet" href="/workbench.css">
 <div id="ammo" hidden><b></b><small></small></div>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <defs>
@@ -65,6 +66,10 @@
 <div><kbd>E</kbd>互动</div><div><kbd>V</kbd>切换视角</div><div><kbd>N</kbd>员工标识</div><div><kbd>H</kbd><span id="watchKey">看手</span></div><div><kbd>R</kbd><span id="resetKey">归位</span></div>
 <div><kbd>J</kbd>查看提醒</div><div><kbd>Tab</kbd>工作台</div><div><kbd>Esc</kbd>释放鼠标</div>
 <div><kbd>Q</kbd>轻推空椅或摆件 / 收起装备</div>
+<div><kbd>F8</kbd>全员广播</div>
+<div><kbd>X</kbd>搬起或放下显示器</div>
+<div><kbd>[　]</kbd>调整空工位桌高</div>
+<div><kbd>Backspace</kbd>修复附近工位</div>
 <small>单击场景后，移动鼠标转动视角。</small></div></details>
 </footer>
 <section id="beltPanel" aria-label="跑步机调速" hidden>
@@ -83,14 +88,14 @@
 <div class="menu">
 <div class="menuColumn"><div class="menuSection">团队与协作</div>
 <button id="coMenu"><span id="coBadge">公司运营</span><kbd>O</kbd></button><button id="coMobile">工作手机<kbd>P</kbd></button><button id="staffOffice">招聘与考核<kbd>K</kbd></button>
-<button id="showWall">项目进度墙</button>
+<button id="showWall">项目进度墙</button><button data-broadcast>全员广播<kbd>F8</kbd></button>
 <div class="menuSection">办公室布置</div>
 <button id="styleDesk">办公桌样式<kbd>B</kbd></button>
 <button id="customStaff">员工与摆件</button>
 <button id="atmosphere">天气与声场</button>
 <button id="vinylOpen">黑胶唱片机</button>
 </div><div class="menuColumn"><div class="menuSection">系统与显示</div>
-<button id="liteMode">纯管理模式</button><button id="systemMenu">性能与系统</button>
+<select data-language aria-label="Language · 语言"></select><button id="liteMode">纯管理模式</button><button id="systemMenu">性能与系统</button>
 <button id="connectionHelp">接入诊断</button>
 <button id="graphics" title="点击切换画质">画质 · 中</button>
 <button id="frameRate">帧率 · 均衡</button>
@@ -104,6 +109,10 @@
 <div class="floorTitle"><div><small>MANHATTAN &nbsp; / &nbsp; 68 F</small><h2>楼层导航</h2></div><svg class="skyline" viewBox="0 0 480 100" aria-hidden="true"><use href="#city"/></svg><button id="hideMap" aria-label="关闭导航"><svg aria-hidden="true" class="ico"><use href="#i-close"/></svg></button></div>
 <div id="floorPlan"><div class="floorCaption">项目工位 <span>每组六席，按项目增减</span></div>
 <div id="islands"></div><div id="destinations"></div>
+<div class="excursions"><strong>跨层活动</strong>
+<select aria-label="员工" id="excursionWho"></select>
+<select aria-label="活动" id="excursionKind"><option value="stairs">走旋转楼梯</option><option value="lift">乘观光电梯</option><option value="slide">玩滑梯</option><option value="visit">拜访项目组</option><option value="meet">跨层碰面</option><option value="coffee">去喝咖啡</option></select>
+<button type="button" id="excursionStart">安排活动</button><span id="excursionState"></span></div>
 <div class="mapKey"><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg><span id="youAreHere"></span><span>点击地点前往</span><kbd>Esc</kbd>关闭</div></div>
 </section>
 <section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
@@ -114,10 +123,10 @@
 <button id="boardProjects"><svg class="ico" aria-hidden="true"><use href="#i-board"/></svg>任务看板</button><button id="openOps">审批与异常</button>
 <details id="deskMore" class="pop"><summary>更多操作 <span aria-hidden="true">⌄</span></summary>
 <div class="boardMenu">
-<button id="openPeople">招聘与考核</button>
+<select data-language aria-label="Language · 语言"></select><button id="openPeople">招聘与考核</button>
 <button id="openBrief">项目会议</button>
 <button id="openPlan">工位与屏幕</button>
-<button id="coOpen">公司运营</button>
+<button data-broadcast>全员广播</button><button id="coOpen">公司运营</button>
 </div></details>
 <button data-meeting><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg><span>全员会议</span><kbd>G</kbd></button>
 <button id="deskLight" aria-pressed="true">关台灯</button><button id="standUp" hidden>起身</button>
@@ -243,10 +252,10 @@
 </dialog>
 <dialog id="playback" aria-label="本机试玩"><div class="bar"><strong id="playTitle"></strong><small id="playHint">若项目禁止嵌入，请在新标签页打开</small><button id="reloadBuild">重新加载</button><button id="separateBuild">新标签页打开</button><button id="exitBuild">返回办公室</button></div><iframe title="项目试玩" sandbox="allow-scripts allow-pointer-lock" referrerpolicy="no-referrer"></iframe></dialog>
 <dialog id="welcome" class="studioDialog" aria-labelledby="welcomeTitle">
-<div class="studioBar"><svg class="brand" aria-hidden="true"><use href="#brand"/></svg><strong>Slave Your Agents</strong><button id="exitWelcome" aria-label="关闭引导">×</button></div>
+<div class="welcomeArt" aria-hidden="true"><div><svg class="brand"><use href="#brand"/></svg><strong>Slave Your Agents</strong></div><span dir="ltr">MANHATTAN<span>68F</span></span></div>
+<div class="studioBar"><select data-language aria-label="Language · 语言"></select><button id="exitWelcome" aria-label="关闭引导"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
 <section>
-<div class="welcomeArt" aria-hidden="true"><svg viewBox="0 0 480 100"><circle cx="307" cy="43" r="30" fill="#f2c099"/><use href="#city"/></svg></div>
-<h2 id="welcomeTitle">欢迎来到办公室</h2>
+<h2 id="welcomeTitle" tabindex="-1" autofocus>欢迎来到办公室</h2>
 <p id="startHints">每位员工对应一条真实的 Agent 会话。</p>
 <div class="choosePath">
 <button id="enterOffice"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg><b>进入 3D 办公室</b><span>WASD 移动 · E 互动 · Tab 工作台</span><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg></button>
@@ -260,6 +269,6 @@
 <small>这里只检测工具，不验证登录状态，也不会派发任务。</small></details>
 <p class="liveTip">命中员工将尝试发送「继续干活」，可能扣费或改动文件。</p>
 </section>
-<div class="welcomeFoot"><button id="welcomeLite">纯管理模式 →</button><span>不加载 3D，适合后台办公</span></div>
+<div class="welcomeFoot"><button id="welcomeLite"><svg class="ico" aria-hidden="true"><use href="#i-board"/></svg>纯管理模式</button><span>不加载 3D，适合后台办公</span></div>
 </dialog>
 <script type="module" src="/boot.js" data-office="/room.js"></script></html>

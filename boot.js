@@ -1,3 +1,5 @@
+import {initLanguage} from './language.js'
+await initLanguage()
 if(location.hash==='#office-window')sessionStorage.trayWindow='1'
 if(localStorage.officeMode==='manage')location.replace('/manage')
 else{

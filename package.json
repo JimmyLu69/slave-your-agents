@@ -1,7 +1,7 @@
 {
   "name": "slave-your-agents",
-  "version": "1.3.0",
-  "description": "Manage local Codex, Claude Code, Antigravity and DeepSeek sessions in a 3D office or lightweight dashboard. Assign tasks, review code and play the web and Windows games your agents build.",
+  "version": "1.4.0",
+  "description": "Manage local Codex, Claude Code, Antigravity and DeepSeek sessions in a 3D office or lightweight dashboard. Broadcast tasks, review changes and try the games your agents build. Available in 13 languages.",
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",
@@ -9,6 +9,13 @@
     "test:wall": "node wall-check.mjs",
     "test:live": "node live-check.mjs",
     "test:browser": "node browser-check.mjs",
+    "test:atrium": "node atrium-check.mjs",
+    "test:language": "node language-check.mjs",
+    "test:behavior": "node behavior-check.mjs",
+    "test:props": "node props-check.mjs",
+    "test:penthouse": "node penthouse-check.mjs",
+    "test:broadcast": "node broadcast-check.mjs",
+    "test:circulation": "node circulation-check.mjs",
     "test:portrait": "node portrait-check.mjs",
     "test:projects": "node projects-check.mjs",
     "test:control": "node control-check.mjs",

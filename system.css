@@ -1,30 +1,112 @@
-#syFPS:not([hidden]){position:fixed;bottom:20px;right:22px;background:#182520d9;color:#f7f7f3;font:600 13px/1.5 Consolas,monospace;padding:5px 10px;border-radius:6px;pointer-events:none;z-index:11}
-@media(max-width:920px){#syFPS:not([hidden]){bottom:88px;right:12px}}
-#sySystem{margin:auto;position:fixed;inset:0;width:min(94vw,680px);height:fit-content;max-height:86vh;overflow:auto;padding:24px;color:#232a24;background:#fcfcf8;border:1px solid #d2d7d0;border-radius:15px;font:14px/1.6 var(--sans);box-shadow:0 22px 66px #10181032;text-align:left;box-sizing:border-box}
-#sySystem::backdrop{background:#14231f5c}
-#sySystem h2{font-size:22px;letter-spacing:0;margin:0}
-#sySystem h3{font-size:16px;color:inherit;margin:16px 0 6px}
-#sySystem p{color:#59675f;margin:10px 0}
-#sySystem button,#sySystem input,#sySystem select{font:inherit;background:white;border:1px solid #cdd3ca;color:#25332b;padding:7px 12px;border-radius:7px;cursor:pointer;display:inline-block;width:auto;margin:0;min-height:0}
+#syFPS:not([hidden]){
+  position:fixed;inset-block-end:20px;inset-inline-end:22px;z-index:11;pointer-events:none;
+  padding:5px 10px;border-radius:8px;background:#1d1d1fd9;color:white;
+  font:550 13px/1.5 var(--sans);font-variant-numeric:tabular-nums;
+}
+#sySystem{
+  --rail:184px;--pad:28px;
+  --fade:linear-gradient(to right,var(--mist) var(--rail),var(--paper) var(--rail));
+  margin:auto;position:fixed;inset:0;box-sizing:border-box;
+  width:min(94vw,912px);height:min(86dvh,630px);max-height:100dvh;max-width:100vw;
+  overflow:hidden;padding:0;border:none;border-radius:19px;
+  color:var(--ink);background:var(--fade);box-shadow:var(--lift);
+  text-align:start;font:400 14px/1.55 var(--sans);font-variant-numeric:tabular-nums;
+  grid-template-columns:var(--rail) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;
+}
+#sySystem:dir(rtl){--fade:linear-gradient(to left,var(--mist) var(--rail),var(--paper) var(--rail))}
+#sySystem[open]{display:grid}
+#sySystem::backdrop{background:#10121a52;backdrop-filter:blur(5px)}
+#sySystem *{box-sizing:border-box;min-inline-size:0;overflow-wrap:anywhere}
 #sySystem [hidden]{display:none!important}
-#sySystem input[type=checkbox]{vertical-align:middle}
-#sySystem button:disabled{opacity:.55}
-#sySystem button:hover{background:#f0f2ec}
-#sySystem .syRow,#sySystem .syTabs{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-bottom:12px}
-#sySystem .syRow>*:first-child{margin-right:auto}
-#sySystem .syTabs{border-bottom:1px solid #d6dbd4;margin:12px 0 20px;gap:4px}
-#sySystem .syTabs button{border:0;background:none;border-radius:0;border-bottom:2px solid transparent}
-#sySystem .syTabs .on{border-color:#115d46;color:#115d46;font-weight:bold}
-#sySystem small{font:12px/1.6 "Segoe UI",sans-serif;letter-spacing:.03em;color:#65766c}
-#sySystem .syMeters{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-#sySystem .syMeters div{background:#eaf0e9;border-radius:8px;padding:12px}
-#sySystem .syMeters strong{display:block;color:#144d3d;font-size:20px}
-#sySystem table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums;margin:18px auto}
-#sySystem :is(td,th){padding:8px 5px;border-bottom:1px solid #dce1d9}
-#sySystem :is(td,th):first-child{text-align:left}
-#sySystem th{font-weight:500;color:#576055}
-#sySystem a{color:#145943;text-decoration:underline;margin-right:16px}
-#sySystem canvas{display:block;position:static;width:196px;height:196px;pointer-events:none}
-#sySystem code{display:block;overflow-wrap:anywhere}
-#sySystem output{color:#9d4528}
-@media(max-width:560px){#sySystem{padding:14px}#sySystem .syMeters{grid-template-columns:repeat(2,1fr)}#sySystem .syTabs button{padding:8px 5px}}
+#sySystem .syRow{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-block:14px}
+#sySystem .syRow>*:first-child{margin-inline-end:auto}
+#sySystem>.syRow{grid-column:1/-1;display:grid;grid-template-columns:var(--rail) auto;gap:0;margin:0;padding-block:21px 12px;padding-inline-end:var(--pad)}
+#sySystem h2{font-size:21px;line-height:1.25;margin:0;color:var(--ink)}
+#sySystem>.syRow h2{padding-inline:23px 10px}
+#sySystem h3{font-size:17px;line-height:1.4;color:var(--ink);margin-block:28px 8px}
+#sySystem h3:first-child{margin-block-start:0}
+#sySystem p{color:var(--muted);margin-block:10px 16px;max-inline-size:76ch;line-height:1.6}
+#sySystem small{font:450 13px/1.5 var(--sans);letter-spacing:0;color:var(--muted)}
+#sySystem :is(button,input,select){
+  font:500 14px/1.42 var(--sans);background:var(--paper);color:var(--ink);
+  border:none;box-shadow:var(--control);padding:7px 13px;border-radius:8px;
+  cursor:pointer;display:inline-block;width:auto;max-width:100%;margin:0;min-height:34px;
+  white-space:normal;filter:none;
+}
+#sySystem :is(select,input){border:1px solid var(--line);font-weight:400;box-shadow:none}
+#sySystem input:not([type]){flex:1 1 14ch;cursor:text}
+#sySystem input[type=checkbox]{height:16px;width:16px;min-height:0;vertical-align:middle;accent-color:var(--accent);padding:0;margin-inline-end:4px}
+#sySystem label{cursor:pointer}
+#sySystem button:disabled{opacity:.55;cursor:default}
+#sySystem :is(button,select):hover:enabled{background:#eeeef1}
+#sySystem :is(button,select,input):focus-visible{outline:3px solid #0066cc4d;outline-offset:1px}
+#sySystem>.syRow button{justify-self:end;background:var(--mist);font-weight:550;box-shadow:none}
+#sySystem>.syRow button:hover{background:#e8e8ed}
+#sySystem .syTabs{
+  display:flex;flex-direction:column;gap:4px;padding:10px 12px 18px;
+  grid-column:1;grid-row:2/-1;overflow:auto;scrollbar-width:thin;
+}
+#sySystem .syTabs button{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;flex:none;text-align:start;
+  min-height:40px;box-shadow:none;background:transparent;
+}
+#sySystem .syTabs button:hover{background:#1d1d1f0a}
+#sySystem .syTabs button.on{background:#0066cc14;color:var(--accent);font-weight:620}
+#sySystem .syTabs button::before{content:"";display:block;flex:none;width:18px;height:18px;background:currentColor}
+#sySystem .syTabs button:nth-child(1)::before{clip-path:polygon(0 47%,21% 47%,36% 8%,55% 72%,68% 29%,78% 47%,100% 47%,100% 55%,73% 55%,70% 49%,55% 100%,36% 33%,27% 55%,0 55%)}
+#sySystem .syTabs button:nth-child(2)::before{clip-path:path(evenodd,"M1 3H4a2.6 2.6 0 0 1 5 0H17V4.5H9a2.6 2.6 0 0 1-5 0H1ZM6.5 2.5a1.25 1.25 0 1 1-.01 0ZM1 8.25H9a2.6 2.6 0 0 1 5 0H17V9.75H14a2.6 2.6 0 0 1-5 0H1ZM11.5 7.75a1.25 1.25 0 1 1-.01 0ZM1 13.5H4a2.6 2.6 0 0 1 5 0H17V15H9a2.6 2.6 0 0 1-5 0H1ZM6.5 13a1.25 1.25 0 1 1-.01 0Z")}
+#sySystem .syTabs button:nth-child(3)::before{clip-path:path(evenodd,"M6 0H12Q15 0 15 3V15Q15 18 12 18H6Q3 18 3 15V3Q3 0 6 0ZM6 1.5H12Q13.5 1.5 13.5 3V15Q13.5 16.5 12 16.5H6Q4.5 16.5 4.5 15V3Q4.5 1.5 6 1.5ZM7 13.5H11V15H7Z")}
+#sySystem .syTabs button:nth-child(4)::before{clip-path:path(evenodd,"M1 2H17V7H16V16H2V7H1ZM2.5 3.5H15.5V5.5H2.5ZM3.5 7H14.5V14.5H3.5ZM7 9H11V10.5H7Z")}
+#sySystem>section{grid-row:2;grid-column:2;min-block-size:0;overflow:auto;overscroll-behavior:contain;padding:14px var(--pad) 28px;scrollbar-width:thin}
+#sySystem section .syRow:has(select) button,#sySystem section .syRow:has(input:not([type])) button:first-of-type,#sySystem h3+.syRow>button:only-child{background:var(--accent);color:#fff;box-shadow:none}
+#sySystem section .syRow:has(select) button:hover,#sySystem section .syRow:has(input:not([type])) button:first-of-type:hover,#sySystem h3+.syRow>button:only-child:hover{background:var(--deep)}
+#sySystem .syRow:has(strong+small){gap:6px 12px;margin:0;padding-block:9px}
+#sySystem .syRow:has(strong+small) button{background:transparent;box-shadow:none;color:var(--accent);padding-inline:5px}
+#sySystem .syRow:has(strong+small) button:hover{background:var(--mist)}
+#sySystem .syRow:has(strong+small) button:last-child{color:var(--danger)}
+#sySystem .syMeters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-block:0 24px}
+#sySystem .syMeters strong{display:block;margin-block-start:6px;color:var(--ink);font:625 clamp(22px,2.5vw,29px)/1.25 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#sySystem table{width:100%;border-collapse:separate;border-spacing:0;text-align:end;font-variant-numeric:tabular-nums;margin-block:14px}
+#sySystem :is(td,th){padding:10px 12px}
+#sySystem :is(td,th):first-child{text-align:start;border-start-start-radius:8px;border-end-start-radius:8px}
+#sySystem :is(td,th):last-child{border-start-end-radius:8px;border-end-end-radius:8px}
+#sySystem td:not(:first-child){white-space:nowrap}
+#sySystem th{font-weight:550;font-size:13px;background:var(--mist);color:var(--muted)}
+#sySystem tr:hover td{background:var(--mist)}
+#sySystem table+p{font-size:13px;margin-block:16px 24px}
+#sySystem a{color:var(--accent);text-decoration:none;margin-inline-end:16px}
+#sySystem a:hover{text-decoration:underline}
+#sySystem canvas{display:block;position:static;width:min(196px,100%);height:auto;aspect-ratio:1;pointer-events:none}
+#sySystem .syRow:has(canvas){gap:28px}
+#sySystem .syRow canvas+div{flex:1 1 18ch}
+#sySystem .syRow canvas+div h2{font-size:28px;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+#sySystem code{display:block;overflow-wrap:anywhere;background:var(--mist);padding:12px;border-radius:9px}
+#sySystem output{grid-column:2;grid-row:3;display:block;color:var(--danger);padding:12px var(--pad);max-height:18dvh;overflow:auto}
+#sySystem output:empty{display:none}
+@media(max-width:920px){#syFPS:not([hidden]){inset-block-end:88px;inset-inline-end:12px}}
+@media(max-width:830px){
+  #sySystem{--rail:0px;--pad:20px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}
+  #sySystem>.syRow{padding:15px var(--pad) 12px;grid-template-columns:1fr auto}
+  #sySystem>.syRow h2{padding:0}
+  #sySystem .syTabs{grid-column:1;grid-row:2;flex-direction:row;flex-wrap:wrap;max-height:25dvh;background:var(--mist);padding:6px var(--pad)}
+  #sySystem .syTabs button{min-height:36px;padding:7px 10px}
+  #sySystem .syTabs button::before{display:none}
+  #sySystem>section{grid-row:3;grid-column:1;padding-block-start:20px}
+  #sySystem output{grid-column:1;grid-row:4}
+}
+@media(max-width:570px){
+  #sySystem{--pad:16px;width:100vw;height:100dvh;border-radius:0}
+  #sySystem .syTabs{padding-inline:10px}
+  #sySystem .syTabs button{font-size:13px;padding-inline:8px}
+  #sySystem .syMeters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #sySystem :is(td,th){padding:9px 5px;font-size:13px}
+  #sySystem .syRow:has(strong+small) strong{flex-basis:100%}
+  #sySystem .syRow:has(strong+small) small{margin-inline-end:auto}
+}
+@media(max-height:430px){
+  #sySystem{height:100dvh;overflow:auto;grid-template-rows:auto auto auto auto}
+  #sySystem>section{overflow:visible}
+}
+@media(pointer:coarse){
+  #sySystem :is(button,select,input:not([type=checkbox])){min-height:42px}
+}

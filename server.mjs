@@ -4,6 +4,7 @@ import {mkdirSync,existsSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
 import {nativeGames,nativeCover,nativeStatus,startNativeGame,refreshExports} from './native-wall.mjs'
 import {media} from './media.mjs'
+import {dictate} from './dictation.mjs'
 import {directory,projectRoot} from './activity.mjs'
 import {office} from './sessions.mjs'
 import {workflows} from './workflow.mjs'
@@ -19,18 +20,19 @@ process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 const port=Number(process.env.SYA_PORT||4322), host='127.0.0.1:'+port, url='http://'+host
 if(!process.argv.some(a=>a.startsWith('--project=')))mkdirSync('studio',{recursive:true})
 const cwd=realpathSync(resolve(process.argv.find(a=>a.startsWith('--project='))?.slice(10)||'studio'))
-const files={'/':'index.html','/office.css':'office.css','/room.js':'room.js','/three.module.js':'node_modules/three/build/three.module.js','/three.core.js':'node_modules/three/build/three.core.js'}
+const files={'/language.js':'language.js','/':'index.html','/office.css':'office.css','/room.js':'room.js','/three.module.js':'node_modules/three/build/three.module.js','/three.core.js':'node_modules/three/build/three.core.js'}
+for(const code of 'en zh-TW ja ko es pt-BR fr de nl pl ar he'.split(' '))files['/locales/'+code+'.json']='locales/'+code+'.json'
 const modules={'/Reflector.js':'objects/Reflector.js','/GLTFLoader.js':'loaders/GLTFLoader.js','/utils/BufferGeometryUtils.js':'utils/BufferGeometryUtils.js','/SkeletonUtils.js':'utils/SkeletonUtils.js'}
 const types={css:'text/css;charset=utf-8',wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
 for(const f of ["herringbone_parquetDiffuse.jpg","herringbone_parquetnor_gl.jpg","terrazzo_tilesDiffuse.jpg","terrazzo_tilesnor_gl.jpg","white_oak_veneerDiffuse.jpg","white_oak_veneernor_gl.jpg","manhattan.jpg","view9.jpg","view117.jpg","view28.jpg","view81.jpg","view70.jpg","view119.jpg","left.glb","right.glb","motion.json"])files['/assets/'+f]='assets/'+f
-for(const file of ['theme.css','projects.js','projects.css','boot.js','manage.js','manage.css','system.js','system.css','saves.js'])files['/'+file]=file
+for(const file of ['theme.css','workbench.css','projects.js','projects.css','boot.js','manage.js','manage.css','system.js','system.css','saves.js'])files['/'+file]=file
 files['/manage']=files['/park']='manage.html'
 files['/qr.js']='node_modules/qrcode-generator/dist/qrcode.mjs'
 files['/performance.js']='performance.js'
 files['/welcome.js']='welcome.js'
 files['/wardrobe.js']='wardrobe.js'
 for(const f of ['portrait-man.glb', 'portrait-woman.glb', 'office-profiles.bin', 'driver.jpg', 'office-wardrobe.bin'])files['/assets/'+f]='assets/'+f
-for(const file of ['personnel.js','company.js','director.js','premises.js','immersion.js'])files['/'+file]=file
+for(const file of ['personnel.js','company.js','director.js','premises.js','immersion.js','atrium.js','gallery.js','tube.js','spiral.js','tower-lift.js','interiors.js','circulation.js','behavior.js','workspace-props.js','penthouse.js','broadcast.js','voice-pcm.js'])files['/'+file]=file
 files['/task-panel.js']='task-panel.js'
 files['/studio-tools.js']='studio-tools.js'
 files['/hands.js']='hands.js'
@@ -40,6 +42,7 @@ files['/male-hair.js']='male-hair.js'
 files['/male-ears.js']='male-ears.js'
 files['/keyboards.js']='keyboards.js'
 files['/firearms.js']='firearms.js'
+for(const name of ['latin','hans','display','song'])files['/fonts/'+name+'.woff2']='fonts/'+name+'.woff2'
 for(const font of ['fraunces','manrope'])files['/'+font+'.woff2']='node_modules/@fontsource-variable/'+font+'/files/'+font+'-latin-wght-normal.woff2'
 const fixture=process.argv[1]?.endsWith('fixture.mjs')
 const available=fixture?{Codex:true,Claude:false,Antigravity:false,DeepSeek:false}:detect()
@@ -203,12 +206,17 @@ http.createServer((req,r)=>{
   }
   if(!Object.hasOwn(files,p))return end(404)
   if(p.endsWith('.woff2')){r.setHeader('Content-Type','font/woff2');return end(200,readFileSync(files[p]))}
-  if(p.startsWith('/assets/')||p.endsWith('.css')){
+  if(p.startsWith('/assets/')||p.endsWith('.css')||p.endsWith('.json')){
    r.setHeader('Content-Type',types[p.split('.').pop()])
    return end(200,readFileSync(files[p]))
   }
   r.setHeader('Content-Type',(files[p].endsWith('.html')?'text/html':'text/javascript')+';charset=utf-8')
   return end(200,readFileSync(files[p]))
+ }
+ if(p==='/dictation'){
+  if(req.method!=='POST'||req.headers.origin!==url||req.headers['sec-fetch-site']!=='same-origin'||
+     req.headers['content-type']!=='application/octet-stream'||req.headers['sec-fetch-dest']!=='empty')return end(403)
+  return dictate(req,r)
  }
  if(req.method!=='POST'||req.headers.origin!==url||req.headers['content-type']!=='text/plain')return end(403)
  let body=''

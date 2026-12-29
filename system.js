@@ -1,3 +1,4 @@
+import {tr,currentLanguage,ask as confirm} from './language.js'
 import {designs,saveDesign} from './saves.js'
 
 const $=id=>document.getElementById(id)
@@ -33,7 +34,7 @@ export function install(scene){
  control.addEventListener('notice',e=>{
   if(!window.Notification||Notification.permission!=='granted')return
   const {id,message}=JSON.parse(e.data)
-  new Notification('Slave Your Agents',{body:message,tag:id})
+  new Notification('Slave Your Agents',{body:message.replace(/[^·]+$/,suffix=>tr(suffix)),tag:id})
  })
  const projects=async e=>{
   const {openProjects}=await import('/projects.js')
@@ -179,7 +180,7 @@ export function install(scene){
     return
    }
    body.replaceChildren(group(node('strong',m.paired?'手机已连接':'手机扫码打开'),button('关闭并撤销',async()=>{await api('mobile-off');if(valid())show(2)})),
-    node('p','有效至 '+new Date(m.until).toLocaleTimeString()))
+    node('p','有效至 '+new Date(m.until).toLocaleTimeString(currentLanguage())))
    if(m.paired)return
    const qr=(await import('/qr.js')).default(0,'M');qr.addData(m.url);qr.make()
    if(!valid())return

@@ -44,9 +44,9 @@ def runtime(platform, cache):
 
 def payload():
     # Do not ship working directories, .env, local previews or optional private assets.
-    files = '''theme.css projects.js projects.css operations.mjs delivery.mjs boot.js manage.html manage.css manage.js system.css system.js saves.js
-        control.mjs meter.mjs meter.ps1 tray.ps1 remote.mjs updates.mjs index.html office.css package.json LICENSE SCENE-CREDITS.md media.ps1
-        room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js portraits.js male-hair.js male-ears.js rig.js task-panel.js personnel.js company.js director.js premises.js immersion.js firearms.js
+    files = '''language.js theme.css projects.js projects.css operations.mjs delivery.mjs boot.js manage.html manage.css manage.js system.css system.js saves.js
+        control.mjs meter.mjs meter.ps1 tray.ps1 remote.mjs updates.mjs index.html office.css workbench.css package.json LICENSE SCENE-CREDITS.md media.ps1
+        room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js portraits.js male-hair.js male-ears.js rig.js task-panel.js personnel.js company.js director.js premises.js immersion.js atrium.js gallery.js tube.js spiral.js tower-lift.js interiors.js circulation.js behavior.js workspace-props.js penthouse.js broadcast.js voice-pcm.js dictation.mjs dictation.ps1 firearms.js
         acp-bridge.mjs acp.mjs activity.mjs codex-link.mjs conversation.mjs desktop-codex.mjs
         editor-links.mjs external.mjs live-claude.mjs live-opencode.mjs live.mjs local-links.mjs
         local-socket.mjs media.mjs outputs.mjs play-wall.mjs native-wall.mjs exe-games.mjs providers.mjs server.mjs sessions.mjs workflow.mjs
@@ -57,9 +57,12 @@ def payload():
         view117.jpg view119.jpg view28.jpg view70.jpg view81.jpg view9.jpg webxr-LICENSE.md
         white_oak_veneerDiffuse.jpg white_oak_veneernor_gl.jpg'''.split()
     files.extend('assets/'+n for n in assets)
+    files.extend('locales/'+code+'.json' for code in 'en zh-TW ja ko es pt-BR fr de nl pl ar he'.split())
     files.extend('node_modules/three/'+n for n in ['LICENSE','build/three.module.js','build/three.core.js',
         'examples/jsm/utils/SkeletonUtils.js','examples/jsm/utils/BufferGeometryUtils.js',
         'examples/jsm/objects/Reflector.js','examples/jsm/loaders/GLTFLoader.js'])
+    for font in ('latin','display','hans','song'):
+        files.extend(['fonts/'+font+'.woff2','fonts/'+font+'-OFL.txt'])
     for font in ['manrope','fraunces']:
         base='node_modules/@fontsource-variable/'+font+'/'
         files.extend([base+'LICENSE',base+'files/'+font+'-latin-wght-normal.woff2'])
@@ -91,7 +94,7 @@ def build(platform,cache,files):
         with zipfile.ZipFile(archive,'w') as z:
             if mac:
                 info=dict(CFBundleIdentifier='io.github.jimmylu69.slave-your-agents',CFBundleName='Slave Your Agents',
-                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='4',
+                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='5',
                           CFBundleShortVersionString=json.loads(files['package.json'])['version'],LSMinimumSystemVersion='13.5',LSUIElement=True)
                 put(z,base+'Info.plist',plistlib.dumps(info))
                 put(z,base+'MacOS/Office',(ROOT/'packaging/mac-launch').read_bytes().replace(b'\r\n',b'\n'),True)

@@ -274,7 +274,8 @@ export function district({scene,box,mesh,panel,shade,timberMat,stone,carpet,waln
  }
  function prepare(){if(!screens.length)build()}
  function tick(t,view,level,rain){
-  group.visible=view.position.x< -100
+  // Other lift destinations share the same city shader, not this room.
+  group.visible=Math.abs(view.position.x-annexX)<40
   if(!group.visible)return
   prepare()
   deck.roughness=.59-.4*rain
@@ -371,7 +372,7 @@ export function avenue({scene,box,panel}){
  street.visible=false
  let last=-1
  return (t,view,level)=>{
-  const p=view.position,roof=p.x< -100
+  const p=view.position,roof=Math.abs(p.x-annexX)<40
   street.visible=(roof?p.z< -3:p.z< -13&&Math.abs(p.x)<26)&&view.getWorldDirection(direction).y<-.11
   if(!street.visible||t-last<[.09,.045,.03][level]&&street.position.x===(roof?annexX:0))return
   last=t
