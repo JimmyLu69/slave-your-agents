@@ -33,7 +33,21 @@
 :root body :is(.agentLine strong,.headline strong,#people b,#prCenter article b,.item strong,.boardTop button,button.ink){
  font-weight:500;letter-spacing:.01em
 }
-:root body :is(.taskMeta,#path,#taskPhase,.health,.taskAbstract){font-weight:450;letter-spacing:.015em}
-:root body :is(.taskMeta time,#prCenter small,#connection,#taskCount,#tally){font-variant-numeric:tabular-nums}
+:root body :is(#path,#taskPhase,.health,.taskAbstract){font-weight:450;letter-spacing:.015em}
+:root body :is(#prCenter small,#connection,#taskCount,#tally){font-variant-numeric:tabular-nums}
 :root body :is(#identity b,header .wrap>b,#welcome .studioBar strong){font-weight:660;letter-spacing:-.025em}
-:root body :is(.bubble small time,#taskRows small em,#filters span){font:500 12px var(--sans);letter-spacing:.02em}
+:root body .bubble small time{font:500 12px var(--sans);letter-spacing:.02em}
+
+/* Shared project disclosure in both workspaces. */
+.sessionGroup{margin-top:15px}
+.sessionGroup>summary{display:flex;align-items:center;gap:10px;min-height:38px;cursor:pointer;list-style:none;padding:6px 13px;color:var(--muted);border-radius:10px}
+.sessionGroup>summary::-webkit-details-marker{display:none}
+.sessionGroup>summary:hover{color:var(--ink);background:#192f2908}
+.sessionGroup>summary:before{content:"";width:6px;height:6px;flex:none;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
+.sessionGroup[open]>summary:before{transform:translateY(-2px) rotate(45deg)}
+.sessionGroup>summary strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:650 14px/1.5 var(--sans)}
+.sessionGroup>summary :is(small,em){margin-left:auto;font:550 13px/1.5 var(--sans)}
+#filters button span{display:block;font:620 clamp(32px,3.4vw,48px)/1.16 var(--sans);letter-spacing:-.045em;font-variant-numeric:tabular-nums;color:var(--ink)}
+#filters button[aria-pressed=true] span{color:var(--pine)}
+#filters button[aria-pressed=true]{position:relative}
+#filters button[aria-pressed=true]:after{content:"";position:absolute;bottom:0;left:0;width:20px;height:3px;border-radius:3px;background:var(--pine)}

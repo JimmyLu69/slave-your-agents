@@ -216,7 +216,7 @@ export function director(board,api){
  }
  function overview(){
   const cards=el('div'),list=el('div'),workflows=el('div')
-  workflows.id='coJobs'
+  workflows.id='coJobs';list.className='coRoster'
   const query=field('input','coSearch'),count=el('small')
   query.type='search';query.placeholder='员工、模型、项目或任务'
   query.setAttribute('aria-label','搜索会话')
@@ -231,6 +231,7 @@ export function director(board,api){
     if(filter.value==='risk'&&!reason||filter.value==='busy'&&!t.busy||filter.value==='idle'&&(t.busy||reason))return false
     return !q||[taskName(t),t.model,t.project.name,t.title,t.current,promptOf(t)].some(s=>s?.toLowerCase().includes(q))
    })
+   count.hidden=!q&&filter.value==='all'
    count.textContent=matches.length+' / '+tasks.length
    roster(list,matches,t=>{
     const buttons=[open(t),action('交接',()=>{chosen=t.id;show('handoff',t.project.key)})]
@@ -670,15 +671,29 @@ export function director(board,api){
   project.replaceChildren(...(any?[new Option('全公司','')]:[]),...ps.map(p=>new Option(p.name+(ps.filter(x=>x.name===p.name).length>1?' · '+p.key.slice(0,5):''),p.key)))
   project.value=key;project.hidden=['lift','decor'].includes(page)
   dialog.dataset.page=page
-  for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.page===page))
+  for(const b of nav.querySelectorAll('button')){
+   b.setAttribute('aria-pressed',String(b.dataset.page===page))
+   if(b.dataset.page===page)b.closest('details').open=true
+  }
   $('coTitle').textContent=pages[page]
   body.replaceChildren()
   if(!dialog.open){api.prepare();dialog.showModal()}
   const actions={overview,lead:pipeline,chain:pipeline,handoff,watch,team,finance,radio,interview,cctv,decor,lift:floors,gallery,report:finance,phone}
   actions[page]();paint();body.scrollTop=0
  }
- for(const [id,name] of Object.entries(pages)){
-  const b=action(name,()=>show(id));b.dataset.page=id;nav.append(b)
+ const sections=[
+  ['概览',['overview','watch','finance','report']],
+  ['团队',['interview','team','radio','phone']],
+  ['协作',['lead','chain','handoff','gallery']],
+  ['空间',['lift','cctv','decor']]
+ ]
+ for(const [title,ids] of sections){
+  const section=el('details','','sessionGroup')
+  section.append(el('summary',title))
+  for(const id of ids){
+   const b=action(pages[id],()=>show(id));b.dataset.page=id;section.append(b)
+  }
+  nav.append(section)
  }
  project.onchange=()=>show(page,project.value)
  $('coRefresh').onclick=()=>show(page)

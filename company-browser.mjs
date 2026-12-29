@@ -44,7 +44,10 @@ try{
  const step=(s)=>console.log('PASS',s)
  const button=name=>p.locator('#coBody').getByRole('button',{name,exact:true}).first().click()
  const tab=async name=>{
-  await p.locator('#coNav [data-page="'+name+'"]').click()
+  const link=p.locator('#coNav [data-page="'+name+'"]')
+  if(!await link.isVisible())await link.locator('..').locator('summary').click()
+  await link.click()
+  assert.equal(await link.getAttribute('aria-pressed'),'true')
   await p.waitForSelector('#company[data-page="'+name+'"][open]')
  }
  const wait=async fn=>p.waitForFunction(fn,null,{timeout:110000})

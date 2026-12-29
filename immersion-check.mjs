@@ -100,6 +100,7 @@ try{
   return [one,two]
  })
  await p.waitForFunction(()=>qa.board.all().length===2&&qa.board.all().every(t=>!t.busy&&t.status==='已完成'))
+ await p.locator('#coNav summary').filter({hasText:'协作'}).click()
  await p.click('#coNav [data-page=chain]')
  await p.selectOption('#coProject',await p.evaluate(()=>qa.board.projects()[0].key))
  assert(await p.evaluate(()=>!!qa.scene.getObjectByName('Desk / journal')))

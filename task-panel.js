@@ -105,9 +105,13 @@ export function taskPanel(change,seatName){
    $('#error').textContent=''
   }
   render()
-  rows.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'})
+  revealSelected()
  }
- const feedback=new Map()
+ function revealSelected(){
+  const row=rows.querySelector('[aria-pressed=true]')
+  if(row){row.closest('details').open=true;row.scrollIntoView({block:'nearest'})}
+ }
+ const feedback=new Map(),folded=new Set()
  let filter='all',firstScan=true,transcriptKey='',lastSelection='',syncProblem=false
  const group=t=>['等待确认','出错','多个来源'].includes(t.status)?'issue':active(t)?'work':'idle'
  const shortTime=at=>at?new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):''
@@ -134,16 +138,16 @@ export function taskPanel(change,seatName){
   }
   for(const b of document.querySelectorAll('#filters button')){
    const key=b.dataset.status
-   b.textContent=({all:'全部',work:'工作中',idle:'空闲',issue:'需关注'})[key]+' '+counts[key]
+   if(!b.firstElementChild)b.replaceChildren(({all:'全部',work:'工作中',idle:'空闲',issue:'需关注'})[key],element('span',''))
+   if(b.lastChild.textContent!==String(counts[key]))b.lastChild.textContent=counts[key]
    b.setAttribute('aria-pressed',String(key===filter))
   }
-  const totalWork=items.filter(t=>group(t)==='work').length,totalIssues=items.filter(t=>group(t)==='issue').length
-  $('#taskCount').textContent=!online?'服务离线':syncProblem?'外部会话同步失败':items.length+' 个会话　'+totalWork+' 工作中'+(totalIssues?'　'+totalIssues+' 需关注':'')
+  $('#taskCount').textContent=!online?'服务离线':syncProblem?'外部会话同步失败':''
   const entries=[]
   for(const [key,tasks] of groups){
    const p=tasks[0].project
    const duplicate=[...groups.values()].filter(ts=>ts[0].project.name===p.name).length>1
-   entries.push([null,p.name+(duplicate?' · '+key.slice(0,5):''),p.cwd,tasks.length])
+   entries.push([null,p.name+(duplicate?' · '+key.slice(0,5):''),p.cwd,tasks.length,key])
    for(const t of tasks){
     const seat=who(t)
     const tag=[t.provider,mode(t),t.ref].filter(Boolean).join(' · ')
@@ -151,16 +155,29 @@ export function taskPanel(change,seatName){
    }
   }
   $('#revealSession').hidden=!get(selected)||entries.some(([id])=>id===selected)
-  const token=JSON.stringify(entries)+String(!!items.length)
+  const reveal=!!query||filter!=='all'
+  const token=JSON.stringify(entries)+String(!!items.length)+reveal
   if(lastRows!==token){
    const top=rows.scrollTop
    lastRows=token
-   rows.replaceChildren(...entries.map(([id,title,detail,status,tag,time,kind,seat])=>{
+   const fragment=document.createDocumentFragment()
+   let section
+   for(const [id,title,detail,status,tag,time,kind,seat] of entries){
     if(!id){
-     const label=element('small','projectTitle','')
-     label.append(element('span','',title),element('em','',status))
+     const group=element('details','sessionGroup')
+     group.open=reveal||!folded.has(tag)
+     group.ontoggle=()=>{
+      if(!group.isConnected||reveal)return
+      if(group.open)folded.delete(tag)
+      else folded.add(tag)
+     }
+     const label=element('summary','')
+     label.append(element('strong','',title),element('em','',status))
      label.title=detail||title
-     return label
+     group.append(label)
+     fragment.append(group)
+     section=group
+     continue
     }
     const b=element('button',kind==='work'?'running':'')
     b.dataset.task=id;b.classList.toggle('problem',kind==='issue')
@@ -168,12 +185,12 @@ export function taskPanel(change,seatName){
     const line=element('span','agentLine'),icon=element('span','agentIcon','')
     iconFor(icon,title)
     line.append(icon,element('strong','',seat||title),element('span','health',status))
-    const meta=element('span','taskMeta')
-    meta.append(element('span','',tag),element('time','',time))
-    b.append(line,element('span','taskAbstract',detail),meta)
-    b.title=detail;b.onclick=()=>select(id)
-    return b
-   }))
+    b.append(line,element('span','taskAbstract',detail))
+    b.title=[detail,tag,time].filter(Boolean).join('\n')
+    b.onclick=()=>select(id)
+    section.append(b)
+   }
+   rows.replaceChildren(fragment)
    if(!entries.length)rows.append(element('small','',items.length?'没有匹配的会话':'暂无会话'))
    rows.scrollTop=top
   }
@@ -474,7 +491,7 @@ export function taskPanel(change,seatName){
  picker.onchange=workspace.onchange=render
  $('#revealSession').onclick=()=>{
   $('#agentSearch').value='';filter='all';list()
-  rows.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'})
+  revealSelected()
  }
  $('#agentSearch').oninput=list
  for(const b of document.querySelectorAll('#filters button'))b.onclick=()=>{filter=b.dataset.status;list()}

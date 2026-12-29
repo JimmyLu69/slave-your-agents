@@ -253,8 +253,8 @@ aside button,#tour button{font-size:13px;border:0;background:none;padding:8px 11
 aside button:hover,#tour button:hover{background:#eae9e3;filter:none}
 aside .primary{background:var(--pine);color:white;padding-inline:17px;border-radius:7px}
 aside .primary:hover{background:var(--deep)}
-.boardTop,.boardActions,.agentLine,.taskMeta,#taskTabs,#dispatch,#filters,.titleLine,.boardTop button:not([hidden]){display:flex;align-items:center;gap:8px}
-.boardTop{background:white;color:var(--ink);min-height:68px;padding:12px 20px 12px 24px;gap:10px;border-bottom:1px solid var(--line)}
+.boardTop,.boardActions,.agentLine,#taskTabs,#dispatch,#filters,.titleLine,.boardTop button:not([hidden]){display:flex;align-items:center;gap:8px}
+.boardTop{background:white;color:var(--ink);min-height:68px;padding:12px 20px 12px 24px;gap:10px}
 .boardTop h2{font-size:17px;letter-spacing:0}
 .boardTop .brand{width:25px;height:25px;color:var(--pine)}
 .boardTop #taskCount{color:var(--muted);white-space:nowrap;font-size:12px}
@@ -270,24 +270,29 @@ aside .primary:hover{background:var(--deep)}
 .atDesk #standUp{color:var(--amber)}
 #boardBody{display:grid;grid-template-columns:32% minmax(0,1fr);min-height:0}
 #agentList,#taskDetail{min-width:0;min-height:0;display:flex;flex-direction:column}
-#agentList{background:var(--mist);border-right:1px solid var(--line);padding-top:20px}
+#agentList{background:var(--mist);padding-top:22px;border-radius:0 18px 0 0}
 #agentQuery{display:flex;align-items:center;gap:9px;margin:0 18px;padding:0 11px;border-radius:8px;background:white;border:1px solid var(--line);color:var(--muted)}
 #agentQuery .ico{width:16px}
 #agentQuery:focus-within{border-color:var(--pine)}
 #agentSearch{font-size:13px;flex:1;min-width:0;cursor:text;background:transparent;color:var(--ink);padding:10px 0;border:0;outline:none}
 #agentSearch::placeholder{color:#697673}
-#filters{margin:6px 20px 0;justify-content:space-between;gap:2px;border-bottom:1px solid var(--line)}
-#filters button{font-size:12px;padding:12px 0;white-space:nowrap;font-weight:540;color:var(--muted);border-radius:0;border-bottom:2px solid transparent}
-#filters button:hover{background:none;color:var(--pine)}
-#filters button[aria-pressed=true]{color:var(--pine);border-color:var(--pine);font-weight:700}
+#filters{margin:12px 18px 2px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+#filters button{display:flex;flex-direction:column-reverse;align-items:center;gap:4px;font-size:12px;padding:10px 0;white-space:nowrap;font-weight:500;color:var(--muted)}
+#filters button:hover,#filters button[aria-pressed=true]{color:var(--pine);background:none}
+#filters button span{font-size:clamp(22px,2vw,30px)}
+#filters button[aria-pressed=true]:after{left:calc(50% - 10px);height:2px}
+@media(max-width:760px),(max-height:680px){
+ #agentList #filters button{flex-direction:row;justify-content:center;gap:5px;padding:8px 0}
+ #agentList #filters button span{font-size:15px}
+ #agentList .sessionGroup{margin-top:5px}
+ #agentList .sessionGroup summary{min-height:30px}
+}
 #taskRows{flex:1;overflow:auto;padding:0 9px 20px;overscroll-behavior:contain;scrollbar-width:thin}
 #taskRows small{display:flex;align-items:center;margin:20px 12px 7px;color:var(--muted);gap:8px;font-size:12px;font-weight:650}
-#taskRows small em{font:600 12px var(--sans);margin-left:auto}
-#taskRows small span,.agentLine strong,.taskMeta>span,#path,#taskTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-#taskRows small.projectTitle:before{content:'';width:13px;height:10px;flex:none;background:currentColor;clip-path:polygon(0 0,40% 0,52% 18%,100% 18%,100% 100%,0 100%);opacity:.65}
+#taskRows small span,.agentLine strong,#path,#taskTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #taskRows button{display:block;width:100%;text-align:left;padding:13px;border-radius:9px;position:relative;margin-bottom:2px}
 #taskRows button:hover{background:#e9eeeb}
-#taskRows button[aria-pressed=true]{background:var(--tint);box-shadow:inset 0 0 0 1px #c6e3d5}
+#taskRows button[aria-pressed=true]{background:white;box-shadow:0 3px 15px #1a332b06}
 .agentLine{font-size:14px;line-height:1.4}
 .agentLine strong{font-weight:650;letter-spacing:.02em}
 .agentIcon{display:inline-grid;place-items:center;flex:none;color:var(--pine)}
@@ -297,10 +302,8 @@ aside .primary:hover{background:var(--deep)}
 .health{margin-left:auto;display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--muted);font-size:12px;font-weight:550}
 .running .health{color:var(--pine)}.running .health:before{background:#27906c}
 .problem .health{color:var(--amber)}.problem .health:before{background:#ce8127}
-.taskAbstract{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:5px 0;color:#404c49;font-size:13px;font-weight:470;line-height:1.55}
-.taskMeta{justify-content:space-between;color:var(--muted);font-size:12px;font-weight:500}
-.taskMeta time{font-variant-numeric:tabular-nums}
-#taskDetail{padding:25px 32px 24px;gap:14px;overflow:auto;background:white}
+.taskAbstract{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:5px 0 0 26px;color:#55615d;font-size:13px;font-weight:470;line-height:1.55}
+#taskDetail{padding:28px clamp(24px,3vw,46px);gap:17px;overflow:auto;background:white}
 #taskHeading{display:flex;align-items:center;gap:14px;padding-bottom:4px}
 #taskHeading .agentIcon{width:38px;height:38px;background:var(--tint);border-radius:12px;color:var(--pine)}
 #taskHeading .agentIcon[data-symbol=spark]{color:#944627}
@@ -312,7 +315,7 @@ aside .primary:hover{background:var(--deep)}
 #taskPhase[data-kind=issue]{color:var(--amber)}#taskPhase[data-kind=issue]:before{background:#ce8127}
 #path{color:var(--muted);font-size:12px;margin-top:2px}
 #closeTask{color:var(--muted);font-size:12px}
-#taskTabs{border-bottom:1px solid var(--line);gap:23px;flex-wrap:wrap}
+#taskTabs{gap:23px;flex-wrap:wrap}
 #taskTabs button{padding:8px 0 11px;border-bottom:2px solid transparent;border-radius:0;color:var(--muted)}
 #taskTabs button.active,#taskTabs button:hover{background:none;border-color:var(--pine);color:var(--pine)}
 #inspectAlex{margin-left:auto}
@@ -326,7 +329,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .bubble.user{border-radius:3px 12px 12px 12px;background:var(--mist);padding:13px 17px;width:fit-content;max-width:95%;color:var(--ink)}
 .bubble.user small{color:var(--pine)}
 .bubble img{display:block;max-width:94%;max-height:250px;cursor:zoom-in;margin:8px 0;object-fit:contain;border-radius:4px}
-#dispatch{gap:14px;flex-wrap:wrap;padding-block:15px;border-block:1px solid var(--line)}
+#dispatch{gap:14px;flex-wrap:wrap;padding-block:10px}
 #dispatch label{flex:1;min-width:125px;color:var(--muted);font-size:13px}
 #dispatch select{width:100%;background:#fff;color:var(--ink);padding:9px 8px;border:1px solid var(--line);border-radius:4px;margin-top:6px}
 #output{background:#eeebe4;color:var(--ink);text-align:left;align-self:flex-start;font-size:12px}
@@ -452,7 +455,6 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
  #filters button,#agentSearch{padding-block:6px}
  #taskRows small{margin:9px 16px 4px}
  #taskRows button{padding:8px 16px}
- .taskMeta{display:none}
  #taskDetail{flex:1;min-height:400px;padding:13px;gap:9px}
  #taskDetail pre{min-height:96px;font-size:14px}
  #emptyTask svg{display:none}
@@ -652,7 +654,6 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
 .floorActions button.ink{margin-left:auto}
 .floorMetrics{display:grid;grid-template-columns:repeat(4,1fr);color:#f5f1e9;background:#20332d;border-radius:6px;padding:18px 5px}
 .floorMetrics div{padding-left:15px}
-.floorMetrics div+div{border-left:1px solid #ffffff20}
 .floorMetrics strong{display:block;font-size:32px;font-weight:550}
 .floorMetrics div small{color:#d4e2dc}
 .wallRow{padding:12px 0 0;border-top:1px solid var(--line)}
@@ -692,9 +693,8 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
 #people h2,#hrDecision h2{font:600 23px/1.4 var(--sans);margin:0 auto 0 0;letter-spacing:-.03em}
 .hrLine{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 #hrSummary,.hrPair{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-#hrSummary{padding:16px 0;border-block:1px solid var(--line)}
-#hrSummary>div+div{border-left:1px solid var(--line);padding-left:18px}
-#hrSummary strong{display:block;font:500 27px/1.36 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+#hrSummary{padding:24px 0}
+#hrSummary strong{display:block;font:620 36px/1.36 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:-.035em}
 #hrScroll{overflow:auto;flex:1}
 #hrScroll table{width:100%;border-collapse:collapse;text-align:right;font:500 14px/1.55 var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
 #hrScroll :is(td,th){border-bottom:1px solid var(--line);padding:11px 7px}
@@ -726,14 +726,15 @@ body:has(dialog[open],aside:not([hidden]),#tour:not([hidden])) #patrol{display:n
 #company{width:min(1110px,96vw);height:min(775px,93dvh);font:500 14px/1.55 var(--sans)}
 #company .studioBar{display:flex;gap:12px;align-items:center}
 #coTitle{font-size:17px;white-space:nowrap;margin-right:auto}
-#coGrid{display:grid;grid-template-columns:164px minmax(0,1fr);flex:1;min-height:0}
-#coNav{display:flex;flex-direction:column;gap:2px;border-right:1px solid #272c2722;padding:14px;overflow:auto;background:#eeebe4}
-#coNav button{background:none;text-align:left;border:none;padding:8px 13px;border-radius:5px;flex:none;font-size:14px}
-#coNav button:hover,#coNav button[aria-pressed=true]{background:#fffef9;color:#322821;box-shadow:0 1px 4px #20130919}
-#coNav button:is(:nth-child(5),:nth-child(9),:nth-child(13)){margin-top:10px}
+#coGrid{display:grid;grid-template-columns:186px minmax(0,1fr);flex:1;min-height:0}
+#coNav{display:flex;flex-direction:column;gap:10px;padding:16px 14px;overflow:auto;background:var(--mist)}
+#coNav .sessionGroup{margin:0}
+#coNav summary{font:550 14px var(--sans)}
+#coNav button{display:block;width:100%;text-align:left;border:0;padding:10px 8px 10px 32px;border-radius:10px;font-size:14px;font-weight:500}
+#coNav button:hover,#coNav button[aria-pressed=true]{background:white;color:var(--pine)}
 #coStatus{padding:6px 22px;font-size:13px;color:#964222;overflow-wrap:anywhere}
 #coStatus:empty{display:none}
-#coBody{display:flex;flex-direction:column;gap:16px;scrollbar-gutter:stable}
+#coBody{display:flex;flex-direction:column;gap:24px;scrollbar-gutter:stable;padding:28px 32px;background:white}
 #coBody>*{flex:none;min-width:0}
 #coBody :where(p,h3){margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 #coBody h3{font-size:17px;font-weight:600}
@@ -756,11 +757,16 @@ body:has(dialog[open],aside:not([hidden]),#tour:not([hidden])) #exchange{display
 .coLine label{flex:1;min-width:120px!important}
 .coLine strong,.coLine h3{margin-right:auto!important;overflow-wrap:anywhere}
 .coLine:has(label){align-items:flex-end}
-.coBlock{padding:14px 0;border-bottom:1px solid #39302120}
+.coBlock{padding:16px 0}
+#coJobs:empty{display:none}
+#coBody .coRoster{display:grid;gap:12px}
+#coBody .coRoster .coBlock{padding:19px 22px;background:var(--mist);border-radius:14px}
+#coBody .coRoster button:not(.ink){border:0;background:white;border-radius:9px}
+#coBody :is(#coSearch,#coFilter){border:0;background:var(--mist);padding:12px;border-radius:10px}
 .coBlock p{padding-top:7px}
-.coTiles{display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid #3a312b2f}
-.coTiles .coBlock{padding:15px 0;border:none}
-.coTiles b{font:500 clamp(16px,2.1vw,28px)/1.44 var(--sans);display:block;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.coTiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.coTiles .coBlock{padding:5px 0;display:flex;flex-direction:column-reverse;gap:6px;min-width:0}
+.coTiles b{overflow-wrap:anywhere;font:620 clamp(25px,3.2vw,44px)/1.2 var(--sans);display:block;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .coRisk{color:#a03b1d}
 #coBadge:not([data-alert=""])::after{content:attr(data-alert);margin-left:8px;color:#ffbb84}
 #coBadge:not([data-alert])::after{display:none}
@@ -783,7 +789,7 @@ body:has(dialog[open],aside:not([hidden]),#tour:not([hidden])) #exchange{display
 #coBody .coFeed .coMine{margin:10px 0 10px 22px;background:#dbe7da;border-radius:12px 12px 2px 12px}
 #liftTrip[open]{background:#161818;color:#faf6ed;align-items:center;justify-content:center;font:500 28px var(--sans);width:100%;height:100%;max-width:none;max-height:none;border-radius:0}
 #coFloor{position:fixed;top:75px;left:var(--gutter);color:white;background:#151712da;padding:7px 12px;border-radius:4px;pointer-events:none;font:550 14px var(--sans)}
-@media(max-width:720px){#coGrid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#coNav{flex-direction:row;padding:6px}#coNav button{margin-top:0!important}#coBody{padding:12px}.coTiles{grid-template-columns:1fr 1fr}.coCams{grid-template-columns:1fr}#company[data-page=phone] #coGrid{grid-template-rows:minmax(0,1fr)}#coRefresh{display:none}}
+@media(max-width:720px){#coGrid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#coNav{flex-direction:row;align-items:flex-start;padding:6px;max-height:160px}#coNav .sessionGroup{flex:none}#coNav button{padding:7px 10px}#coBody{padding:16px;gap:14px}.coTiles{grid-template-columns:1fr 1fr}.coCams{grid-template-columns:1fr}#company[data-page=phone] #coGrid{grid-template-rows:minmax(0,1fr)}#coRefresh{display:none}}
 
 /* Keep the session and the next decision in the same view. */
 #boardProjects{margin-left:auto}
@@ -916,7 +922,7 @@ aside:not([hidden]){border-radius:15px}
  aside:not(.full) .boardTop :is(#boardProjects,#openOps,#deskMore summary,[data-meeting]){padding:7px 8px}
  aside:not(.full) .boardTop #boardProjects{padding-left:0}
  aside:not(.full) #boardBody{display:flex;flex-direction:column-reverse;min-height:0}
- aside:not(.full) #agentList{border:0;border-top:1px solid var(--line);background:var(--paper);padding:12px 0 0;flex:0 0 clamp(188px,32dvh,365px)}
+ aside:not(.full) #agentList{border:0;background:var(--mist);padding:12px 0 0;flex:0 0 clamp(188px,32dvh,365px)}
  aside:not(.full) #taskDetail{flex:1;gap:10px;padding:18px 22px;min-height:0;scrollbar-width:thin}
  aside:not(.full) #taskDetail pre{min-height:75px}
  aside:not(.full) #composer:has(textarea[hidden]) .boardActions{padding:0;margin:0;border:0}
@@ -927,13 +933,12 @@ aside:not([hidden]){border-radius:15px}
  aside:not(.full) #agentSearch{padding-block:7px}
  aside:not(.full) #filters{margin-top:0}
  aside:not(.full) #filters button{padding-block:8px;font-size:13px}
- aside:not(.full) #taskRows{padding:0 0 10px}
+ aside:not(.full) #taskRows{padding:0 8px 10px}
  aside:not(.full) #taskRows small{margin:11px 21px 4px}
- aside:not(.full) #taskRows button{display:grid;grid-template-columns:1fr auto;padding:10px 21px;gap:3px 10px;border-radius:0;border-bottom:1px solid var(--line);margin:0}
- aside:not(.full) #taskRows button[aria-pressed=true]{background:white;box-shadow:inset 3px 0 #c65327}
+ aside:not(.full) #taskRows button{padding:10px 14px}
+ aside:not(.full) #taskRows button[aria-pressed=true]{background:white}
  aside:not(.full) .agentLine{grid-column:1/-1}
- aside:not(.full) .taskAbstract{margin:0;min-width:0}
- aside:not(.full) .taskMeta time{display:none}
+ aside:not(.full) .taskAbstract{margin:4px 0 0 26px;min-width:0}
  aside:not(.full) #composer{border-radius:6px;padding:9px}
  aside:not(.full) #composer textarea{height:62px}
  aside:not(.full) .sendHint{font-size:11px}

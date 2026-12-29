@@ -15,23 +15,21 @@
 #prCenter textarea{display:block;width:100%;min-height:88px;margin:12px 0;resize:vertical;cursor:text}
 #prCenter button:hover{background:var(--mist)}
 #prCenter button.primary,#prCenter button.target{background:var(--pine);color:white;border-color:var(--pine)}
-#prCenter .prTabs{margin:6px 0 8px;gap:28px;border-bottom:1px solid var(--line)}
+#prCenter .prTabs{margin:6px 0 8px;gap:30px}
 #prCenter .prTabs button{border-radius:0;border:0;border-bottom:2px solid transparent;background:none;padding:10px 0 13px;color:var(--muted)}
 #prCenter .prTabs button.sel{border-color:var(--pine);color:var(--pine);font-weight:700}
-#prCenter .prBoard,#prCenter .prMetrics{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0}
-#prCenter .prLane,#prCenter .prMetric{background:var(--mist);border-radius:12px;padding:11px;min-width:0}
-#prCenter .prMetric{padding:18px}
-#prCenter .prMetric strong{display:block;font-size:21px}
+#prCenter .prBoard,#prCenter .prMetrics{display:grid;gap:16px;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0}
+#prCenter .prLane,#prCenter .prMetric{background:var(--mist);border-radius:16px;padding:14px;min-width:0}
+#prCenter .prMetric{display:flex;flex-direction:column-reverse;justify-content:end;gap:6px;padding:10px 4px;background:none}
+#prCenter .prMetric strong{display:block;font:620 clamp(24px,2.8vw,38px)/1.22 var(--sans);letter-spacing:-.035em}
 #prCenter .prLane{min-height:285px}
-#prCenter .prLane h3{display:flex;align-items:center;gap:9px;margin:6px 5px 16px}
-#prCenter .prLane h3 span{font-size:12px;color:var(--muted);font-weight:650;background:white;padding:2px 8px;border-radius:7px;margin-left:auto}
-#prCenter .prLane:nth-child(3){--marker:#ce8127}
-#prCenter .prLane:nth-child(4){--marker:var(--pine)}
-#prCenter article,#prCenter .prBox:not(:empty){background:#fff;padding:15px;border:1px solid var(--line);border-radius:10px;margin:9px 0;box-shadow:0 2px 3px #172a2205}
+#prCenter .prLane h3{display:flex;align-items:center;gap:9px;margin:3px 5px 17px}
+#prCenter .prLane h3 span{font:620 26px/1.15 var(--sans);color:var(--ink);margin-left:auto}
+#prCenter article,#prCenter .prBox:not(:empty){background:#fff;padding:18px;border:0;border-radius:13px;margin:12px 0}
 #prCenter article[draggable=true]{cursor:grab}
 #prCenter article b{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;margin:6px 0}
 #prCenter article .prLine{margin-bottom:0;gap:5px}
-#prCenter article button{font-size:13px;padding:5px 9px;border-radius:6px}
+#prCenter article button{font-size:13px;padding:6px 9px;border-radius:8px;border:0;background:var(--mist)}
 #prCenter .prFields{display:grid;gap:12px;grid-template-columns:repeat(3,1fr);margin:16px 0}
 #prCenter .prFields :is(input,select){display:block;width:100%;margin:6px 0}
 #prCenter label{display:block;font-weight:500}
@@ -46,23 +44,20 @@
 @media(max-width:560px){#prCenter .prBoard,#prCenter .prFields{grid-template-columns:1fr}#prCenter .prTabs button{padding:6px 4px}}
 
 #prCenter article b{font:650 15px/1.55 var(--sans);letter-spacing:0}
-#prCenter .prEmpty{display:block;padding:19px 6px;text-align:center;border:1px dashed #d3dbd6;border-radius:9px}
+#prCenter .prEmpty{display:block;padding:19px 6px;text-align:center}
 
-#prCenter article :is(.prNeed,.prSubmitted){display:block;width:fit-content;padding:3px 8px;border-radius:5px;background:var(--wheat);color:var(--amber);font-weight:600}
-#prCenter article .prSubmitted{background:var(--tint);color:var(--pine)}
+#prCenter article :is(.prNeed,.prSubmitted){display:block;width:fit-content;padding:3px 0;color:var(--amber);font-weight:550}
+#prCenter article .prSubmitted{color:var(--muted)}
 @media(max-width:560px){#prCenter .prTabs{flex-wrap:nowrap;overflow-x:auto}#prCenter .prTabs button{flex:none}#prCenter .prLane{min-height:92px}#prCenter .prLine small{max-width:100%}}
 
 #prCenter .prTools{display:flex;gap:15px;align-items:center;margin:2px 0 15px}
 #prCenter>.prLine{gap:16px}
-#prCenter>.prLine small+small{padding-left:15px;border-left:1px solid var(--line)}
 #prCenter .prClose{border-color:transparent;color:var(--muted)}
 #prCenter .prTabs button:hover{color:var(--pine)}
-#prCenter .prLane h3:before{content:'';display:block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--marker,#98a29e)}
-#prCenter .prLane:nth-child(2){--marker:#5380a8}
 #prCenter .prMembers{flex-wrap:nowrap;overflow:auto;padding:3px 1px;scrollbar-width:thin}
 #prCenter .prMembers>*{flex:none}
 #prCenter .prMembers button{font-size:13px;padding:6px 11px;background:var(--mist);border:1px solid transparent}
-#prCenter .prMembers button[data-free=true]{color:var(--pine);border-color:#c3dbd1;background:#f5fbf7}
+#prCenter .prMembers button[data-free=true]{color:var(--ink);background:#edf1ee}
 #prCenter .prMembers button:hover,#prCenter .prMembers button.target{background:var(--deep);color:white}
 #prCenter article .prMinor button{background:none;border:none;color:var(--muted);padding:3px 7px 3px 0}
 #prCenter article .prMinor button:hover{color:var(--pine);text-decoration:underline}
@@ -86,9 +81,10 @@
 }
 
 #prCenter .prBoard{margin-block:12px}
-#prCenter .prBoard article{padding:13px;margin-block:8px}
+#prCenter .prBoard article{padding:16px;margin-block:12px}
 #prCenter .prBoard article:last-child{margin-bottom:0}
-#prCenter .prLane h3{margin-bottom:12px}
+#prCenter .prBoard article button:hover{background:#e8edea}
+#prCenter .prBoard article button.primary:hover{background:var(--deep)}
 #prCenter output:empty{display:none}
 @media(max-width:560px){
  #prCenter{padding:10px 12px;height:94dvh}

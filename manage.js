@@ -48,7 +48,7 @@ function badge(t){
  icon.setAttribute('aria-hidden','true')
  return icon
 }
-const drafts=new Map()
+const drafts=new Map(),folded=new Set()
 function switchTo(id){
  if(current===id)return
  if(current)drafts.set(current,$('more').value)
@@ -57,6 +57,8 @@ function switchTo(id){
 }
 function choose(id){
  switchTo(id);creating=false;paint()
+ const row=$('people').querySelector('[aria-pressed=true]')
+ if(row)row.closest('details').open=true
  if(matchMedia('(max-width:720px)').matches)$('view').scrollIntoView({block:'start'})
 }
 function showBoard(detail){
@@ -93,15 +95,20 @@ function paint(){
  const t=list.find(t=>t.id===current)||list[0]
  if(!creating)switchTo(t?.id)
  $('openProjects').dataset.key=(creating&&$('project').value)||key||t?.key||projects[0]?.key||''
- $('filters').replaceChildren(...filters.map(([text,test],i)=>{
+ // Reuse the controls so the live poll cannot interrupt keyboard navigation.
+ filters.forEach(([text,test],i)=>{
   const count=filtered.filter(test).length
-  const b=button(text,()=>{filter=i;creating=false;paint()})
-  b.append(el('span',count))
-  if(i===filter)b.className='active'
-  if(count&&[1,2].includes(i))b.classList.add('alert')
+  let b=$('filters').children[i]
+  if(!b){
+   b=button(text,()=>{filter=i;creating=false;paint()})
+   b.append(el('span',''))
+   $('filters').append(b)
+  }
+  if(b.lastChild.textContent!==String(count))b.lastChild.textContent=count
+  b.classList.toggle('active',i===filter)
+  b.classList.toggle('alert',!!count&&[1,2].includes(i))
   b.setAttribute('aria-pressed',String(i===filter))
-  return b
- }))
+ })
  const jobs=flows.filter(f=>f.running&&(!key||f.key===key))
  $('queue').hidden=!jobs.length
  $('queue').replaceChildren(...jobs.slice(-3).map(f=>el('p',(f.mode==='lead'?'主管分工':'接力')+' · '+(f.status||'进行中')+'　'+f.goal.slice(0,100))))
@@ -118,23 +125,42 @@ function paint(){
   if(!groups.has(t.key))groups.set(t.key,[])
   groups.get(t.key).push(t)
  }
- const rows=[]
- for(const [project,entries] of groups){
-  const heading=el('h3',label(project));heading.append(el('small',entries.length));rows.push(heading)
-  for(const entry of entries){
-   const b=button('',()=>choose(entry.id))
-   const status=el('em',statusText(entry))
-   status.className=['warn','error','running','idle'][priority(entry)]
-   b.append(badge(entry),el('b',name(entry)),status,el('span',entry.title||entry.model||entry.provider))
-   b.dataset.id=entry.id;b.title=entry.title||entry.name;rows.push(b)
+ const people=$('people')
+ const signature=JSON.stringify([list.map(t=>[t.id,t.key,label(t.key),name(t),t.provider,statusText(t),t.title,t.model]),q,filter,key,!!tasks.length])
+ if(people.dataset.sig!==signature){
+  const sections=[]
+  const focus=people.contains(document.activeElement)?document.activeElement:null
+  const activeGroup=focus?.closest('details')?.dataset.project
+  for(const [project,entries] of groups){
+   const section=el('details',''),heading=el('summary','')
+   section.className='sessionGroup';section.dataset.project=project
+   const reveal=!!(q||filter||key)
+   section.open=reveal||!folded.has(project)
+   section.ontoggle=()=>{
+    if(!section.isConnected||reveal)return
+    if(section.open)folded.delete(project)
+    else folded.add(project)
+   }
+   heading.append(el('strong',label(project)),el('small',entries.length))
+   section.append(heading)
+   for(const entry of entries){
+    const b=button('',()=>choose(entry.id))
+    const status=el('em',statusText(entry))
+    status.className=['warn','error','running','idle'][priority(entry)]
+    b.append(badge(entry),el('b',name(entry)),status,el('span',entry.title||entry.model||entry.provider))
+    b.dataset.id=entry.id;b.title=entry.title||entry.name;section.append(b)
+   }
+   sections.push(section)
+  }
+  if(!sections.length)sections.push(el('p',tasks.length?'没有匹配的会话':'派发任务后，会话将按项目显示。'))
+  people.replaceChildren(...sections);people.dataset.sig=signature
+  if(focus){
+   const group=sections.find(s=>s.dataset.project===activeGroup)
+   const target=focus.dataset.id?[...people.querySelectorAll('button')].find(b=>b.dataset.id===focus.dataset.id):group?.querySelector('summary')
+   target?.focus({preventScroll:true})
   }
  }
- if(!rows.length)rows.push(el('p',tasks.length?'没有匹配的会话':'暂无会话。首次派发后，员工会出现在这里。'))
- const signature=JSON.stringify([rows.map(n=>[n.dataset.id,n.textContent]),current,creating])
- if($('people').dataset.sig!==signature){
-  for(const b of rows)if(b.dataset.id)b.setAttribute('aria-pressed',String(b.dataset.id===current&&!creating))
-  $('people').replaceChildren(...rows);$('people').dataset.sig=signature
- }
+ for(const b of people.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.id===current&&!creating))
  $('create').hidden=!creating;$('view').hidden=creating||!t;$('empty').hidden=creating||!!t
  if(creating||!t)return
  const sig=JSON.stringify([t,name(t),label(t.key)])
@@ -153,7 +179,7 @@ function paint(){
  headline.append(badge(t),identity)
  if(!remote)headline.append(button('员工简历',()=>showBoard({key:t.key,person:t.id})))
  detail.replaceChildren(headline)
- if(t.title)detail.append(el('h3','当前任务'),el('p',t.title))
+ if(t.title)detail.append(el('p',t.title))
  if(t.background)detail.append(el('p','继续或追加会结束原后台进程并接续同一会话。'))
  for(const a of t.approvals||[]){
   const box=el('section','');box.className='review'
@@ -205,7 +231,7 @@ async function refresh(){
   else if(!data.tasks.length&&!$('find').value&&filter===0)creating=true
   $('workspace').hidden=false;$('pair').hidden=true
   $('connection').dataset.ok=String(!data.offline)
-  $('connection').textContent=(remote?'手机遥控':'纯管理模式')+(data.offline?' · 外部发现不可用':' · 已连接')
+  $('connection').textContent=data.offline?'外部发现不可用':remote?'手机已连接':'已连接'
   paint()
  }catch(e){
   $('connection').dataset.ok='false'
@@ -225,6 +251,8 @@ async function execute(data,input){
    briefs.delete(data.project)
    creating=false;filter=0;$('find').value=''
    if($('scope').value)$('scope').value=data.project
+   folded.delete(data.project)
+   $('people').dataset.sig=''
    switchTo(id)
   }
   if(data.action==='steer')drafts.delete(data.id)

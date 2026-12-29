@@ -279,6 +279,12 @@ try{
  await p.waitForFunction(()=>!qa.meeting&&qa.staff.team.every(m=>!m.meeting))
  await sitAtDesk()
  assert.equal(await p.locator('#taskRows button').count(),3)
+ const firstGroup=p.locator('#taskRows details').first()
+ await firstGroup.locator('summary').click()
+ assert.equal(await firstGroup.locator('button:visible').count(),0)
+ await firstGroup.locator('summary').click()
+ assert(await firstGroup.locator('button').first().isVisible())
+ if(process.env.SYA_TEST_SHOTS)await p.screenshot({path:join(process.env.SYA_TEST_SHOTS,'ui-workspace.jpg'),quality:94})
  await p.keyboard.press('Escape')
  const point=await p.evaluate(()=>{
   const {executive:{monitor,rows},cam}=qa
