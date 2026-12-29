@@ -345,6 +345,121 @@ function frontSurface(g){
  }
 }
 
+// One tile for all heads. Each channel has its own scale across the fibre:
+// broad locks, fine fibres, local tilt and a broken secondary reflection.
+// Periodic displacement keeps both seams continuous even on the bun.
+let fibreTile
+function hairTexture(){
+ if(fibreTile)return fibreTile
+ const w=1024,h=256,pixels=new Uint8Array(w*h*4)
+ let seed=3097
+ const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ const band=n=>{
+  const values=Float32Array.from({length:n},()=>rnd()-.5)
+  return x=>{
+   const t=x*n/w,i=Math.floor(t),f=t-i
+   return mix(values[i&(n-1)],values[(i+1)&(n-1)],f*f*(3-2*f))
+  }
+ }
+ const group=band(32),lock=band(128),tuft=band(256),thread=band(1024),shift=band(512),phase=band(16)
+ const byte=x=>clamp(128+x*218,0,255)
+ for(let y=0;y<h;y++){
+  const a=y*2*Math.PI/h
+  for(let x=0;x<w;x++){
+   const b=a+phase(x)*2.1
+   const u=x+6.4*sin(b)+2.7*cos(2*a+x*Math.PI/128)+1.1*sin(3*a-x*Math.PI/64)
+   const v=u+1.3*cos(2*b+group(u))
+   const i=(y*w+x)*4
+   pixels[i]=byte(.75*group(u)+.62*lock(u)+.36*tuft(v))
+   pixels[i+1]=byte(.84*thread(v)+.47*shift(v)+.53*tuft(v))
+   pixels[i+2]=byte(.62*lock(u+9)+.53*shift(v+2)+.49*group(u-10))
+   pixels[i+3]=byte(.7*thread(v+407)+.49*tuft(v-41)+.32*sin(b*2+tuft(v)*6))
+  }
+ }
+ const map=new T.DataTexture(pixels,w,h)
+ map.wrapS=map.wrapT=T.RepeatWrapping
+ map.magFilter=T.LinearFilter
+ map.minFilter=T.LinearMipmapLinearFilter
+ map.anisotropy=4
+ map.generateMipmaps=true
+ map.needsUpdate=true
+ return fibreTile=map
+}
+
+// The derivative of the cross-lock coordinate gives the strand direction
+// on the actual deformed mesh, including mirrored heads.
+const hairShader=`
+ uniform sampler2D fibreMap;
+ vec3 strandAxis(float u,vec3 pos){
+  vec3 axis=dFdx(pos)*dFdy(u)-dFdy(pos)*dFdx(u);
+  return axis*inversesqrt(max(1.e-22,dot(axis,axis)));
+ }
+ vec3 silk(vec4 texel,vec3 axis,vec3 n,vec3 eye,vec3 tint){
+  vec3 light=normalize(vec3(-.43,.84,.34));
+  vec3 halfWay=normalize(light+eye);
+  float tilt=(texel.b-.5)*.49;
+  float s=dot(axis,halfWay);
+  float offset=tilt*dot(n,halfWay);
+  float peak=abs(s)+offset;
+  float lobe=exp(-22.*peak*peak);
+  float glint=exp(-98.*peak*peak);
+  float rim=pow(1.-clamp(dot(n,eye),0.,1.),3.);
+  float exposure=smoothstep(-.46,.83,dot(n,light));
+  float bristle=texel.r*texel.g;
+  vec3 reflection=mix(vec3(.86,.89,1.),tint/(.003+max(tint.r,max(tint.g,tint.b))),.26);
+  return reflection*(.002+.019*lobe+.034*glint*texel.a+.014*rim)
+    *(.12+bristle*3.6)*(.19+.81*exposure);
+ }
+`
+
+// Lift fine locks off the surface in the local comb direction. The first
+// segment is buried in the scan. Emit into the fringe batch, not new meshes.
+function wisps(g,f,style,rnd,points,uv,colors,indices){
+ const {position,scalp,normal}=g.attributes
+ const n=new V(),t=new V(),w=new V(),p=new V(),q=new V()
+ let count=0
+ for(let i=0;i<3600&&count<208;i++){
+  const at=Math.floor(rnd()*position.count)
+  if(scalp.getX(at)<.94)continue
+  p.fromBufferAttribute(position,at)
+  n.fromBufferAttribute(normal,at).normalize()
+  if(p.y<16&&(!f||abs(p.x)<68||p.y< -80))continue
+  if(p.z>53&&p.y<49&&abs(p.x)<62)continue
+  if(n.dot(p)<59)continue
+  const side=sign(p.x-(f?0:21)-style.part*12)
+  const top=smooth(p.y,39,95)*smooth(p.z,-77,-12)
+  if(f&&!style.tied)t.set(side*(.08+top),top-1,style.swing*.16-.18)
+  else if(style.tied)t.set(side*top,.62,-1)
+  else t.set(side*top,-.64*(1-top),-.82+top)
+  t.x+=.52*(rnd()-.5)
+  t.z+=.42*(rnd()-.5)
+  t.projectOnPlane(n)
+  if(t.lengthSq()<.11)continue
+  t.normalize()
+  w.crossVectors(n,t).normalize()
+  const num=points.length/3,steps=7,len=15+rnd()*19
+  const rise=1.1+3.2*rnd()**2,curl=5*rnd()-2.5,tone=.65+rnd()*1.15
+  const radius=.18+rnd()**3*(p.z>58?.46:.92)
+  const bend=f&&!style.tied&&p.y<40?.0018:.0058
+  const roll=rnd()*2.4-1.2
+  for(let j=0;j<=steps;j++){
+   const u=j/steps,d=len*u,arc=sin(Math.PI*u)
+   const width=radius*(1-u*.86)
+   for(const s of [-1,1]){
+    q.copy(p).addScaledVector(t,d)
+     .addScaledVector(w,s*width+curl*arc)
+     .addScaledVector(n,rise*arc-.92*(1-u)-bend*d*d+s*width*roll)
+    points.push(q.x,q.y,q.z)
+    uv.push(s,2+u)
+    colors.push(tone,tone,tone)
+   }
+   const k=num+j*2
+   if(j)indices.push(k-2,k-1,k,k,k-1,k+1)
+  }
+  count++
+ }
+}
+
 function fringe(g,id,f,style,hair){
  const depth=frontSurface(g),points=[],uv=[],colors=[],indices=[]
  let seed=17381*(id+1)
@@ -404,6 +519,8 @@ function fringe(g,id,f,style,hair){
    }
   }
  }
+ const fringeCount=indices.length
+ wisps(g,f,style,rnd,points,uv,colors,indices)
  const mesh=new T.BufferGeometry()
  mesh.setAttribute('position',new T.Float32BufferAttribute(points,3))
  mesh.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
@@ -413,19 +530,22 @@ function fringe(g,id,f,style,hair){
  const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.74,transparent:true,depthWrite:false})
  mat.forceSinglePass=true
  mat.onBeforeCompile=shader=>{
+  shader.uniforms.fibreMap={value:hairTexture()}
   shader.vertexShader='varying vec2 strandUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nstrandUV=uv;')
-  shader.fragmentShader='varying vec2 strandUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+  shader.fragmentShader='uniform sampler2D fibreMap; varying vec2 strandUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
    #include <color_fragment>
-   float fiber=strandUV.x*25.+sin(3.*strandUV.y+.2);
-   float fine=sin(fiber)+.6*sin(1.83*fiber);
-   float fade=1.-smoothstep(.60,.98,strandUV.y+.017*fine);
-   float edge=1.-smoothstep(.42,1.,abs(strandUV.x));
-   diffuseColor.a*=edge*fade*(.84+.085*fine);
-   diffuseColor.rgb*=.96+.09*fine;
+   float tip=mod(strandUV.y,2.);
+   float loose=step(1.,strandUV.y);
+   vec4 fibre=texture2D(fibreMap,vec2(.056*strandUV.x+vColor.r,.24*tip));
+   float edge=1.-smoothstep(.29,1.,abs(strandUV.x));
+   float fade=1.-smoothstep(.52,.98,tip+.25*(fibre.g-.5));
+   diffuseColor.a*=edge*fade*mix(.97,.76,loose);
+   diffuseColor.rgb*=.28+.61*fibre.r+.67*fibre.g;
   `)
  }
  mat.color.copy(hair)
  const meshHair=new T.Mesh(mesh,mat)
+ meshHair.userData.fringeCount=fringeCount
  meshHair.name='Temple strands'
  return meshHair
 }
@@ -448,6 +568,20 @@ function twist(style,hair){
   p.setXYZ(i,p.getX(i)+d*n.getX(i),p.getY(i)+d*n.getY(i),p.getZ(i)+d*n.getZ(i))
  }
  const bun=new T.Mesh(g,new T.MeshStandardMaterial({roughness:.72}))
+ bun.material.onBeforeCompile=shader=>{
+  shader.uniforms.fibreMap={value:hairTexture()}
+  shader.vertexShader='varying vec2 knotUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nknotUV=uv;')
+  shader.fragmentShader=hairShader+'varying vec2 knotUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   float lock=knotUV.y+.041*sin(12.*knotUV.x)+.32*knotUV.x;
+   vec4 fibres=texture2D(fibreMap,vec2(lock,knotUV.x*2.));
+   vec3 axis=strandAxis(lock,-vViewPosition);
+   diffuseColor.rgb*=.29+.57*fibres.r+.62*fibres.g;
+  `).replace('#include <opaque_fragment>',`
+   outgoingLight+=silk(fibres,axis,normal,normalize(vViewPosition),diffuseColor.rgb);
+   #include <opaque_fragment>
+  `)
+ }
  bun.name='Swept knot'
  bun.material.color.copy(hair)
  return bun
@@ -498,7 +632,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  }
  mat.onBeforeCompile=shader=>{
   skinShader(shader)
-  Object.assign(shader.uniforms,{eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
+  Object.assign(shader.uniforms,{fibreMap:{value:hairTexture()},tiedUp:{value:identity?.tied?1:0},eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
   const common='uniform vec4 look,mood,variant,portraitFit,sculpt,traits,flow; varying vec3 facePoint; varying float roots;\n'
   shader.vertexShader=common+'attribute float scalp;attribute vec3 restFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
@@ -542,7 +676,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    transformed.z-=lower*mood.y*1.6;
    transformed.x+=sign(position.x)*mouth*mood.x*1.4;
   `)
-  shader.fragmentShader=common+'uniform vec3 hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+  shader.fragmentShader=common+hairShader+'uniform float tiedUp;uniform vec3 hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
    #include <map_fragment>
    vec3 p=facePoint;
    float f=portraitFit.x;
@@ -556,22 +690,43 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    float skin=(1.-hair)*smoothstep(.018,.141,diffuseColor.g);
    vec3 bias=clamp(complexion/vec3(.85,.5,.34),vec3(.76),vec3(1.13));
    diffuseColor.rgb*=mix(vec3(1.),bias*skinTint(pore),skin*.9);
-   float strand=mix(.89*p.y+.44*p.z-.0018*p.x*p.x,tissue.x+.11*p.y+1.3*sin(.036*h),f);
-   float fiber=sin(3.9*strand+6.2*pore.w)*sin(1.4*strand+4.*pore.z);
-   diffuseColor.rgb+=hair*hairTint*(.68+.15*fiber);
-   diffuseColor.rgb=mix(diffuseColor.rgb,hairTint*(.54+.16*fiber),hair*max(sculpt.y,sculpt.x)*.9);
-   if(flow.x>.5 && roots>.08){
-    // Combed fibres run outwards from the part and down the sides.
-    float part=mix(24.,0.,f)+flow.y*19.;
-    float u=p.x-part;
-    float bend=(h-105.)*.62+flow.z*6.*sin(h*.038);
-    float k=mix(h+u*(.12+.28*flow.y)+.004*u*u,abs(u)+bend*.42+flow.w*h*.24,f)+p.z*.18;
-    float strandPhase=k+.31*sin(.12*p.z)+.14*pore.w;
-    float striation=.068*sin(strandPhase*4.3)+.054*sin(strandPhase*7.1)+(.12-.083*sculpt.y)*sin(strandPhase*.69);
-    float sheen=exp(-pow(abs(k-45.)*.046,2.));
-    vec3 dye=hairTint*(.75+striation+.44*sheen);
-    diffuseColor.rgb=mix(diffuseColor.rgb,dye,hair*.47*smoothstep(.08,.78,roots));
+   // Work in rest space so that the part stays anchored during gestures.
+   float part=mix(24.,0.,f)+flow.y*16.;
+   float u=p.x-part;
+   float rear=1.-smoothstep(-85.,-25.,p.z);
+   float crown=smoothstep(32.,94.,h)*(1.-rear);
+   float fringe=(1.-f)*smoothstep(23.,57.,h)*smoothstep(14.,76.,p.z);
+   float sweep=max(crown,fringe);
+   float arc=atan(p.x,p.z+6.);
+   float fall=arc*.63661977+h*(.0011*flow.w+.0016*sin(arc))
+     +.013*flow.z*sin(.055*h+arc*2.)+.025*sin(arc*3.+.027*h);
+   float crop=(h-.43*p.z+.003*p.z*p.z+.21*flow.z*p.z+2.9*sin(.07*h+.055*p.z+flow.z))/126.;
+   float side=mix(crop,fall+.021*sin(h*.047+arc*2.+flow.z),f);
+   float back=p.x*(1.-h*.0023)+6.*sin(.042*h+.03*p.x+flow.y)+.18*flow.z*h;
+   float lift=(atan(h+9.,p.z)*77.+.0028*u*u+.14*flow.y*u+flow.z*3.1*sin(.062*u))/128.;
+   // Break up long, ruler-straight grooves without moving the silhouette.
+   lift+=.012*sin(18.*lift+u*.049+flow.y)*sin(u*.045+flow.w);
+   side+=.009*sin(16.*side+mix(p.z,h,f)*.046+flow.z);
+   float along=mix(p.z/220.,-h/214.,f);
+   if(tiedUp>.5){
+    side=(h+.46*p.z+.0025*p.z*p.z+.07*p.x)/115.;
+    along=p.z/200.;
    }
+   vec4 lowerFibres=texture2D(fibreMap,vec2(side,along)+flow.yz);
+   vec4 upperFibres=texture2D(fibreMap,vec2(lift,u/199.)+flow.zw);
+   float backWeight=rear*(1.-tiedUp);
+   vec4 backFibres=texture2D(fibreMap,vec2(back/136.,-h/172.)+flow.yw);
+   vec4 fibre=mix(mix(lowerFibres,upperFibres,sweep),backFibres,backWeight);
+   vec3 lowerAxis=strandAxis(side,-vViewPosition);
+   vec3 upperAxis=strandAxis(lift,-vViewPosition);
+   vec3 axis=mix(lowerAxis,upperAxis*sign(dot(lowerAxis,upperAxis)),sweep);
+   vec3 backAxis=strandAxis(back,-vViewPosition);
+   axis=mix(axis,backAxis*sign(dot(axis,backAxis)),backWeight);
+   axis*=inversesqrt(max(1.e-8,dot(axis,axis)));
+   float density=.4+.41*fibre.r+.69*fibre.g+.31*fibre.r*fibre.g;
+   float groom=hair*smoothstep(.02,.52,roots);
+   vec3 dye=hairTint*.75+.21*min(diffuseColor.rgb,vec3(.045));
+   diffuseColor.rgb=mix(diffuseColor.rgb,dye*density,hair);
    float collar=smoothstep(mix(98.,130.,f),mix(128.,161.,f),-h);
    collar=max(collar,(1.-smoothstep(-37.,15.,p.z))*smoothstep(75.,98.,-h)*(1.-hair));
    if(flow.x>1.5){
@@ -727,6 +882,10 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
   `).replace('#include <roughnessmap_fragment>',`
    #include <roughnessmap_fragment>
    roughnessFactor=mix(clamp(roughnessFactor,.5+.095*sculpt.y,.79)+pore.z*.13,.26,wet);
+   roughnessFactor=mix(roughnessFactor,.78,groom);
+  `).replace('#include <opaque_fragment>',`
+   outgoingLight+=silk(fibre,axis,normal,normalize(vViewPosition),hairTint)*groom*(1.-collar);
+   #include <opaque_fragment>
   `)
  }
  const head=new T.Mesh(levels[2],mat)
@@ -747,6 +906,8 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    if(fringeMesh){
     if(knot)knot.material.color.copy(hair)
     fringeMesh.visible=level>0
+    // The silhouette fibres are smaller than a pixel beyond the near LOD.
+    fringeMesh.geometry.setDrawRange(0,level===2?Infinity:fringeMesh.userData.fringeCount)
     fringeMesh.material.color.copy(hair)
    }
   }

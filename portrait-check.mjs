@@ -104,6 +104,7 @@ try{
    const panel=document.createElement('canvas')
    panel.width=1728;panel.height=864
    const edges=panel.cloneNode(),extra=edges.getContext('2d')
+   const hairSheet=panel.cloneNode(),hairReview=hairSheet.getContext('2d')
    const overview=document.createElement('canvas'),summary=overview.getContext('2d')
    overview.width=1440;overview.height=720
    const profiles=overview.cloneNode(),side=profiles.getContext('2d')
@@ -245,6 +246,12 @@ try{
      const {position,normal,scalp}=face.geometry.attributes
      if(!scalp||scalp.count!==position.count)throw Error('Missing scalp mask for '+name)
      for(const mesh of face.children){
+      if(mesh.name==='Temple strands'){
+       const {index,drawRange}=mesh.geometry
+       const fringe=mesh.userData.fringeCount
+       if(!(fringe>0&&fringe<index.count&&fringe%3===0))throw Error('Missing hair guides for '+name)
+       if(drawRange.count!==(range<2.45?Infinity:fringe))throw Error('Incorrect strand budget for '+name)
+      }
       if(mesh.visible!==(range<8||mesh.name==='Swept knot')||!mesh.geometry.attributes.uv||!mesh.geometry.attributes.position.array.every(Number.isFinite))throw Error('Invalid hair LOD for '+name)
      }
      if(!position.array.every(Number.isFinite)||normal.count!==position.count)throw Error(name+' invalid at '+range)
@@ -298,8 +305,19 @@ try{
      renderer.render(stage,view)
      ctx.drawImage(renderer.domElement,(i%6)*size,(Math.floor(i/6)*3+j)*size)
     }
+    // Oblique views expose seams at the part, ears, crown and nape.
+    if(examples.includes(name)){
+     const j=examples.indexOf(name),yaw=[.67,1.31,2.84,2.26,-.65,1.25,2.7,-2.15][j]
+     renderer.setSize(432,432)
+     view.position.set(.358*Math.sin(yaw),.314,.358*Math.cos(yaw))
+     view.lookAt(0,.167,0)
+     renderer.render(stage,view)
+     hairReview.drawImage(renderer.domElement,(j%4)*432,Math.floor(j/4)*432)
+     renderer.setSize(size,size)
+    }
     stage.remove(root)
    }
+   frames.hair=hairSheet.toDataURL('image/jpeg',.98).split(',')[1]
    frames.details=edges.toDataURL('image/jpeg',.98).split(',')[1]
    frames.portraits=panel.toDataURL('image/jpeg',.98).split(',')[1]
    frames.profiles=profiles.toDataURL('image/jpeg',.97).split(',')[1]
