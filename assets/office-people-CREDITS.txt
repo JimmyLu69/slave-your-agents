@@ -40,7 +40,9 @@ https://github.com/HappyOcean/Full_Body_Photogrammetry
 The author permits use, reconstruction and publication with attribution
 and a link to the repository. Face landmarks were triangulated from ten
 camera views, interpolated and resampled onto the animated male template.
-Only the depth displacements are included. No source photos are shipped.
+The depth field and one normalized eyelid profile are included. The latter
+fits both eyes after removing the line between the inner and outer corners.
+No source photos are shipped.
 
 The other depth fields and part of the Human blend are derived from
 MakeHuman hm08 and the Asian male young, female young and female old
@@ -55,6 +57,38 @@ HSR0028-Body-058, LOD0. Extracted the facial surface from the full-body
 scan, registered it at the nose and eye line, filtered and resampled depth
 to the animated template, then mixed with the other shape fields.
 No source photographs, full-body mesh or scan textures are distributed.
+
+Additional facial planes, digitalartisan, Unite Tokyo 2019, CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+https://sketchfab.com/3d-models/0926183-46359a968c184f3db6362cda62fa0224
+https://sketchfab.com/3d-models/0925005-8af4e2b941e94de491e7375c45f4b937
+https://sketchfab.com/3d-models/0926035-3d5ef5e3b6324933b99b19b65a999adc
+https://sketchfab.com/3d-models/0925160-7c5f659b730d4e3bbb3d7f67be8fbddc
+https://sketchfab.com/3d-models/0925098-548a87069bf64337977d4bcf52526f16
+https://sketchfab.com/3d-models/0926104-ed0edce7a109417ab11b4a95c6fde4d3
+From the Objaverse copies of the full-body captures, isolated the head,
+registered the facial surface, filtered it to retain broad contours and
+resampled depth displacements on the animated mesh. Only the six smoothed
+fields are appended to office-profiles.bin, with no photographs or textures.
+The event location is given by the author. Individual ancestry is not
+specified. No endorsement is implied.
+
+Fabian Brinkmann, Manoj Dinakaran, Robert Pelzer, Jan Joschka Wohlgemuth,
+Fabian Seipel, Daniel Voss, Peter Grosche and Stefan Weinzierl (2019).
+The HUTUBS head-related transfer function (HRTF) database. CC BY 4.0.
+https://doi.org/10.14279/depositonce-8487
+https://sofacoustics.org/data/database/hutubs/
+https://creativecommons.org/licenses/by/4.0/
+For male-ears.js, sampled lower and upper pinna projection from 30 head
+meshes and combined those offsets with the published ear measurements.
+Converted distances to mm, averaged and rounded the data, retained the
+left/right height differences, and fitted these values to the animated ear
+surface. The pp identifiers in the file indicate the source records.
+No original HUTUBS head meshes, facial features or textures are shipped.
+Related publication: Brinkmann et al. (2019). A Cross-Evaluated Database
+of Measured and Simulated HRTFs Including 3D Head Meshes, Anthropometric
+Features, and Headphone Impulse Responses. Journal of the Audio Engineering
+Society.
 
 Hair is shaped from the Mint head meshes, with additional procedural
 strands following the surface of each fitted head.

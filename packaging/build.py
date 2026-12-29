@@ -46,7 +46,7 @@ def payload():
     # Do not ship working directories, .env, local previews or optional private assets.
     files = '''theme.css projects.js projects.css operations.mjs delivery.mjs boot.js manage.html manage.css manage.js system.css system.js saves.js
         control.mjs meter.mjs meter.ps1 tray.ps1 remote.mjs updates.mjs index.html office.css package.json LICENSE SCENE-CREDITS.md media.ps1
-        room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js portraits.js male-hair.js rig.js task-panel.js personnel.js company.js director.js premises.js immersion.js firearms.js
+        room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js portraits.js male-hair.js male-ears.js rig.js task-panel.js personnel.js company.js director.js premises.js immersion.js firearms.js
         acp-bridge.mjs acp.mjs activity.mjs codex-link.mjs conversation.mjs desktop-codex.mjs
         editor-links.mjs external.mjs live-claude.mjs live-opencode.mjs live.mjs local-links.mjs
         local-socket.mjs media.mjs outputs.mjs play-wall.mjs native-wall.mjs exe-games.mjs providers.mjs server.mjs sessions.mjs workflow.mjs

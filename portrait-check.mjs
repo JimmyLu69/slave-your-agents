@@ -158,6 +158,13 @@ try{
    // Leave room for the crown even on the taller, brushed-up cuts.
    const menSheet=document.createElement('canvas'),menView=menSheet.getContext('2d')
    menSheet.width=4*360;menSheet.height=8*410
+   const eyeSheet=document.createElement('canvas'),eyeView=eyeSheet.getContext('2d')
+   eyeSheet.width=4*600;eyeSheet.height=8*214
+   const staffViews=document.createElement('canvas'),staffView=staffViews.getContext('2d')
+   staffViews.width=4*432;staffViews.height=8*432
+   const conversation=staffViews.cloneNode(),talk=conversation.getContext('2d')
+   conversation.height=864
+   const eyeChecks=[]
    const sides=document.createElement('canvas'),sidesView=sides.getContext('2d')
    sides.width=6*360;sides.height=4*410
    const examplesMen=document.createElement('canvas'),selected=examplesMen.getContext('2d')
@@ -238,6 +245,23 @@ try{
     renderer.render(stage,view)
     if(cell>=0)summary.drawImage(renderer.domElement,360*(cell%4),360*Math.floor(cell/4))
     portraits.drawImage(renderer.domElement,(i%6)*300,Math.floor(i/6)*300,300,300)
+    if(men.has(a)){
+     // Show the live eye-contact pose together with the neck and collar.
+     const turn=[-.34,.18,-.07,.39][manIndex%4]
+     view.position.copy(center).add(v(.643*Math.sin(turn),.014,.643*Math.cos(turn)))
+     view.lookAt(center.clone().add(v(0,-.027,.015)))
+     for(let n=27;n<41||n<64&&face.userData.gaze.blink>.01;n++)
+      face.userData.animate(n/60,true,.64,{},view)
+     renderer.setSize(432,432)
+     renderer.render(stage,view)
+     const x=manIndex%4*432,y=Math.floor(manIndex/4)*432
+     staffView.drawImage(renderer.domElement,x,y)
+     staffView.fillStyle='#fff';staffView.font='600 19px sans-serif'
+     staffView.fillText(name,x+14,y+28)
+     const sample=sampleMen.indexOf(name)
+     if(sample!==-1)talk.drawImage(staffViews,x,y,432,432,(sample%4)*432,Math.floor(sample/4)*432,432,432)
+     renderer.setSize(360,360)
+    }
     portraits.font='600 15px sans-serif'
     portraits.fillStyle='#fff'
     portraits.fillText(name,(i%6)*300+11,Math.floor(i/6)*300+23)
@@ -415,6 +439,19 @@ try{
     rowView.fillStyle='#fff'
     rowView.fillText(name,sx+6,sy+17)
     measureCorners(face,view,name)
+    if(men.has(a)){
+     const [,lw,lh]=openings.at(-2),[,rw,rh]=openings.at(-1)
+     if(Math.abs(lw-rw)>3||Math.abs(lh-rh)>1.6)
+      throw Error('Asymmetric eyes '+name+' '+JSON.stringify([lw,rw,lh,rh]))
+     eyeChecks.push({width:(lw+rw)/2,height:(lh+rh)/2,ratio:(lh+rh)/(lw+rw)})
+     view.setViewOffset(750,750,75,229,600,214)
+     renderer.setSize(600,214)
+     renderer.render(stage,view)
+     const x=manIndex%4*600,y=Math.floor(manIndex/4)*214
+     eyeView.drawImage(renderer.domElement,x,y)
+     eyeView.fillStyle='white';eyeView.font='600 21px sans-serif'
+     eyeView.fillText(name,x+14,y+30)
+    }
     view.clearViewOffset()
     // Use a neutral, unoccluded view at identical scale across the roster.
     view.position.set(0,centerY+.002,.482)
@@ -607,7 +644,16 @@ try{
    }
    if(!(spread.alar>4&&spread.mouth>6&&spread.bridge>2&&spread.lipHeight>2))
     throw Error('Male feature variety lost '+JSON.stringify(spread))
+   for(const key of ['width','height','ratio']){
+    const values=eyeChecks.map(eyes=>eyes[key])
+    spread[key]=+(Math.max(...values)-Math.min(...values)).toFixed(3)
+   }
+   if(spread.height<5||spread.width<12||spread.ratio<.078)
+    throw Error('Eye shapes converged '+JSON.stringify(spread))
+   frames.conversation=conversation.toDataURL('image/jpeg',.98).split(',')[1]
+   frames.staff=staffViews.toDataURL('image/jpeg',.98).split(',')[1]
    frames.men=menSheet.toDataURL('image/jpeg',.98).split(',')[1]
+   frames['male-eyes']=eyeSheet.toDataURL('image/jpeg',.98).split(',')[1]
    frames.selected=examplesMen.toDataURL('image/jpeg',.98).split(',')[1]
    frames.feature=feature.toDataURL('image/jpeg',.99).split(',')[1]
    frames.turns=oblique.toDataURL('image/jpeg',.98).split(',')[1]

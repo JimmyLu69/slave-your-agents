@@ -195,7 +195,9 @@ export const maleFadeShader=`
     float clean=smoothstep(59.,75.,p.z)*(1.-smoothstep(43.,62.,r))*smoothstep(28.,44.,h);
     float lineH=54.+.19*p.x-19.*smoothstep(29.,60.,r);
     lineH+=(1.65-.9*buzz)*sin(2.4*cropFade+.081*p.x)-.64*cos(.13*p.x+cropFade);
-    lineH-=6.*smoothstep(29.,49.,r)+2.5*exp(-pow(abs(p.x+4.)/15.,2.));
+    float recess=smoothstep(17.,43.,r)*(1.-smoothstep(44.,57.,r));
+    lineH+=mix(2.7,2.2,buzz)*recess+1.4*sin(.098*p.x+8.*cropFade);
+    lineH-=6.*smoothstep(29.,49.,r)+1.9*exp(-pow(abs(p.x+4.)/19.,2.));
     // Grow short, broken roots out of the same scan UVs as the skin.
     // Fade away inside 4 mm so fine tips never dangle across the forehead.
     float reach=h-lineH;
@@ -203,8 +205,8 @@ export const maleFadeShader=`
     float alongRoot=(p.x+rootSlope*reach+.61*sin(.22*p.x+.16*h))/81.;
     vec4 tips=texture2D(fibreMap,vec2(alongRoot,.012*reach));
     float rootsEnd=reach+2.45*(tips.r-.5)+3.1*(tips.g-.5)+1.84*(down.g-.5);
-    float cover=smoothstep(-3.12,1.94,rootsEnd);
-    cover+=.23*(1.-cover)*smoothstep(-4.93,.6,rootsEnd)*smoothstep(.24,.81,tips.g);
+    float cover=smoothstep(-4.1,3.45,rootsEnd);
+    cover+=.41*(1.-cover)*smoothstep(-5.4,.6,rootsEnd)*smoothstep(.24,.81,tips.g);
     vec3 forehead=complexion*skinTint(pore)*vec3(.86,.79,.78);
     vec3 topShade;
     if(buzz>.5){
