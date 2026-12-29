@@ -105,7 +105,7 @@ try{
    panel.width=1728;panel.height=864
    const edges=panel.cloneNode(),extra=edges.getContext('2d')
    const complexion=document.createElement('canvas'),closeups=complexion.getContext('2d',{willReadFrequently:true})
-   const detailChecks=[],cornerChecks=[]
+   const detailChecks=[],cornerChecks=[],contour={}
    const probe=document.createElement('canvas'),pixels=probe.getContext('2d',{willReadFrequently:true})
    probe.width=probe.height=320
    complexion.width=3*540;complexion.height=2*540
@@ -388,6 +388,39 @@ try{
      renderer.setSize(540,540)
      renderer.render(stage,view)
      frontView.drawImage(renderer.domElement,col?540:0,0)
+     if(name==='01'){
+      // Keep the head scale fixed for the cheek, jaw and bob comparison.
+      const sheet=document.createElement('canvas'),context=sheet.getContext('2d')
+      sheet.width=540*3;sheet.height=540
+      context.drawImage(renderer.domElement,0,0)
+      // Compare the visible skin and hair silhouettes in the same lighting.
+      // Five-row averages avoid aliasing at the hairline and lip corners.
+      const rgba=frontView.getImageData(0,0,540,540).data
+      function widths(y){
+       let skin=0,hair=0
+       for(let j=y-2;j<=y+2;j++){
+        for(let x=0;x<540;x++){
+         const k=(j*540+x)*4
+         if(rgba[k]>140&&rgba[k]-rgba[k+2]>20)skin++
+         if(rgba[k]<92)hair++
+        }
+       }
+       return {skin:Math.round(skin/5),total:Math.round((skin+hair)/5)}
+      }
+      const cheek=widths(290),nose=widths(350),mouth=widths(375),jaw=widths(415)
+      Object.assign(contour,{cheek,nose,mouth,jaw})
+      if(!(cheek.skin>nose.skin&&nose.skin>mouth.skin&&mouth.skin>jaw.skin&&
+       mouth.skin>cheek.skin*.78&&mouth.skin<cheek.skin*.92&&jaw.skin>cheek.skin*.62&&
+       mouth.total<cheek.total*1.03&&jaw.total<mouth.total))
+       throw Error('Check 01 jaw and hair contour '+JSON.stringify(contour))
+      for(const [i,angle] of [.71,1.54].entries()){
+       view.position.set(.482*Math.sin(angle),centerY+.002,.482*Math.cos(angle))
+       view.lookAt(0,centerY-.014,.02)
+       renderer.render(stage,view)
+       context.drawImage(renderer.domElement,540*(1+i),0)
+      }
+      frames.contour=sheet.toDataURL('image/jpeg',.99).split(',')[1]
+     }
      renderer.setSize(800,800)
      for(const [index,[yaw,pitch,blink,angle]] of [[0,0,0,0],[-.36,0,0,0],[.36,0,0,0],[0,-.25,0,0],[0,0,.51,0],[0,0,1,0],[.23,0,0,.47]].entries()){
       view.position.set(.24*Math.sin(angle),centerY+.005,.084+.24*Math.cos(angle))
@@ -500,7 +533,7 @@ try{
     const ordered=metrics.slice().sort((a,b)=>a.depth[axis]-b.depth[axis])
     return [label,[ordered[0],ordered.at(-1)].map(entry=>entry.key+' / '+entry.depth[axis].toFixed(1))]
    })
-   return {frames,results:{anglesDeg,detailChecks,cornerChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
+   return {frames,results:{contour,anglesDeg,detailChecks,cornerChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
   }
   const frame=t=>{
    drawRig.render(renderer,cam,t,1/30,false,false,true)

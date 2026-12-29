@@ -350,6 +350,24 @@ function sidePart(base){
  return {levels:fittedLevels(base,p),swept:true,eyeFit:new V(.58,-.57,-.61),part:.58,wave:-.57,swing:-.14,cut:2,lipZ:98.1,lipY:-63.1}
 }
 
+// The bob and the face share one surface. Fit them together in millimetres
+// so the strands follow the cheek without widening along the jaw. Preserve
+// the eye sockets, centre of the mouth, chin tip and collar.
+function fitBobContour(base){
+ const p=base.levels[2].attributes.position.clone()
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),r=abs(x),y=p.getY(i)
+  const brow=smooth(y,12,46)
+  const temple=smooth(r,44-18*brow,55-14*brow)*(1-smooth(r,59,83))*bell((y-13)/34)
+  const side=smooth(r,24,51)
+  const taper=smooth(-y,9,78)*(1-smooth(-y,89,126))
+  const cheek=bell((y+24)/15)*(1-smooth(r,59,73))
+  const hair=smooth(r,58,84)*bell((y+60)/34)
+  p.setX(i,x*(1+.069*temple-side*(.052*taper+.024*cheek)+.025*hair))
+ }
+ return fittedLevels(base,p)
+}
+
 function fittedLevels(base,p){
  const ref=base.levels[2].attributes.position
  const surface=new T.BufferGeometry().setIndex(base.levels[2].index).setAttribute('position',p)
@@ -862,12 +880,13 @@ function skinDetailTexture(){
 export function portrait(bank,id,f,number,tone,hair,player=false){
  const base=bank[Number(f)]
  const {profiles,material,spec}=base
- // Keep the approved #01 and #32 intact, including their original proportions.
+ // Retain the reference portraits' original skin, eye fit and hair.
+ const bob=!player&&id===0&&f
  const locked=player||id===0||id===31
  const shape=id===31?1:0
  const swept=!player&&!f&&id===10
  const identity=locked?null:swept?sidePart(base):fitIdentity(base,id,f)
- const levels=identity?.levels||profiles[shape]
+ const levels=bob?(base.bobLevels??=fitBobContour(base)):(identity?.levels||profiles[shape])
  const flow=locked?new T.Vector4():new T.Vector4(1,identity.part,identity.wave,identity.swing)
  const eyeFit=identity?.eyeFit??new V(0,0,f?.05:-.3)
  const mat=material.clone()
@@ -878,6 +897,8 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
   [-.063,.003,.074][build]+.026*Math.sin(id*4.17),
   [.075,-.085,.045][build]+.036*Math.cos(id*6.45),
   .75*Math.sin(id*1.73),Math.sin(id*2.37))
+ // #01 has a fitted contour at all three LODs. Avoid the generic jaw flare.
+ if(bob)variant.set(-.063,0,0,0)
  const frame=new T.Vector4(f?1:0,spec.mouth,player?-.86:Math.sin(id*7.93),.5+.5*Math.sin(id*2.4))
  const detail=new T.Vector4(player?0:.5+.5*Math.sin(6.81*id+.4),player?0:.5+.5*Math.cos(2.2*id+.2),!player&&!f&&(number+2)%5===0?.87:0,Math.sin(id*4.1))
  const sculpt=new T.Vector3(0,0,player?0:Math.sin(id*3.8))
