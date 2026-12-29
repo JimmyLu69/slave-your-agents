@@ -897,14 +897,16 @@ function fringe(g,id,f,style,hair,hairline){
   const bend=style.swept?side*5-7:(cut===0||cut===3?-11:side*1)+wave*4
   const height=style.swept?1.25+rnd()*1.8:2.5+rnd()*3.2
   for(let w=0;w<3;w++){
-   const num=points.length/3,steps=13
-   const thin=w>0,drift=thin?(rnd()-.5)*7:0
+   const num=points.length/3,steps=17
+   const thin=w>0,drift=thin?(rnd()-.5)*8.2:0
    const tone=.68+rnd()*.63,tipY=endY-(thin?rnd()*(style.swept?2:6):0)
    for(let j=0;j<=steps;j++){
     const u=j/steps,curve=sin(u*Math.PI)
-    const x=mix(startX,endX,u)+bend*curve+drift*u
+    // Loose hairs peel away from one side of a lock and taper at the tip.
+    const peel=thin?curve*sin(u*5.7+tone*19+i)*(.46+.21*w):0
+    const x=mix(startX,endX,u)+bend*curve+drift*u+peel
     const y=mix(startY,tipY,u)+arc*.16*curve
-    const thick=thin?.22+.26*(1-u):width*(.72+.27*curve)*Math.pow(1-u,.34)
+    const thick=thin?.075+.34*(1-u):width*(.72+.27*curve)*Math.pow(1-u,.34)
     for(const q of [-1,1]){
      const X=x+q*thick
      const z=depth(X,y)+curve*(height+(thin?.45:0))-.9*(1-u)+.24
@@ -1550,9 +1552,13 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     vec2 uv=vec2(theta+faceSeed*.317+.035*lateral,d*.045);
     vec3 rays=textureLod(fibreMap,uv,level).rgb-.5;
     vec3 spokes=textureLod(fibreMap,uv*vec2(2.,1.3)+rays.y*.015,level+1.).rgb-.5;
-    float ring=exp(-pow(abs(d-pupilSize-.76+.6*rays.z)/.56,2.));
+    // Uneven collarette and amber pigment are locked to the moving iris.
+    float clearIris=1.-smoothstep(.16,.55,aa);
+    float irisNotch=.18*sin(82.*theta+faceSeed)+.11*sin(136.*theta-.64*faceSeed);
+    float ring=exp(-pow(abs(d-pupilSize-.76+.6*rays.z+irisNotch*clearIris)/.56,2.));
     vec3 brown=mix(vec3(.017,.008,.007),vec3(.053,.024,.013),.5+.45*cos(faceSeed*2.19));
     brown*=clamp(.91+1.32*rays.r+.87*spokes.g+.32*ring-.096*q.y,.33,1.81);
+    brown+=vec3(.021,.009,.002)*ring*clearIris*(.65+.62*rays.r+.27*spokes.z);
     brown=mix(brown,vec3(.008,.006,.006),smoothstep(radius-1.48,radius-.13,d+.31*rays.g));
     brown=mix(vec3(.003,.002,.003),brown,smoothstep(pupilSize-.12-aa,pupilSize+.12+aa,d));
     vec3 eye=mix(white,brown,iris)*globeLight;
@@ -1620,7 +1626,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     relief*=finishFit.y;
     float pigment=smoothstep(.024,.24,pits.z+.082*pore.w+.28*pits.w);
     float bridge=exp(-pow(abs(h+17.)/8.,2.))*front;
-    float flecks=finishFit.w*max(flush,bridge*.7)*pigment;
+    float flecks=.62*finishFit.w*max(flush,bridge*.7)*pigment;
     diffuseColor.rgb*=1.+faceSkin*(finishFit.z*vec3(.04,.008,-.123)
       -vec3(.45,.61,.74)*flecks+vec3(.078,-.032,-.022)*flush*finishFit.w);
     float noseSide=abs(r-(9.+.16*max(0.,-h)));
@@ -1631,14 +1637,17 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     // them out at distance, separately from the fine pore normal field.
     vec4 mottling=texture2D(surfaceDetail,dermalUV*.33)-.5;
     float clusters=smoothstep(.052,.24,mottling.z+.21*mottling.w+.08*pore.z);
-    float pigmentZone=max(flush,.74*bridge)*finishFit.w*faceSkin*.68;
+    float pigmentZone=max(flush,.74*bridge)*finishFit.w*faceSkin*.51;
     diffuseColor.rgb*=1.-pigmentZone*(clusters*vec3(.43,.55,.63)+mottling.w*vec3(-.13,.19,.26));
     float marks=smoothstep(.62,.9,finishFit.w);
     vec2 spot=vec2(p.x-sign(flow.z)*(26.+12.*flow.w),h+19.-11.*flow.y);
     float mole=exp(-dot(spot,spot)/(.46+.37*abs(flow.w)));
     diffuseColor.rgb*=1.-.66*marks*front*mole*faceSkin;
    }
-   diffuseColor.rgb*=1.+relief*(vec3(.246,-.045,-.137)*pits.w-.47*pits.z);
+   // Low-frequency colour is independent of pore normals. The texture is
+   // anchored to the scan so the cheeks do not shimmer on a head turn.
+   float perfusion=faceSkin*front*max(noseZone*.76,flush)*(.52+pits.w*.34+pore.z*.23);
+   diffuseColor.rgb*=1.+relief*(vec3(.246,-.045,-.137)*pits.w-.47*pits.z)+perfusion*vec3(.042,-.039,-.036);
   `).replace('#include <normal_fragment_maps>',`
    #include <normal_fragment_maps>
    if(lidMask>.001)normal=normalize(mix(normal,normalize(orbitNormal),lidMask*mix(1.,.27+.73*wet,faceInk.x)));
@@ -1649,6 +1658,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    roughnessFactor=clamp(roughnessFactor+relief*(pits.z*.3-.108-.089*noseZone),.24,.92);
    if(faceInk.x>.5)roughnessFactor=clamp(roughnessFactor+faceSkin*(.14*(finishFit.x-1.)+.09*finishFit.w-.032),.30,.9);
    roughnessFactor=mix(roughnessFactor,.78,max(groom,browInk));
+   roughnessFactor=mix(roughnessFactor,.37,wet*.66);
   `).replace('#include <opaque_fragment>',`
    outgoingLight+=reflection;
    outgoingLight+=silk(fibre,axis,normal,normalize(vViewPosition),hairTint)*groom*(1.-collar);

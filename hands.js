@@ -288,10 +288,13 @@ function skinDetail(mesh,full){
  shader.vertexShader='attribute float handMask; varying float handWeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nhandWeight=handMask;')
  shader.fragmentShader='varying float handWeight;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
  vec3 flesh=texture2D(bumpMap,vBumpMapUv).rgb;
+ vec2 ridgeUV=vBumpMapUv*vec2(816.,1260.);
+ float padRidge=cos(ridgeUV.x+.91*sin(ridgeUV.y*.017)+6.*sin(.004*ridgeUV.y))*(1.-smoothstep(1.,3.1,length(fwidth(ridgeUV))));
+ flesh*=1.+.016*padRidge;
  vec4 pores=skinTexture(vBumpMapUv*vec2(250.*${n}.,250.));
  diffuseColor.rgb=mix(diffuseColor.rgb,flesh*skinTint(pores),handWeight);`).replace('#include <roughnessmap_fragment>',`
  #include <roughnessmap_fragment>
- roughnessFactor=clamp(roughnessFactor+handWeight*(.21*pores.z-.037),.32,.8);`).replace('#include <normal_fragment_maps>',`
+ roughnessFactor=clamp(roughnessFactor+handWeight*(.21*pores.z-.037+.028*padRidge),.32,.8);`).replace('#include <normal_fragment_maps>',`
  #include <normal_fragment_maps>
  normal=skinNormal(normal,-vViewPosition,vBumpMapUv,pores.xy*.68*handWeight);`)
  }
@@ -388,7 +391,7 @@ export function manicure(skin,segments,followSkin=false){
  const y=T.MathUtils.lerp(start,front[i%33]-.00029*corner,1-(1-t)**1.23)
  const border=Math.min(t,1-a,1-t)
  const z=surface(x,y)
- const offset=.00005+(.00013+.00024*(1-u*u)+.000124*Math.sin(Math.PI*t))*smooth(border,0,.143)
+ const offset=.00005+(.00012+.00023*(1-u*u)+.000115*Math.sin(Math.PI*t)+.000009*Math.cos(22*u+.4*t))*smooth(border,0,.143)
  if(followSkin&&best&&z>0){
  const weights=T.Triangle.getBarycoord(new V(x,y,z),...best,new V())
  // At the steep distal edge a purely dorsal offset disappears into the tip.
@@ -700,7 +703,7 @@ export function closeArms(mesh,base){
   if(width<.002)continue
   const base=Math.max(.001,end-width*2.9-.001)
   const rows=[]
-  const steps=18
+  const steps=22
   const tips=Array.from({length:steps+1},(_,k)=>{
    const u=2*k/steps-1
    let top=end-.00078-.0018*(1-Math.sqrt(1-u*u))
@@ -717,7 +720,7 @@ export function closeArms(mesh,base){
     const a=sample(x,y)
     if(!a){row.push(-1);continue}
     const pad=Math.min(t,1-t,1-Math.abs(u))
-    a.p.addScaledVector(up,.000085+(.00013+.00022*(1-u*u))*T.MathUtils.smoothstep(pad,0,.18))
+    a.p.addScaledVector(up,.000074+(.00012+.00019*(1-u*u)+.000065*Math.sin(Math.PI*t))*T.MathUtils.smoothstep(pad,0,.18))
     row.push(data.position.length/3)
     data.position.push(...a.p.toArray())
     const weights=new Map()
@@ -736,8 +739,8 @@ export function closeArms(mesh,base){
     const moon=Math.exp(-(((t-.095+.13*u*u)/.078)**2))
     const edge=T.MathUtils.smoothstep(t,.91,1)
     const shade=.07*(1-T.MathUtils.smoothstep(Math.min(t,1-Math.abs(u)),0,.14))
-    const light=.044*(1-u*u)+.09*edge+.045*moon-shade
-    data.color.push(.95+light,.74+light+.036*edge,.88+light)
+    const light=.044*(1-u*u)+.072*edge+.036*moon-shade+.006*Math.cos(u*18+Math.sin(t*2))
+    data.color.push(.95+light,.74+light+.036*edge,.785+light+.03*edge)
     if(!j||!k)continue
     const a0=rows[j-1][k-1],b0=rows[j-1][k],c0=row[k-1],d0=row[k]
     if(Math.min(a0,b0,c0,d0)>=0)index.push(a0,b0,c0,b0,d0,c0)

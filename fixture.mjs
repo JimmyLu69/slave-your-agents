@@ -42,6 +42,26 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
   send({method:'item/completed',params:{item:{type:'commandExecution',id:'verify1',command:'node --test',aggregatedOutput:'1 test passed',exitCode:0}}})
  }
  if(s==='error-check')return complete('failed')
+ if(s.includes('[office-feedback]')&&params.input[1]?.type==='localImage'){
+  const content=require('node:fs').readFileSync(params.input[1].path)
+  if(content.readUInt16BE(0)!==0xffd8)throw Error('invalid annotated jpeg')
+  send({method:'item/completed',params:{item:{type:'agentMessage',text:'verified attachment '+content.length+' '+s}}})
+  return complete('completed')
+ }
+ if(s==='live-screen-check'){
+  const cmd={type:'commandExecution',id:'run-test',command:'node --test'}
+  const emit=(method,params)=>send({method,params})
+  emit('item/started',{item:cmd})
+  emit('item/commandExecution/outputDelta',{itemId:cmd.id,delta:'seen-first\\n'})
+  setTimeout(()=>emit('item/commandExecution/outputDelta',{itemId:cmd.id,delta:'seen-second\\n'}),450)
+  setTimeout(()=>emit('item/completed',{item:{...cmd,exitCode:0}}),1000)
+  setTimeout(()=>emit('item/completed',{item:{type:'fileChange',changes:[{path:'src/desk.js',diff:'- old\\n+ revised'}]}}),1400)
+  setTimeout(()=>emit('item/started',{item:{id:'photograph',type:'imageGeneration'}}),1900)
+  return setTimeout(()=>{
+   emit('item/completed',{item:{id:'photograph',type:'imageGeneration',result:require('node:fs').readFileSync(process.argv[1]).toString('base64')}})
+   complete('completed')
+  },2700)
+ }
  if(s==='monitor-check'){
   const emit=(method,params)=>send({method,params})
   const cmd={type:'commandExecution',id:'mock-1',command:'node --test'}

@@ -5,6 +5,11 @@
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",
+    "test:dispatch": "node dispatch-check.mjs",
+    "test:focus": "node focus-check.mjs",
+    "test:rhythm": "node office-rhythm-check.mjs",
+    "test:feedback": "node feedback-check.mjs",
+    "test:dynamics": "node dynamics-check.mjs",
     "test:install": "node install-check.mjs",
     "test:wall": "node wall-check.mjs",
     "test:live": "node live-check.mjs",

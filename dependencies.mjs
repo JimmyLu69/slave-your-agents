@@ -1,8 +1,8 @@
 import {randomUUID} from 'node:crypto'
 
-// One authorization is good for one exact future turn. Nothing is persisted or
-// replayed after restart. Only the owner's instructions are sent to the target.
-export function dependencies({get,report,over,send}){
+// One authorization is good for one exact future turn. Checkpoints may
+// preserve the instruction draft but never the authorization or recipients.
+export function dependencies({get,report,over,send,desk}){
  const jobs=new Map()
  const live=j=>j.state==='waiting'||j.state==='running'
  const match=(t,key)=>t&&t.project.key===key&&t.number&&!t.tempJob&&!t.departing
@@ -31,6 +31,7 @@ export function dependencies({get,report,over,send}){
   return wait?'waiting':over(job.key)?'budget':'ready'
  }
  function fail(job,why){
+  desk?.forget(job.key,job.id)
   job.state='blocked'
   job.reason=why
  }
@@ -45,7 +46,7 @@ export function dependencies({get,report,over,send}){
    for(const job of jobs.values()){
     if(job.state!=='waiting')continue
     const reason=gate(job)
-    if(reason==='waiting')continue
+    if(reason==='waiting'||reason==='ready'&&desk?.paused)continue
     if(reason!=='ready'){fail(job,reason);continue}
     job.state='running'
     // manager.control atomically checks the expected round and starts a turn
@@ -59,12 +60,14 @@ export function dependencies({get,report,over,send}){
  function complete(r){
   for(const j of jobs.values()){
    if(j.state!=='running'||j.target!==r.id||j.round+1!==r.round||j.key!==r.key)continue
+   desk?.forget(j.key,j.id)
    j.state=r.status==='已完成'?'done':'failed'
    j.ref=r.ref
   }
   check()
  }
  function create({key,target,round,text,needs,accept}){
+  desk?.check()
   const t=get(target)
   if(!match(t,key)||t.busy||t.round!==round||typeof accept!=='boolean'||
     !Array.isArray(needs)||!needs.length||needs.length>59||
@@ -93,6 +96,7 @@ export function dependencies({get,report,over,send}){
   const job={id:randomUUID(),key,target,round,name:label(t),text:text.trim(),needs:sources,accept,state:'waiting',at:Date.now()}
   if(gate(job)!=='waiting')throw Error(stale)
   jobs.set(job.id,job)
+  remember(job)
   for(const [id,row] of jobs){
    if(jobs.size<=100)break
    if(!live(row)&&![...jobs.values()].some(j=>j.state==='waiting'&&j.needs.some(n=>n.via===id)))jobs.delete(id)
@@ -102,11 +106,16 @@ export function dependencies({get,report,over,send}){
  function cancel({key,id}){
   const job=jobs.get(id)
   if(!job||job.key!==key||job.state!=='waiting')throw Error(stale)
+  desk?.forget(job.key,job.id)
   job.state='cancelled';check()
   return {ok:true}
  }
  function list(key){
   return [...jobs.values()].filter(j=>j.key===key).reverse()
  }
- return {create,cancel,list,check,complete,busy:()=>[...jobs.values()].some(live)}
+ function remember(job){
+  desk?.remember(job.key,job.id,{kind:'dependency',queue:[job.text],name:job.name,needs:job.needs.map(n=>n.name),accept:job.accept})
+ }
+ function checkpoint(key){for(const j of list(key))if(live(j))remember(j)}
+ return {create,cancel,list,check,complete,checkpoint,busy:()=>[...jobs.values()].some(live)}
 }

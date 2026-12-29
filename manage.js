@@ -1,3 +1,4 @@
+import {recordingMode} from './focus.js'
 import {tr,currentLanguage,initLanguage,preserveName,ask as confirm} from './language.js'
 import {diagnose,labels,stateOrder,sessionState} from './session-state.js'
 await initLanguage()
@@ -35,12 +36,12 @@ function select(node,rows){
  if(rows.some(([k])=>k===old))node.value=old
 }
 function name(t){
- if(!remote)try{return JSON.parse(localStorage.getItem('office-staff:'+t.id))?.name||t.name}catch{}
+ if(!remote&&!recordingMode)try{return JSON.parse(localStorage.getItem('office-staff:'+t.id))?.name||t.name}catch{}
  return t.name
 }
-const projectsUI=remote?null:await import('/projects.js')
+const projectsUI=remote||recordingMode?null:await import('/projects.js')
 let reviewIds=new Set()
-const kind=t=>sessionState(t,remote?undefined:reviewIds.has(t.id))
+const kind=t=>sessionState(t,!projectsUI?undefined:reviewIds.has(t.id))
 const waiting=t=>kind(t)==='wait',issue=t=>kind(t)==='issue',running=t=>kind(t)==='work'
 const pending=t=>['wait','issue','review'].includes(kind(t))
 const filters=[['全部',()=>true],['待处理',pending],...stateOrder.map(k=>[labels[k],t=>kind(t)===k])]
@@ -105,7 +106,7 @@ function newTask(){
 function paint(){
  if(!model)return
  const {providers,projects,flows}=model
- const tasks=remote?model.tasks:projectsUI.visibleSeats(model.tasks)
+ const tasks=!projectsUI?model.tasks:projectsUI.visibleSeats(model.tasks)
  if(projectsUI)reviewIds=projectsUI.pendingReviews(tasks)
  const scopes=new Map(projects.map(p=>[p.key,preserveName(p.name)]))
  for(const t of tasks){scopes.set(t.key,preserveName(t.project));preserveName(name(t))}
@@ -219,7 +220,7 @@ function paint(){
  heading.append(state)
  identity.append(heading,meta)
  headline.append(badge(t),identity)
- if(!remote){
+ if(!remote&&!recordingMode){
   const menu=el('details',''),toggle=el('summary','…'),choices=el('div','')
   toggle.setAttribute('aria-label','更多操作');toggle.title='更多操作'
   choices.append(button('员工简历',()=>{menu.open=false;showBoard({key:t.key,person:t.id})}))
@@ -257,7 +258,7 @@ function paint(){
  if(t.tempJob)detail.append(el('p','临时员工将在完成本阶段后自动释放。'))
  else if(t.manual&&!t.steer&&!t.stop&&!waiting(t))detail.append(el('p','这条会话仅供查看，请在原客户端操作。'))
  ops.replaceChildren()
- if(!remote&&t.status==='已完成'){
+ if(!remote&&!recordingMode&&t.status==='已完成'){
   const read=button(t.number?'查看交付':'任务看板',()=>showBoard({key:t.key,ref:t.number?t.id+'/'+t.ref:undefined}))
   read.className='ink'
   if(t.number)read.title='查看代码差异、验收或返工'
@@ -278,14 +279,15 @@ async function refresh(){
  if(parked||remote&&!token||document.hidden)return
  const key=++request
  try{
-  const data=await call('snapshot')
+  const data=await call(recordingMode?'recording':'snapshot')
   if(key!==request)return
   let minutes=10
   if(!remote)try{minutes=JSON.parse(localStorage.getItem('office-company-v1'))?.prefs?.minutes||10}catch{}
   for(const t of data.tasks)if(t.busy&&diagnose(t,Date.now(),minutes)?.kind==='stall')t.officeSignal='stall'
   const first=!model
   model=data
-  if(first)creating=!data.tasks.length
+  if(recordingMode)creating=false
+  else if(first)creating=!data.tasks.length
   else if(!data.tasks.length&&!$('find').value&&filter===0)creating=true
   $('workspace').hidden=false;$('pair').hidden=true
   $('connection').dataset.ok=String(!data.offline)
@@ -294,11 +296,11 @@ async function refresh(){
  }catch(e){
   $('connection').dataset.ok='false'
   $('connection').textContent='连接中断 · 重试中'
-  if(!model)say(e.message,true)
+  if(!model&&!recordingMode)say(e.message,true)
  }
 }
 async function execute(data,input){
- if(working||!model)return
+ if(recordingMode||working||!model)return
  working=true
  const controls=[...document.querySelectorAll('#workspace button:enabled,#workspace textarea:enabled,#workspace select:enabled,#workspace input:enabled')]
  for(const n of controls)n.disabled=true
@@ -337,13 +339,18 @@ $('add').onclick=newTask
 $('cancelCreate').onclick=()=>{creating=false;paint()}
 $('scope').onchange=()=>{
  filter=0;$('find').value=''
- creating=!model.tasks.length
+ creating=!recordingMode&&!model.tasks.length
  if(!model.tasks.length)selectBrief($('scope').value)
  paint()
 }
 $('find').oninput=()=>{creating=false;paint()}
 $('resetFilters').onclick=()=>{$('scope').value='';$('scope').onchange()}
 $('makeTeam').onclick=()=>showBoard({key:$('project').value,tab:2,draft:$('task').value})
+window.addEventListener('office-pending',()=>{
+ if(!model)return
+ $('scope').value='';$('find').value=''
+ filter=1;creating=false;paint()
+})
 window.addEventListener('office-session',async e=>{
  await refresh()
  const target=model?.tasks.find(t=>t.id===e.detail)

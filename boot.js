@@ -1,9 +1,10 @@
+import {recordingMode} from './focus.js'
 import {initLanguage} from './language.js'
 await initLanguage()
 if(location.hash==='#office-window')sessionStorage.trayWindow='1'
 if(localStorage.officeMode==='manage')location.replace('/manage')
 else{
- await import('/welcome.js')
+ if(!recordingMode)await import('/welcome.js')
  const {install}=await import('/system.js')
  // Projects are usable while WebGL assets load. Retain the last click until
  // the scene and the initial project snapshot can resolve a real floor.

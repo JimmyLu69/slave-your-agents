@@ -4,6 +4,7 @@ import {mkdirSync,existsSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
 import {nativeGames,nativeCover,nativeStatus,startNativeGame,refreshExports} from './native-wall.mjs'
 import {media} from './media.mjs'
+import {feedback} from './feedback.mjs'
 import {dictate} from './dictation.mjs'
 import {directory,projectRoot} from './activity.mjs'
 import {office} from './sessions.mjs'
@@ -25,7 +26,7 @@ for(const code of 'en zh-TW ja ko es pt-BR fr de nl pl ar he'.split(' '))files['
 const modules={'/Reflector.js':'objects/Reflector.js','/GLTFLoader.js':'loaders/GLTFLoader.js','/utils/BufferGeometryUtils.js':'utils/BufferGeometryUtils.js','/SkeletonUtils.js':'utils/SkeletonUtils.js'}
 const types={css:'text/css;charset=utf-8',wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
 for(const f of ["herringbone_parquetDiffuse.jpg","herringbone_parquetnor_gl.jpg","terrazzo_tilesDiffuse.jpg","terrazzo_tilesnor_gl.jpg","white_oak_veneerDiffuse.jpg","white_oak_veneernor_gl.jpg","manhattan.jpg","view9.jpg","view117.jpg","view28.jpg","view81.jpg","view70.jpg","view119.jpg","left.glb","right.glb","motion.json"])files['/assets/'+f]='assets/'+f
-for(const file of ['theme.css','workbench.css','projects.js','projects.css','session-state.js','office-actions.js','office-actions.css','office-life.js','boot.js','manage.js','manage.css','system.js','system.css','saves.js'])files['/'+file]=file
+for(const file of ['theme.css','workbench.css','projects.js','projects.css','dispatch-desk.css','dispatch-desk.js','feedback.js','feedback.css','focus.js','desk-feed.js','dynamics.js','session-state.js','office-actions.js','office-actions.css','office-life.js','boot.js','manage.js','manage.css','system.js','system.css','saves.js'])files['/'+file]=file
 files['/manage']=files['/park']='manage.html'
 files['/qr.js']='node_modules/qrcode-generator/dist/qrcode.mjs'
 files['/performance.js']='performance.js'
@@ -71,7 +72,10 @@ const ops=operations({projects,available,fixture})
 const manager=office(projects,available,publish,ops)
 const flows=workflows(manager,flow=>publish({flow}))
 const external=externalSessions(cwd,available,manager.has)
-const live={...external,list:()=>external.list().then(ops.observe)}
+const live={...external,list:()=>external.list().then(ops.observe),async control(id,action,text,version){
+ if(!['stop','open'].includes(action))ops.dispatchDesk.check()
+ return external.control(id,action,text,version)
+}}
 const published=new Map()
 async function discover(){
  const data=await live.list()
@@ -149,7 +153,7 @@ http.createServer((req,r)=>{
    r.setHeader('Cross-Origin-Resource-Policy','same-origin')
    return end(200,image.bytes)
   }
-  const item=p.startsWith('/output/')&&manager.workspaces.get(p.split('/')[2])?.files.get(p)
+  const item=p.startsWith('/output/')&&(manager.workspaces.get(p.split('/')[2])?.files.get(p)||manager.getOutput(p))
   if(item){
    r.setHeader('Content-Type',item.type);r.setHeader('X-Content-Type-Options','nosniff')
    r.setHeader('Cross-Origin-Resource-Policy','same-origin');return end(200,item.bytes)
@@ -213,6 +217,11 @@ http.createServer((req,r)=>{
   r.setHeader('Content-Type',(files[p].endsWith('.html')?'text/html':'text/javascript')+';charset=utf-8')
   return end(200,readFileSync(files[p]))
  }
+ if(p==='/feedback'){
+  if(req.method!=='POST'||req.headers.origin!==url||req.headers['sec-fetch-site']!=='same-origin'||
+     req.headers['sec-fetch-dest']!=='empty'||req.headers['content-type']!=='application/json')return end(403)
+  return feedback(req,end,manager,ops)
+ }
  if(p==='/dictation'){
   if(req.method!=='POST'||req.headers.origin!==url||req.headers['sec-fetch-site']!=='same-origin'||
      req.headers['content-type']!=='application/octet-stream'||req.headers['sec-fetch-dest']!=='empty')return end(403)
@@ -271,7 +280,7 @@ http.createServer((req,r)=>{
    if(fields.length!==4)throw Error('请指定会话和轮次')
    if(action==='hire'){
     const {name,model,task}=JSON.parse(body)
-    return manager.create(id,arg,task,{name,model})
+    return manager.launch(id,arg,task,{name,model})
    }
    if(action==='dismiss'||action==='rework'){
     if(!manager.has(id))throw Error('只能操作办公室创建的会话')
@@ -280,7 +289,7 @@ http.createServer((req,r)=>{
    }
    if(action==='run'){
     if(!body.trim())throw Error('请填写任务')
-    return manager.create(id,arg,body.trim())
+    return manager.launch(id,arg,body.trim())
    }
    if(action==='open'&&!manager.has(id))return live.control(id,action,'',arg)
    if(action==='decision'&&!manager.has(id))throw Error('请在原客户端审批')

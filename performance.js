@@ -2,11 +2,14 @@
 // A late frame never creates a backlog. User input immediately ends idle pacing.
 export function framePacer(){
  let next=0,rate=-1,activeUntil=0
- function wake(now){activeUntil=now+10000}
+ function wake(now){if(rate<=6)next=0;activeUntil=now+10000}
  function reset(now){next=0;rate=-1;wake(now)}
  function due(now,mode,focused,playing,reading){
   if(playing)wake(now)
-  const target=!focused||reading?20:mode==='native'?Infinity:
+  // Leave task/event processing online while the camera is parked. Idle
+  // samples are excluded from automatic quality decisions by capped.
+  const inactive=now-activeUntil+10000
+  const target=inactive>=300000?2:inactive>=90000?6:!focused||reading?20:mode==='native'?Infinity:
    mode==='quiet'?(now<activeUntil?30:20):(now<activeUntil?60:30)
   if(target!==rate){next=now;rate=target}
   if(now+.75<next)return false

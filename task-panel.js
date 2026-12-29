@@ -1,3 +1,4 @@
+import {recordingMode,recordingPacket} from './focus.js'
 import {tr,currentLanguage,preserveName,ask as confirm} from './language.js'
 import {diagnose,isRunning as active,labels,sessionState} from './session-state.js'
 const $=s=>document.querySelector(s)
@@ -57,6 +58,7 @@ export function taskPanel(change,seatName){
   for(const j of history.slice(24))jobs.delete(j.id)
  }
  async function workflow(action,payload){
+  if(recordingMode)throw Error('录屏模式 · 只读')
   if(!online)throw Error('办公室服务未连接')
   const r=await fetch('/workflow/'+action,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)})
   if(!r.ok)throw Error(await r.text()||'后台请求失败')
@@ -87,6 +89,7 @@ export function taskPanel(change,seatName){
   sync()
  }
  async function hire(project,provider,name,model,task){
+  if(recordingMode)throw Error('录屏模式 · 只读')
   if(!online||!projects.has(project)||!providers[provider])throw Error('请确认项目和本机 Agent 可用')
   const r=await fetch('/hire/'+project+'/'+encodeURIComponent(provider),{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({name,model,task})})
   const id=await r.text()
@@ -117,9 +120,9 @@ export function taskPanel(change,seatName){
  const feedback=new Map(),folded=new Set()
  let filter='all',firstScan=true,transcriptKey='',lastSelection='',syncProblem=false
  let reviewNeeded,refreshPending,signalQueued=false
- const group=t=>sessionState(t,t?.status==='已完成'?reviewNeeded?.(t):undefined)
+ const group=t=>sessionState(t,!recordingMode&&t?.status==='已完成'?reviewNeeded?.(t):undefined)
  const label=t=>labels[group(t)]
- const writable=t=>!!(t&&online&&!pending.has(t.id)&&(t.number||t.control))
+ const writable=t=>!!(!recordingMode&&t&&online&&!pending.has(t.id)&&(t.number||t.control))
  const canSteer=t=>writable(t)&&!t.stopOnly&&!t.tempJob&&group(t)!=='wait'&&(!active(t)||t.status==='工作中'&&t.canSteer!==false)
  const canStop=t=>writable(t)&&(t.mode!=='queue'||!!t.desktopStop)&&(active(t)||!!t.worker)&&!!(t.worker||t.status==='工作中'||t.status==='等待确认')
  function flag(t,reason){
@@ -441,6 +444,7 @@ export function taskPanel(change,seatName){
  }
  let pollVersion=0,scanning=0
  async function scan(){
+  if(recordingMode)return
   scanning++
   const v=++pollVersion
   try{
@@ -465,6 +469,7 @@ export function taskPanel(change,seatName){
   }finally{scanning--}
  }
  async function send(action,id=selected,text=''){
+  if(recordingMode)throw Error('录屏模式 · 只读')
   const task=get(id),create=action==='run'
   const externalRevision=action==='rework'&&!task?.number
   if(externalRevision)action='steer'
@@ -554,7 +559,7 @@ export function taskPanel(change,seatName){
   }
  }
  for(const id of ['messages','log','diff'])$('#'+id).onclick=()=>{view=id;render()}
- const events=new EventSource('/events')
+ const events=recordingMode?{}:new EventSource('/events')
  events.onmessage=e=>{
   const packet=JSON.parse(e.data)
   online=true
@@ -598,7 +603,15 @@ export function taskPanel(change,seatName){
  }
  events.onerror=()=>{online=false;sync()}
  // The server keeps running workflows and streaming changes while the tab sleeps.
- const pollActivity=()=>{if(!document.hidden&&!scanning)scan()}
+ const pollActivity=async()=>{
+  if(document.hidden||scanning)return
+  if(!recordingMode)return scan()
+  scanning++
+  try{events.onmessage({data:JSON.stringify(await recordingPacket())})}
+  catch{events.onerror()}
+  finally{scanning--}
+ }
+ if(recordingMode)queueMicrotask(pollActivity)
  setInterval(pollActivity,3000)
  document.addEventListener('visibilitychange',pollActivity)
  render()
@@ -693,7 +706,8 @@ export function management(board,tools,scene){
   return queue
  }
  function updateInbox(){
-  const queue=pending(board.all()),n=queue.length
+  const queue=pending(board.all())
+  const n=recordingMode?board.all().filter(t=>['issue','wait','review'].includes(board.state(t))).length:queue.length
   const top=$('#attention'),button=$('#openOps')
   top.hidden=!board.connected()||!n
   top.textContent=n?n+' 待处理':''

@@ -1,4 +1,6 @@
 import * as T from './three.module.js'
+import {canvasSans,currentLanguage,tr} from './language.js'
+import {recordingMode} from './focus.js'
 import {mergeGeometries} from './utils/BufferGeometryUtils.js'
 
 // Activity hints are deliberately local. Never inspect the project tree or
@@ -96,6 +98,18 @@ function model(kind){
  return result
 }
 
+// Local wall time, including daylight-saving transitions. Long crossfades
+// leave the sun model and the user's chosen lamp colour in control.
+export function officeRhythm(now){
+ const h=now.getHours()+now.getMinutes()/60+now.getSeconds()/3600
+ const ease=T.MathUtils.smoothstep
+ const span=(a,b,c,d)=>ease(h,a,b)*(1-ease(h,c,d))
+ const morning=span(5.35,6.9,9.08,10.82)
+ const lunch=span(11.23,11.88,13.11,14.19)
+ const late=span(17.18,18.92,21.92,23.55)
+ const night=1-span(4.81,6.46,22.06,23.89)
+ return {morning,lunch,late,night,street:1+.25*morning+.14*lunch-.22*late-.7*night}
+}
 export function officeLife({scene,staff,drink,desks,lamps,strips}){
  const seating=new Map(),batches=new Map(),history=new Map(),mat=new T.Matrix4(),manual=new Set()
  const surface=new T.MeshStandardMaterial({vertexColors:true,roughness:.62})
@@ -160,6 +174,7 @@ export function officeLife({scene,staff,drink,desks,lamps,strips}){
  // Existing point lights cover the common areas. Desktop strips and their
  // spill are local to individual six-person islands, with no extra lights.
  const warm=new T.Color(0xffddb1),cool=new T.Color(0xe2ecff),tint=new T.Color(),spill=new T.Color()
+ const amber=new T.Color(0xffc485),blue=new T.Color(0x96b3de)
  const canvas=document.createElement('canvas')
  canvas.width=canvas.height=128
  const ctx=canvas.getContext('2d'),grad=ctx.createRadialGradient(64,64,2,64,64,63)
@@ -171,11 +186,12 @@ export function officeLife({scene,staff,drink,desks,lamps,strips}){
  pool.name='Office / task lighting';pool.frustumCulled=false;pool.count=0
  pool.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(pool)
  const zones=[...strips,...lamps.map(lamp=>({x:lamp.position.x,z:lamp.position.z,lamp}))]
- function updateLights(now,eye,day,rain){
+ function updateLights(now,eye,day,rain,rhythm){
   if(now<nextLight)return
   nextLight=now+220
   const night=1-day
-  tint.copy(cool).lerp(warm,night*.89)
+  const {morning,lunch,late,night:quiet}=rhythm
+  tint.copy(cool).lerp(warm,night*.89).lerp(amber,.39*morning+.49*late).lerp(blue,.19*quiet)
   for(const z of zones)z.people=0
   function visit(p){
    if(!p)return
@@ -197,8 +213,12 @@ export function officeLife({scene,staff,drink,desks,lamps,strips}){
    if(z.people)z.hold=now+4500
    const visible=target||(now<z.hold ? .4 : 0)
    z.power=T.MathUtils.lerp(z.power??visible,visible,visible>z.power ? .48 : .17)
-   if(z.lamp)z.lamp.intensity=(2.3+night*2.4+rain*.84)*(.22+.94*z.power)
-   else z.material.color.copy(tint).multiplyScalar(.072+.08*day+(.88+.24*night)*z.power)
+   if(z.lamp){
+    // Draw people toward the café at breakfast and toward the dining area
+    // at noon. At night, keep the occupied areas comfortably lit.
+    const service=z.x===-8?morning*.47+lunch*.23:z.x===-16?lunch*.74:0
+    z.lamp.intensity=(2.3+night*2.4+rain*.84)*(.22-.13*quiet+.94*z.power+service)
+   }else z.material.color.copy(tint).multiplyScalar(.072+.08*day-.038*quiet+(.88+.24*night+.22*late-.14*lunch)*z.power)
   }
   pool.count=0
   for(const d of desks){
@@ -206,17 +226,107 @@ export function officeLife({scene,staff,drink,desks,lamps,strips}){
    if(!s||s.power<.03||!d.pod.active)continue
    mat.identity().setPosition(d.x,.789+(d.rise||0),d.z)
    pool.setMatrixAt(pool.count,mat)
-   pool.setColorAt(pool.count++,spill.copy(tint).multiplyScalar((.024+night*.087+rain*.017)*s.power))
+   pool.setColorAt(pool.count++,spill.copy(tint).multiplyScalar((.024+night*.087+rain*.017+late*.036+quiet*.025)*s.power))
   }
   pool.visible=!!pool.count
   if(pool.visible)pool.instanceMatrix.needsUpdate=pool.instanceColor.needsUpdate=true
  }
- function tick(view,quality,day,rain,now=Date.now()){
+ function tick(view,quality,day,rain,now=Date.now(),rhythm){
   draw(now,view,quality)
-  updateLights(now,view.position,day,rain)
+  if(now>=nextLight)updateLights(now,view.position,day,rain,rhythm||officeRhythm(new Date(now)))
  }
  return {sync,tick,zones,preference(id,style){
   if(style?.prop&&style.prop!=='auto')manual.add(id);else manual.delete(id)
   refresh=0
  }}
+}
+
+// Share one physical tablet between visitors. It is separate from their rigs
+// (never cloned into a departure) and only rasterizes the delivered round.
+export function deliveryTablet({scene,box,mesh,panel}){
+ const root=new T.Group()
+ root.visible=false;root.name='Delivery tablet';scene.add(root)
+ const bezel=new T.MeshStandardMaterial({color:0x353c43,metalness:.66,roughness:.32})
+ box(0,0,0,.304,.211,.011,bezel,.0045,root)
+ box(0,0,.005,.302,.209,.004,0x13171a,.0018,root)
+ box(-.078,.106,0,.033,.002,.003,bezel,0,root)
+ mesh(new T.CircleGeometry(.0021,10),0x37444d,0,.098,.0071,root)
+ const face=panel(960,640,()=>{})
+ face.transparent=false;face.toneMapped=false
+ mesh(new T.PlaneGeometry(.279,.186),face,0,0,.0074,root)
+ const g=face.map.image.getContext('2d')
+ let version=0,last=''
+ function close(){
+  root.visible=false;root.userData.raise=0;tablet.holder=null;last='';version++
+  g.clearRect(0,0,960,640)
+  face.map.needsUpdate=true
+ }
+ function offer(holder,t,label){
+  const round=t.delivery
+  const done=!recordingMode&&t.status==='已完成'
+  const delivery=done&&(!round?.round||!t.round||round.round===t.round)?round:null
+  const recent=m=>m.role==='assistant'&&(!t.startedAt||m.at>=t.startedAt)
+  const text=done?(delivery?.answer||t.answer||t.messages?.findLast(m=>recent(m)&&m.text)?.text||delivery?.patch||''):''
+  const image=done&&(delivery?.image||delivery?.sharedImage||t.messages?.findLast(m=>recent(m)&&m.image)?.image)
+  const url=image?.url||''
+  const provider=String(t.provider||'Agent')
+  const state=tr(label)
+  const project=recordingMode?'':String(t.project?.name||'')
+  const body=String(text).slice(0,720).trim()
+  const token=JSON.stringify([t.id,provider,project,state,body,url,currentLanguage()])
+  if(tablet.holder===holder&&last===token)return
+  last=token;tablet.holder=holder
+  const issued=++version
+  function paint(photo){
+   if(issued!==version)return
+   g.fillStyle='#faf9f5';g.fillRect(0,0,960,640)
+   g.fillStyle='#192536';g.fillRect(0,0,960,120)
+   g.fillStyle='#f8f9fa';g.font='600 62px '+canvasSans();g.textAlign='left'
+   g.fillText(provider,45,82,450)
+   if(body||photo){
+    g.font='500 44px '+canvasSans();g.textAlign='right';g.fillText(state,912,78,390)
+   }
+   g.textAlign='left';g.fillStyle='#584e43';g.font='500 40px '+canvasSans()
+   if(project)g.fillText(project,46,188,866)
+   const top=project?219:144
+   if(photo){
+    const h=618-top,w=body?403:878,scale=Math.min(h/photo.height,w/photo.width)
+    g.drawImage(photo,42+(w-scale*photo.width)/2,top+(h-scale*photo.height)/2,scale*photo.width,scale*photo.height)
+   }
+   const x=photo?479:84,width=880-x
+   g.font='500 54px '+canvasSans();g.fillStyle='#1f252e'
+   if(!photo&&!body){
+    g.font='600 102px '+canvasSans();g.textAlign='center'
+    g.fillText(state,480,(top+640)/2+24,820)
+   }
+   let s='',y=top+53
+   // Keep short Latin words together and wrap long identifiers by glyph.
+   const runs=body.match(/[\w.-]+|./gsu)||[]
+   for(const run of runs){
+    const fit=g.measureText(run).width<=width
+    for(const c of fit?[run]:run){
+     if(c==='\n'||g.measureText(s+c).width>width){
+      const more=y+70>603
+      g.fillText(more?s.trimEnd().slice(0,-1)+'…':s,x,y,width)
+      y+=70;s=''
+      if(more)break
+     }
+     if(c!=='\n')s+=c
+    }
+    if(y>603)break
+   }
+   if(s)g.fillText(s,x,y,width)
+   face.map.needsUpdate=true
+  }
+  paint()
+  // Never follow links from prompt text, another project, or an old turn.
+  if(/^\/conversation-image\/[a-f0-9]{32}$/.test(url)||
+     (/^\/output\/[\w-]+\/\d+$/.test(url)&&url.split('/')[2]===t.project?.key)){
+   const photo=new Image()
+   photo.onload=()=>paint(photo)
+   photo.src=url
+  }
+ }
+ const tablet={root,holder:null,offer,close,face}
+ return tablet
 }

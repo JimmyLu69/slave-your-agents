@@ -1349,3 +1349,33 @@ body.immersive #note{top:max(20px,env(safe-area-inset-top))}
  #tour .floorTitle h2{font-size:21px;overflow-wrap:anywhere}
  #tour .floorTitle small{letter-spacing:0}
 }
+
+/* In the compact guide, the compass still opens the full floor navigator. */
+html:not(.simpleHud) :is(.brief,#pendingEntry),.simpleHud #guide #attention:not([hidden])+#pendingEntry,
+.simpleHud :is(#place>svg,#staffCount,#coRunning,#state strong,#state kbd,#tally,#guide .fullLabel){display:none!important}
+.simpleHud #guide .brief{display:inline-flex;align-items:center;gap:8px}
+.simpleHud #guide #state{background:none;box-shadow:none;border:0;height:38px;backdrop-filter:none}
+.simpleHud #guide #state:hover{background:#ffffff25}
+.simpleHud #guide #attention{box-shadow:none;background:#ffffff20;color:inherit}
+.simpleHud #guide #attention::before{background:#ffac73}
+.simpleHud #place #map{display:flex;align-items:center;justify-content:center;pointer-events:auto;border:none;min-width:40px;height:40px;border-radius:50%;background:var(--hud);font-size:0;padding:0}
+.simpleHud #place #map kbd{display:none}
+.simpleHud #place #map .ico{height:21px;width:21px}
+.simpleHud #place #map:hover{background:#242427}
+@media(max-width:640px){
+ .simpleHud #guide .brief{flex-direction:column;gap:3px}
+ .simpleHud #guide #state{height:46px}
+ .simpleHud #guide #attention::before{display:none}
+}
+@media(max-width:440px){.simpleHud #guide #state .ico{display:none}}
+.recording :is(#officeMore .switchRow,#safeHits,#systemMenu,#connectionHelp,#readDigest,#officeReports,#patrol,#exchange,#coRunning,#caseReview,body>aside,#officeMore #teamTools,#officeMore #spaceTools,dialog:not(#safeRoster):not(#liftTrip)){display:none!important}
+.recording #guide #quickTask{opacity:.42}
+.recording #guide #recording{background:var(--tint);font-weight:600}
+#safeRoster{border:none;background:#fff;color:#1d1d1f;border-radius:20px;padding:22px;width:min(460px,92vw);box-shadow:0 18px 80px #0607123d}
+#safeRoster::backdrop{background:#14141277}
+#safeRoster>div,#safeTeam>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#safeRoster button{background:#f2f2f4;color:inherit;border:none;border-radius:16px;padding:8px 14px}
+#safeTeam{margin-top:14px;max-height:56vh;overflow:auto}
+#safeTeam>div{padding:9px 0;font-size:14px}
+#safeTeam small{margin-inline-start:auto;color:#64646b}
+#safeTeam b{font-weight:500}

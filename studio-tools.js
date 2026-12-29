@@ -1,3 +1,5 @@
+import {rollChair,debrisContact} from './dynamics.js'
+import {recordingMode} from './focus.js'
 import {tr,currentLanguage,canvasSans,typographyKey,ask as confirm} from './language.js'
 import {phaseName} from './task-panel.js'
 import * as T from './three.module.js'
@@ -135,19 +137,23 @@ export function fractures(scene,desks=[],limits=[]){
  mark.geometry.setAttribute('position',new T.Float32BufferAttribute(v,3))
  mark.raycast=()=>{};scene.add(mark);lines.push(mark)
  if(lines.length>22){const old=lines.shift();old.removeFromParent();old.geometry.dispose()}
+ const near=nearBodies(point,desks,limits,3.5)
  for(let n=0;n<8+quality*7&&chips.length<72;n++){
  const o=new T.Mesh(shard,glint);o.raycast=()=>{};scene.add(o)
  o.position.copy(point);o.scale.setScalar((panel?.45:1)*(.36+1.15*Math.random()))
  const speed=new T.Vector3(Math.random()-.5,Math.random(),Math.random()-.5).multiplyScalar(2.4).add(axis)
- chips.push({o,speed,t:0,near:nearBodies(point,desks,limits,3.5)})
+ o.name='Glass / fragment';o.scale.x*=.53+.93*Math.random()
+ o.rotation.set(Math.random()*3,Math.random()*3,Math.random()*3)
+ chips.push({o,speed,t:0,near,life:2.35+Math.random()*1.6})
  }
  return mark
  }
  return {breakAt,update(dt){
  for(let i=chips.length-1;i>=0;i--){
  const c=chips[i];c.t+=dt
- dropBody(c.o,c.speed,c.near,dt,.012)
- if(c.t>1.85){c.o.removeFromParent();chips.splice(i,1)}
+ if(!c.rest) c.rest=dropBody(c.o,c.speed,c.near,dt,.012)
+ if(c.t>c.life-.45)c.o.scale.multiplyScalar(Math.exp(-dt*7))
+ if(c.t>c.life){c.o.removeFromParent();chips.splice(i,1)}
  }
  }}
 }
@@ -185,12 +191,13 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
  const store='office-tickets-v1'
  const rooms=new Map()
  let cards=[]
- try{const value=JSON.parse(localStorage.getItem(store));if(Array.isArray(value))cards=value}catch{}
+ if(!recordingMode)try{const value=JSON.parse(localStorage.getItem(store));if(Array.isArray(value))cards=value}catch{}
  function save(){
   try{localStorage.setItem(store,JSON.stringify(cards));window.dispatchEvent(new CustomEvent('office-cards',{detail:{source:'scene'}}))}
   catch{notice('浏览器存储不可用，改动只保留到本页关闭。')}
  }
  function reloadCards(){
+  if(recordingMode)return
   try{cards=JSON.parse(localStorage.getItem(store)||'[]')}catch{}
  }
  window.addEventListener('office-cards',e=>{if(e.detail?.source!=='scene')reloadCards()})
@@ -569,7 +576,7 @@ function soundscape(audio){
   source(x,.07,z,k%2?189:152,fast?.94:.69,1.6,.16)
   source(x,.08,z,k%2?1260:960,.14,1.22,.094,'bandpass')
  }
- return (t,cam,amount,people,travel,volume,quality)=>{
+ return (t,cam,amount,people,travel,volume,quality,street=1)=>{
   if(!ctx||ctx.state!=='running'||document.hidden)return
   const pos=cam.position,l=ctx.listener
   cam.getWorldDirection(forward);up.set(0,1,0).applyQuaternion(cam.quaternion)
@@ -583,7 +590,7 @@ function soundscape(audio){
     n.p.setPosition(x,1,-26)
     const passing=Math.exp(-((x-pos.x)**2)/42)
     n.f.frequency.setTargetAtTime(310+260*passing,ctx.currentTime,.08)
-    n.g.setTargetAtTime((.15+.05*Math.sin(i+1.3*t))*Math.min(1,(27-Math.abs(x))/6),ctx.currentTime,.15)
+    n.g.setTargetAtTime((.15+.05*Math.sin(i+1.3*t))*street*Math.min(1,(27-Math.abs(x))/6),ctx.currentTime,.15)
     rain[i].g.setTargetAtTime(.085*amount,ctx.currentTime,.1)
    }
   }
@@ -615,7 +622,10 @@ function soundscape(audio){
 // Navigation boxes include player clearance. Remove that padding for debris.
 function nearBodies(p,desks,limits,radius){
  const tops=desks.filter(d=>d.pod.active&&Math.abs(d.x-p.x)<radius+1.2&&Math.abs(d.z-p.z)<radius+.6)
- const walls=limits.filter(([x,z,w,d,h])=>h>1.6&&Math.abs(p.x-x)<w+radius&&Math.abs(p.z-z)<d+radius)
+ const walls=limits.filter(rect=>{
+  const [x,z,w,d,h]=rect
+  return !rect.ledge&&h>.12&&Math.abs(p.x-x)<w+radius&&Math.abs(p.z-z)<d+radius
+ }).map(rect=>rect.seatIndex==null?rect:[...rect.slice(0,4),.49])
  return {tops,walls}
 }
 function dropBody(o,v,near,dt,r){
@@ -623,20 +633,11 @@ function dropBody(o,v,near,dt,r){
  for(let left=dt;left>0;left-=1/90){
   const h=Math.min(left,1/90),old=p.y
   v.y-=9.81*h;p.addScaledVector(v,h)
-  for(const [x,z,w,d,height] of near.walls){
-   if(p.y>height)continue
-   const dx=p.x-x,dz=p.z-z,sx=w-.24+r-Math.abs(dx),sz=d-.24+r-Math.abs(dz)
-   if(sx<=0||sz<=0)continue
-   if(sx<sz){p.x+=Math.sign(dx)*sx;v.x*=-.36}
-   else {p.z+=Math.sign(dz)*sz;v.z*=-.36}
-  }
   if(p.z< -20.97+r){p.z=-20.97+r;v.z=Math.abs(v.z)*.32}
-  const table=near.tops.find(d=>old>=(d.ledge?.h??.788)-.001+r&&Math.abs(d.x-p.x)<1.17&&Math.abs(d.z-p.z)<.55)
-  const y=r+(table?.ledge?.h??(table?.788:0))
-  if(p.y<=y&&v.y<0){
-   p.y=y;v.y=Math.abs(v.y)>.37?-v.y*.34:0
-   const friction=Math.exp(-h*8)
-   v.x*=friction;v.z*=friction
+  const contact=debrisContact(p,v,old,near,r,h)
+  if(contact&&v.lengthSq()<.00001){
+   if(r<.02)o.rotation.x=Math.PI/2
+   return true
   }
   o.rotateX(h*v.z/(r*3));o.rotateZ(-h*v.x/(r*3))
  }
@@ -719,7 +720,7 @@ function deskObjects({scene,limits,desks,chair,say,board}){
  function toss(p,dir){
   if(p.v)return home(p)
   p.v=dir.clone().multiplyScalar(1.24);p.v.y=.93
-  p.age=0;p.near=nearBodies(p.o.position,desks,limits,3.5)
+  p.rest=false;p.age=0;p.near=nearBodies(p.o.position,desks,limits,3.5)
  }
  function nudge(d){
   const seat=d.real?chair:d.chair
@@ -749,17 +750,13 @@ function deskObjects({scene,limits,desks,chair,say,board}){
    p.o.visible=p.o.position.distanceToSquared(cam.position)<[49,144,324][quality]
    if(!p.v)continue
    if((p.age+=dt)>12)home(p)
-   else if(p.v.lengthSq()>.0001)dropBody(p.o,p.v,p.near,dt,.047)
+   else if(!p.rest)p.rest=dropBody(p.o,p.v,p.near,dt,.047)
   }
   for(const [d,r] of seats){
    r.age+=dt
-   let z=r.seat.position.z*(d.reverse?-1:1)
    if(d.occupant||!d.pod.active){seats.delete(d);r.seat.position.z=0;continue}
-   r.v*=Math.exp(-dt*3.7)
-   if(r.age>2)r.v-=dt*5.1*z
-   z=Math.min(.44,z+r.v*dt)
-   if(z<.002&&r.age>2){seats.delete(d);z=0}
-   r.seat.position.z=z*(d.reverse?-1:1)
+   const z=rollChair(d,r,dt,cam.position,limits)
+   if(z<.002&&r.age>2){seats.delete(d);r.seat.position.z=0}
   }
   for(const d of desks)if(d.chairLimit)d.chairLimit[1]=d.z+(d.reverse?-.8:.8)+d.chair.position.z
  }
@@ -879,7 +876,7 @@ export function officeWorld(api){
  const pref=id=>'office-staff:'+id
  function settings(id){
   let s
-  try{s=JSON.parse(localStorage.getItem(pref(id)))}catch{}
+  if(!recordingMode)try{s=JSON.parse(localStorage.getItem(pref(id)))}catch{}
   const valid=(list,v)=>list.some(([key])=>key===v)?v:list[0][0]
   return {name:typeof s?.name==='string'?s.name.slice(0,16):'',color:valid(wardrobe,s?.color),cut:['1','2'].includes(s?.cut)?s.cut:'0',
    hair:valid(hairColors,s?.hair),frames:s?.frames,prop:valid(props,s?.prop)}
@@ -976,7 +973,7 @@ export function officeWorld(api){
   cloud=T.MathUtils.damp(cloud,live?live.cloud/100:0,.72,dt)
   api.weather(rain,cloud)
   windowFX(t,rain,quality)
-  mix(t,cam,rain,team,travel,volume,quality)
+  mix(t,cam,rain,team,travel,volume,quality,api.street?.())
   objects.tick(dt,cam,quality)
   if(t>nextStats){
    if(t>nextPage){page=(page+1)%Math.max(1,Math.ceil(new Set(board.all().map(t=>t.project.key)).size/5));nextPage=t+9}

@@ -59,6 +59,8 @@ async function open(){
  await p.click('#enterOffice')
  await p.keyboard.press('o')
  await p.waitForSelector('#company[open]')
+ const group=p.locator('#coNav details:has(button[data-page="chain"])')
+ if(!await group.evaluate(el=>el.open))await group.locator('summary').click()
 }
 async function close(){
  await browser.close()

@@ -167,7 +167,9 @@ function brace(actor,j,dt,home,seated,local){
  const impulse=r.dir.clone().applyQuaternion(actor.quaternion.clone().invert())
  const yaw=clamp(impulse.x,-1,1),pitch=clamp(impulse.z,-1,1)
  r.links=[[pitch*6,-yaw*5],[pitch*4,-yaw*4],[3+pitch*3,-yaw*4],[-2+pitch*3,-yaw*4],[-pitch*2,yaw*1.4],[-2,0],[-2,0]]
- .map(([x,z])=>({q:new V(),v:new V(x,-yaw*2.1,z).multiplyScalar(r.force)}))
+ .map(([x,z],i)=>({q:new V(),v:new V(x,-yaw*2.1,z).multiplyScalar(r.force*(1+(r.leverage||0)*(i===2?.35:i===3?-.35:0)))}))
+ r.links[0].v.y+=r.twist||0
+ r.links[1].v.y-=(r.twist||0)*.31
  }
  // Inertial coupling, angular stops and spring recovery at up to 120 Hz.
  for(let left=Math.min(dt,.08);left>0;left-=1/120){
@@ -515,6 +517,36 @@ function peerPose(actor,j,local,t){
  aim(hand,b('HandMiddle1'),axis.lerp(local(new V(.23,.27+.12*Math.sin(age*5-.47),1)).normalize(),palm))
  fingers(j,'Right',.17-.086*palm,t)
 }
+// The short edge sits just inside each palm. Solve both wrists in world
+// space after gait and before the forearm roll, independent of actor scale.
+function presentTablet(drink,actor,j,t,dt,ready){
+ const pad=drink.reportPad
+ if(!pad||pad.holder!==actor||!ready||!actor.visible||actor.userData.physics)return
+ const {root}=pad
+ const shoulder=pos(j.LeftArm).lerp(pos(j.RightArm),.5)
+ const knock=actor.userData.knock
+ const raise=drink.arrival?(knock?smooth((performance.now()-knock)/1000,1.1,1.9):1):0
+ root.userData.raise=T.MathUtils.damp(root.userData.raise||0,raise,5,dt)
+ const display=root.userData.raise
+ root.visible=true
+ root.position.copy(shoulder).add(new V(.044*(1-display),-.304+.122*display+.005*Math.sin(2*t),.277+(knock?.005:.070)*display).applyQuaternion(actor.quaternion))
+ root.quaternion.copy(actor.quaternion)
+ root.rotateX(-.07-.19*display)
+ root.rotateZ(.013*Math.sin(1.3*t))
+ const axis=(x,y,z)=>new V(x,y,z).applyQuaternion(root.quaternion)
+ for(const [name,s] of [['Left',1],['Right',-1]]){
+  const bone=k=>j[name+k],hand=bone('Hand')
+  const goal=root.position.clone().add(axis(s*.185,-.078,-.072))
+  reachArm(bone,goal,axis(s*.54,-1,-.37))
+  const dir=axis(-s*.29,.49,.824).normalize()
+  aim(hand,bone('HandMiddle1'),dir.clone())
+  const across=pos(bone('HandIndex1')).sub(pos(bone('HandPinky1'))).projectOnPlane(dir).normalize()
+  const up=axis(0,1,0).projectOnPlane(dir).normalize()
+  const roll=Math.atan2(dir.dot(across.clone().cross(up)),across.dot(up))
+  hand.rotateOnAxis(dir.applyQuaternion(hand.getWorldQuaternion(new Q()).invert()),roll)
+  fingers(j,name,.57,t)
+ }
+}
 function knockPose(actor,j,t){
  const start=actor.userData.knock
  if(!start)return
@@ -540,7 +572,7 @@ function deskPose(actor,j,stage,t,dt,cam){
  const age=actor.userData.physics?.age
  p.shock=age==null?0:smooth(age,0,.051)*(1-smooth(age,.11,.26))
  const breath=Math.sin(t*(1.43+.27*fatigue)+actor.id*.31)
- actor.userData.folds.set(.35*breath,stage?1:0,walk?.twist||0,0)
+ actor.userData.folds.set(.35*breath,T.MathUtils.damp(actor.userData.folds.y,stage?1:0,6,dt),walk?.twist||0,walk?.weight||0)
  p.stage=stage
  for(const k of poseKeys){
   const on=stage===k||(stage==='review'&&k==='image')||(stage==='terminal'&&k==='test')
@@ -914,6 +946,16 @@ function printGarment(o,id,ink,folds){
  float clearHem=hem*bodyMask*smoothstep(.03,.1,cloth.z)*(.009*stride+.01*foldPose.y);
  transformed.z+=clearHem+sign(cloth.z)*.0028*abs(gather);
  transformed.y+=clearHem*.72;
+ // Diagonal compression folds follow the raised arm and the supporting knee.
+ // Displace outwards only, away from the skin and the inside seam.
+ float ax=abs(cloth.x);
+ float sleeve=smoothstep(.21,.32,ax)*(1.-smoothstep(.39,.49,ax))*smoothstep(1.28,1.4,cloth.y);
+ float compression=sin(ax*102.+cloth.z*29.+cloth.y*21.+foldPose.z*1.9);
+ float knee=(1.-smoothstep(.02,.131,abs(cloth.y-.482)))*smoothstep(.025,.08,ax);
+ float flex=sin(cloth.y*128.-ax*30.+foldPose.z*2.1+cloth.z*11.);
+ float tuck=sleeve*compression*(.37+.43*foldPose.y)+knee*flex*(.24+.35*foldPose.y+.21*foldPose.w);
+ transformed.z+=.0024*sign(cloth.z)*abs(tuck);
+ gather+=.76*tuck;
  `)
  shader.fragmentShader='varying vec3 cloth; varying float gather; uniform vec4 printFit; uniform sampler2D printMap;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
  #include <color_fragment>
@@ -930,6 +972,9 @@ function printGarment(o,id,ink,folds){
  float knit=sin(weave.x)*sin(weave.y)+.44*cos(weave.y*.54+weave.x*.32);
  diffuseColor.rgb*=1.+.122*gather+.058*resolved*knit*smoothstep(.2,.5,cloth.y);
  diffuseColor.rgb=mix(diffuseColor.rgb,color,mask*.94);
+ `).replace('#include <roughnessmap_fragment>',`
+ #include <roughnessmap_fragment>
+ roughnessFactor=clamp(roughnessFactor-.06*gather+.045*knit*resolved,.5,.96);
  `)
  }
 }
@@ -1820,6 +1865,7 @@ function staffFloor(scene,desks,library,limits,resources){
  if(stepping)locomotion(actor,j,m.legs,walk,(activity?.height||0)+grade)
  if(actor.userData.peer?.standing)peerPose(actor,j,local,time)
  brace(actor,j,dt,typing,sit>.5,local)
+ presentTablet(drink,actor,j,time,poseDt,m.phase==='break'&&m.visiting)
  knockPose(actor,j,time)
  poseForearms(j)
  }
@@ -2064,6 +2110,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
   if(drink.doorPassenger)for(const door of drink.liftDoors)door.open=true
  }
  function updatePeople(cam,t,dt,open,busy){
+ if(drink.reportPad)drink.reportPad.root.visible=false
  if(arrivals.size)checkIns(cam)
  const conference=drink.conferenceSeat
  alex.visible=!!drink.hasLead&&arrivals.get(drink.leadId)?.phase!=='waiting'&&(!drink.traffic?.away(drink.leadId)||!!conference)
@@ -2213,6 +2260,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  }
  if(walk.weight)locomotion(alex,b,legs,walk,0)
  brace(alex,b,dt,phase==='desk',sit>.5,local)
+ presentTablet(drink,alex,b,t,dt,trip==='汇报'&&(phase==='go'||phase==='pause'))
  knockPose(alex,b,t)
  poseForearms(b)
  for(const m of machines){
@@ -2269,13 +2317,14 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  function roam(m,state,t,dt,view){
   const {actor,joints:j,legs,base}=m
   const {x,y,z,yaw,kind}=state
-  const work=kind==='work',talk=kind==='meet'||kind==='visit'
+  const work=kind==='work',talk=kind==='meet'||kind==='visit',seated=kind==='conference'
+  const sit=seated?state.sit:work?1:0
   const coffee=kind==='coffee'&&state.device
   const sip=coffee?serveMotion(state.age,state.left):null
-  const walk=gait(actor,legs,takes,state.travel||0,dt,!work&&!talk&&!coffee,false,state.treads)
+  const walk=gait(actor,legs,takes,state.travel||0,dt,!work&&!seated&&!talk&&!coffee,false,state.treads)
   const local=v=>v.applyAxisAngle(upAxis,yaw)
   actor.rotation.set(0,yaw,0)
-  actor.position.set(x,y+(work?.608-m.hip:legs.ground+walk.bob),z)
+  actor.position.set(x,y+mix(legs.ground+walk.bob,.608-m.hip,sit),z)
   actor.visible=true
   const dist=view.position.distanceTo(actor.position)
   actor.userData.detail(dist,drink.quality)
@@ -2291,8 +2340,9 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
    const bone=n=>j[side+n]
    for(const part of ['Arm','ForeArm','Hand'])bone(part).quaternion.copy(base[side+part])
    bone('Hand').position.copy(bone('Hand').userData.bindPosition??bone('Hand').position)
-   const dirs=[new V(s*.075,work?legs.pitch+.064:-1,work?1:0),new V(0,-1,work?.08:0),new V(0,legs.toe,1),new V(s*.27,-1,.11),new V(-s*.06,-1,.31),new V(0,-.7,.45)]
+   const dirs=[new V(s*.075,sit?legs.pitch+.064:-1,sit),new V(0,-1,.08*sit),new V(0,legs.toe,1),new V(s*.27,-1,.11),new V(-s*.06,-1,.31),new V(0,-.7,.45)]
    if(!walk.weight){
+    if(sit>.001&&sit<.999)foldLeg(dirs,s,legs,seatedTransfer(legs,m.hip,sit))
     const chain=['UpLeg','Leg','Foot','ToeBase']
     for(let i=0;i<3;i++)aim(bone(chain[i]),bone(chain[i+1]),local(dirs[i]))
    }
@@ -2304,6 +2354,11 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
     strideArm(dirs,walk,s)
     const chain=['Arm','ForeArm','Hand','HandMiddle1']
     for(let i=0;i<3;i++)direct(bone(chain[i]),bone(chain[i+1]),dirs[i+3],actor)
+   }else if(seated){
+    const wrist=pos(bone('UpLeg')).lerp(pos(bone('Leg')),.62+.045*Math.sin(t+s))
+    wrist.add(local(new V(s*.014,.117,.009)))
+    reachArm(bone,wrist,local(new V(s*.54,-1,-.48)))
+    aim(bone('Hand'),bone('HandMiddle1'),local(new V(-s*.1,-.23,1)))
    }else if(sip&&s===-1)serveArm(actor,bone,m.cup,sip)
    else if(talk&&s<0){
     reachArm(bone,local(new V(-.21,1.08+.089*motion,.34+.05*Math.cos(3*t))).add(actor.position),local(new V(-.48,-1,-.42)))

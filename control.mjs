@@ -1,3 +1,4 @@
+import {recordingFeed} from './away.mjs'
 import {randomBytes} from 'node:crypto'
 import {spawn} from 'node:child_process'
 import {phone} from './remote.mjs'
@@ -5,7 +6,7 @@ import {meters} from './meter.mjs'
 import {updater} from './updates.mjs'
 
 export function controls({url,manager,live,flows,fixture,shutdown,ops}){
- const stats=meters(),tabs=new Set()
+ const stats=meters(),tabs=new Set(),recording=recordingFeed()
  const idle=()=>!manager.snapshot().tasks.length&&!ops.busy()
  const updates=updater(idle)
  let scans,nextScan=0
@@ -39,7 +40,7 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
   if(updates.busy)throw Error('更新中，请稍后再试')
   if(typeof text!=='string'||text.length>12000)throw Error('指令无效')
   text=text.trim()
-  if(action==='run')return {id:manager.create(project,provider,text)}
+  if(action==='run')return {id:await manager.launch(project,provider,text)}
   if(!['steer','stop','continue','decision','close'].includes(action)||typeof id!=='string')throw Error('此操作不可用')
   if(manager.has(id))await manager.control(id,action,text,ref)
   else {
@@ -67,21 +68,70 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
   const clear=()=>{if(child===tray){tray=null;ready=false}}
   child.on('exit',clear);child.on('error',clear)
  }
+ const targets=tasks=>tasks.filter(t=>t.busy&&t.stop&&t.ref!=null&&t.status!=='停止中').map(t=>({
+  name:t.name,project:t.project,id:t.id,ref:t.ref,manual:t.manual
+ }))
+ async function dispatch(data){
+  if(updates.busy)throw Error('更新中')
+  const gate=ops.dispatchDesk
+  if(data.action==='pause'||data.action==='resume'){
+   gate.toggle(data.action==='pause',data.stamp)
+   if(!gate.paused)ops.resume()
+   return {paused:gate.paused}
+  }
+  if(data.action==='interrupt'){
+   if(!gate.paused||gate.stamp!==data.stamp||!Array.isArray(data.targets)||!data.targets.length||data.targets.length>120)throw Error('请先暂停派单并核对正在执行的轮次')
+   const active=targets((await snapshot()).tasks)
+   if(!gate.paused||gate.stamp!==data.stamp)throw Error('派单状态已变化，请刷新重试')
+   const seen=new Set()
+   const matched=data.targets.map(ref=>{
+    const t=active.find(a=>a.id===ref.id&&a.ref===ref.ref&&a.manual===ref.manual)
+    if(!t||seen.has(t.id)||t.manual&&data.external!==true)throw Error('工作轮次已变化，请重新核对')
+    seen.add(t.id)
+    return t
+   })
+   const replies=await Promise.allSettled(matched.map(t=>command({action:'stop',id:t.id,ref:t.ref})))
+   return {sent:replies.filter(r=>r.status==='fulfilled').length,failed:replies.filter(r=>r.status==='rejected').length}
+  }
+  const result=await ops.dispatch(data)
+  if(data.action==='configure')for(const j of flows.list())if(j.key===data.key&&j.running&&!j.cancel)
+   gate.remember(j.key,j.id,{kind:j.mode,queue:[j.goal]})
+  return result
+ }
  async function handle(path,data){
   switch(path){
    case 'snapshot':return snapshot()
+   case 'recording':return recording(await people())
+   case 'away':{
+    // Read discovery first so an external turn observed on our return is
+    // included in this interval, even if it ended while the browser was shut.
+    const {tasks,workspaces,offline}=await people()
+    const report=ops.away(tasks,data.since)
+    const names=new Map([...workspaces,...tasks].map(({project})=>[project.key,project.name]))
+    for(const row of report.projects)row.name=names.get(row.key)
+    if(offline)report.limited=true
+    return report
+   }
    case 'projects':{
     const view=await snapshot()
     for(const t of view.tasks)if(!view.projects.some(p=>p.key===t.key))
      view.projects.push({key:t.key,name:t.project,external:true})
     const project=view.projects.find(p=>p.key===data.key)||view.projects[0]
-    return {projects:view.projects,providers:view.providers,project,tasks:view.tasks.filter(t=>t.key===project.key),...ops.snapshot(project.key,data.view)}
+    const detail=data.view==='dispatch',key=project.key
+    const info=ops.dispatchDesk.view(key,detail)
+    if(detail){
+     info.targets=targets(view.tasks)
+     info.trees=manager.snapshot().tasks.filter(t=>t.project.key===key&&t.worktree)
+      .map(t=>({...t.worktree,id:t.id,name:who(t)}))
+    }
+    return {projects:view.projects,providers:view.providers,project,dispatch:info,tasks:view.tasks.filter(t=>t.key===key),...ops.snapshot(key,data.view)}
    }
    case 'assign':{
     const t=(await snapshot()).tasks.find(t=>t.id===data.id)
     if(!t?.canAssign||t.key!==data.key||t.ref!==data.ref)throw Error('项目、轮次或人员状态已变化，请刷新')
     return command({...data,action:'steer'})
    }
+   case 'dispatch':return dispatch(data)
    case 'project':
     if(updates.busy)throw Error('更新中')
     return ops.action(data)

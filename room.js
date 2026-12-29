@@ -1,6 +1,10 @@
 import {tr,currentLanguage,canvasSans,typographyKey} from './language.js'
 import {commandMenu,employeeMenu,sceneMemory,hitSafety} from './office-actions.js'
 import {district,avenue,annexX,destinations,exchanges} from './immersion.js'
+import {impactPose} from './dynamics.js'
+import {drawFeed,privateFeed} from './desk-feed.js'
+import {annotate,gameFrame} from './feedback.js'
+import {recordingMode as maskDisplays,showTeam} from './focus.js'
 import {frameGovernor,framePacer,hiddenByWall} from './performance.js'
 import {director} from './director.js'
 import {createAtrium} from './atrium.js'
@@ -8,7 +12,7 @@ import {workstationProps} from './workspace-props.js'
 import {createInteriors} from './interiors.js'
 import {landing} from './tower-lift.js'
 import {circulation} from './circulation.js'
-import {officeLife} from './office-life.js'
+import {officeLife,deliveryTablet,officeRhythm} from './office-life.js'
 import {premises} from './premises.js'
 import {penthouse,skyX,insidePH,privateLanding} from './penthouse.js'
 import {personnel} from './personnel.js'
@@ -133,7 +137,7 @@ icon.toBlob(blob=>{
 const tex=new T.TextureLoader()
 // Local clock hours, photograph, horizon and horizontal field of view in radians.
 const views=[[0,9,.49,1.79],[5,117,.49,1.89],[8,28,.53,1.73],[11,52,.492,2.88],[16,81,.45,1.94],[18,70,.54,2.94],[20,119,.49,1.78],[22,9,.49,1.79]]
-const currentView=()=>views.findLast(([hour])=>new Date().getHours()>=hour)
+const currentView=(now=new Date())=>views.findLast(([hour])=>now.getHours()>=hour)
 async function cityPhoto([,id]){
  const photo=await tex.loadAsync('/assets/'+(id===52?'manhattan':'view'+id)+'.jpg')
  photo.colorSpace=T.SRGBColorSpace
@@ -145,8 +149,8 @@ let horizon=await cityPhoto(viewNow).catch(()=>{viewNow=views[3];retryView=perfo
 function projection(view,map){
  return new T.Vector3(view[2],1/view[3],map.image.width/map.image.height/view[3])
 }
-async function updateView(){
- const next=currentView()
+async function updateView(now){
+ const next=currentView(now)
  if(next[1]===viewNow[1]||loadingView||performance.now()<retryView)return
  loadingView=true
  try{
@@ -196,25 +200,28 @@ vista.onBeforeRender=(_r,_s,c)=>{vista.matrixWorld.setPosition(c.position)}
 const clockFormat=()=>new Intl.DateTimeFormat(currentLanguage(),{hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'})
 let localClock=clockFormat()
 const smooth=T.MathUtils.smoothstep
-function daylight(){
- const now=new Date(),n=(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())-Date.UTC(now.getFullYear(),0,0))/86400000
+let rhythm
+function daylight(now=new Date()){
+ rhythm=officeRhythm(now)
+ const {morning,lunch,late,night}=rhythm
+ const n=(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())-Date.UTC(now.getFullYear(),0,0))/86400000
  const a=2*Math.PI/365*(n-1),decl=.409*Math.sin(a-1.39),lat=.7106
  const eq=229.18*(.000075+.001868*Math.cos(a)-.032077*Math.sin(a)-.014615*Math.cos(2*a)-.040849*Math.sin(2*a))
  const hour=(now.getHours()*60+now.getMinutes()+now.getSeconds()/60+eq-720)*Math.PI/720
  const alt=Math.asin(Math.sin(lat)*Math.sin(decl)+Math.cos(lat)*Math.cos(decl)*Math.cos(hour))
  const day=smooth(alt,-.14,.17),gold=1-smooth(Math.abs(alt),.01,.21)
  
- updateView()
+ updateView(now)
  dayLevel=day
  sky.uniforms.rain.value=Math.max(weatherLevel,cloudLevel*.52)
  sun.position.set(-18*Math.sin(hour),4+16*Math.max(0,Math.sin(alt)),-7-9*Math.cos(hour))
- sun.color.set(0xfff9ed).lerp(new T.Color(0xffc295),gold*.72)
- sun.intensity=(.23+day*1.32)*(1-.77*Math.max(weatherLevel,cloudLevel*.82))
+ sun.color.set(0xfff9ed).lerp(new T.Color(0xffc295),Math.min(.9,gold*.72+morning*.38+late*.16))
+ sun.intensity=(.23+day*1.32)*(1-.21*morning)*(1-.77*Math.max(weatherLevel,cloudLevel*.82))
  // Maintain a neutral task light after dark. Keep window and screen textures independent.
- bounce.intensity=.61-day*.16
- hemi.intensity=2.03+day*.37
+ bounce.intensity=.61-day*.16+.054*morning+.044*lunch-.068*night
+ hemi.intensity=2.03+day*.37+.083*lunch-.116*late-.323*night
  hemi.groundColor.set(0xffead9).lerp(new T.Color(0xf0eeed),day)
- hemi.color.set(0xfff3eb).lerp(new T.Color(0xecf5ff),day)
+ hemi.color.set(0xfff3eb).lerp(new T.Color(0xecf5ff),day).lerp(new T.Color(0xe5eeff),night*.91)
  $('#clock').textContent=localClock.format(now)+'  ·  '+(alt<-.12?'夜间':alt<.18?Math.sin(hour)<0?'晨曦':'黄昏':'白天')
 }
 daylight();setInterval(daylight,1000)
@@ -443,6 +450,7 @@ const officeStrips=new T.MeshBasicMaterial()
 function officeLight(){
  const night=1-dayLevel
  officeStrips.color.set(0xdadfe0).lerp(new T.Color(0xffe0b7),night)
+  .multiplyScalar(1+.14*rhythm.morning+.08*rhythm.lunch-.26*rhythm.night)
 }
 localClock=clockFormat()
 officeLight();setInterval(officeLight,1000)
@@ -1860,7 +1868,11 @@ const printouts=['OPTICS','WAVEFORM','TOPOLOGY','CONTROL','VECTOR'].map((label,k
 // Real work is scoped to a conversation, not to the project's gallery.
 function paintConversation(g,m,side=0){
  const view=m.sessionView
+ if(maskDisplays)return privateFeed(g,m.provider,tr(m.liveStatus||''))
  if(!view||view.id!==m.live)return false
+ if(side===-1&&view.terminal)return drawFeed(g,'terminal',view.terminal)
+ if(side===2&&view.patch)return drawFeed(g,'patch',view.patch)
+ if(side===0&&view.feed&&!view.streaming)return drawFeed(g,view.display,view.feed)
  const w=g.canvas.width,h=g.canvas.height
  g.save()
  g.scale(w/512,h/288)
@@ -1871,9 +1883,9 @@ function paintConversation(g,m,side=0){
  g.fillText(view.name+'   /   '+view.provider,36,30,284)
  g.textAlign='right';g.fillStyle='#9fcfff'
  g.fillText(tr(view.status)+'  ·  '+view.time,492,30,156);g.textAlign='left'
- const photo=side===0&&!view.feed&&view.image
+ const photo=side===0&&!view.feed&&view.image&&!view.drawing
  const feed=side===-1?view.terminal:side===2?view.patch:side===0?view.feed:null
- const body=feed||(side===1?view.request:side===2?view.project:view.body)
+ const body=side===0&&view.drawing?view.request:feed||(side===1?view.request:side===2?view.project:view.body)
  if(photo){
   const scale=Math.min(248/photo.width,184/photo.height)
   const width=photo.width*scale,height=photo.height*scale
@@ -1881,7 +1893,7 @@ function paintConversation(g,m,side=0){
  }
  const x=photo?280:20,area=492-x
  g.font='600 15px '+canvasSans();g.fillStyle='#9dcaff'
- g.fillText(tr(feed?(side===-1?'TERMINAL':side===2?'PATCH':view.label):side===1?'当前任务':side===2?'所属项目':view.label),x,78,area)
+ g.fillText(tr(feed?(side===-1?'TERMINAL':side===2?'PATCH':view.label):side===1?'当前任务':side===2?'所属项目':view.drawing?'生成图片':view.label),x,78,area)
  g.font=feed&&(side!==0||!view.streaming)?'16px Consolas,monospace':(photo?'16':'18')+'px '+canvasSans();g.fillStyle='#e7edef'
  const lines=[]
  let line=''
@@ -1912,20 +1924,25 @@ function currentLog(t){
 }
 function syncConversationDesk(m,t){
  if(!t||!m.live)return
+ if(maskDisplays){
+  m.sessionView=null
+  if(m.reserved?.occupant===m)m.reserved.paint('')
+  return
+ }
  const msg=t.messages?.at(-1),src=t.image?.url
  const log=currentLog(t),body=log||t.stream||msg?.text||t.answer||t.current||t.title||tr('当前连接未提供会话正文')
  const request=t.messages?.findLast(r=>r.role==='user')?.text||t.current||t.title||tr('等待指令')
  const stamp=t.updatedAt||t.startedAt
  const time=stamp?new Date(stamp).toLocaleTimeString(currentLanguage(),{hour:'2-digit',minute:'2-digit',hour12:false}):'实时'
  const photoTime=t.image?.stamp?new Date(t.image.stamp).toLocaleString(currentLanguage(),{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):''
- const feed=monitorText(t).slice(-1000),terminal=t.terminal?.slice(-1000),patch=t.patch?.slice(-1000)
+ const feed=monitorText(t).slice(-1800),terminal=t.terminal?.slice(-1800),patch=t.patch?.slice(-1800)
  const key=JSON.stringify([typographyKey(),t.id,phaseName(t),body,src,request,time,t.project.key,photoTime,feed,terminal,patch,!!t.stream])
  if(m.sessionView?.key===key)return
  const old=m.sessionView
  const view={key,id:t.id,provider:t.provider,project:t.project.name,ref:t.ref||'#'+t.number,
   name:m.name,body,request,status:phaseName(t),time,photoTime,src,label:log?'任务日志':t.stream||msg?.role==='assistant'?'最新回复':'当前任务'}
  m.sessionView=view
- Object.assign(view,{feed,terminal,patch,streaming:!!t.stream})
+ Object.assign(view,{feed,terminal,patch,display:t.display,streaming:!!t.stream,drawing:t.behavior==='image'})
  if(feed)view.label=t.stream?'实时回复':t.display==='terminal'?'TERMINAL':'PATCH'
  const redraw=()=>{
   const desk=m.reserved
@@ -3735,6 +3752,7 @@ function openExecutive(row){
  if(row&&taskBoard.get(row.id)?.project.key===row.key)taskBoard.select(row.id)
 }
 function openPanel(show){
+ if(show&&maskDisplays){keys.clear();unlock();return showTeam()}
  if(show){
  closeMenus()
  if(armedSeat())clearTrigger()
@@ -3831,6 +3849,7 @@ onkeydown=e=>{
  if(document.querySelector('.studioDialog[open]'))return
  if(deskDialog.open)return
  if(transit){if(e.code==='Escape'){if(transit.finish)transit.finish();else transit=null}return}
+ if(e.key==='Escape'&&meeting?.gathering&&!document.querySelector('dialog[open]')){e.preventDefault();seatMeeting(performance.now());return}
  if(e.key==='Escape'&&pendingUse){pendingUse=null;return}
  if(e.code==='F9'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing&&
   drawer.hidden&&tour.hidden&&!exitShot&&!drink.stationView&&!document.querySelector('dialog[open]')&&
@@ -4195,7 +4214,11 @@ function buildSuite(){
 }
 function layoutMeeting(){
  const list=[...(drink.hasLead?[null]:[]),...staff.team].filter(m=>!meeting.invited||meeting.invited.has(m?m.live:taskBoard.lead()))
- const ids=list.map(m=>m?m.live:taskBoard.lead())
+ for(const [id,guest] of meeting.guests){
+  if(!taskBoard.get(id)||!drink.traffic.jobs.has(id))meeting.guests.delete(id)
+  else list.push(guest)
+ }
+ const ids=list.map(m=>m?(m.live||m.id):taskBoard.lead())
  const key=JSON.stringify(ids)
  if(meeting.key===key)return
  meeting.key=key;meeting.count=ids.length
@@ -4228,9 +4251,42 @@ function layoutMeeting(){
  meeting.start=performance.now()
  meeting.ids=ids
 }
+function seatMeeting(ms){
+ meeting.gathering=false
+ meeting.start=ms
+ drink.traffic.seatGuests()
+}
+// Watch real travel in the atrium using the main render pass. The player
+// remains at the meeting table and can skip the commute at any time.
+function gatheringCamera(){
+ if(!meeting?.gathering)return
+ const guests=[...meeting.guests.values()].filter(j=>j.queue.length)
+ const car=guests.find(j=>j.pose?.kind==='lift'&&j.pose.u>.28&&j.pose.u<.93)
+ const current=car||guests.find(j=>j.pose?.kind==='stairs')||guests.find(j=>j.pose)||guests[0]
+ if(!current)return
+ const view=meeting.view??=new T.PerspectiveCamera(52,cam.aspect,.04,cam.far)
+ if(view.aspect!==cam.aspect){view.aspect=cam.aspect;view.updateProjectionMatrix()}
+ const s=current.pose
+ const x=s?.x??current.start.x,z=s?.z??current.start.z
+ const y=s?.y??(current.home-atrium.level)*atrium.stairs.height
+ if(s?.treads){
+  atrium.stairs.chase(s.treads,new T.Vector3(x,y+1.09,z),view)
+ }else{
+  view.fov=53
+  if(s?.kind==='lift')view.position.set(10.91,y+1.51,-7.57)
+  else view.position.set(Math.sign(x)*18.62,y+1.62,-8.45)
+  view.lookAt(x,y+1.02,z)
+ }
+ view.updateProjectionMatrix()
+ return view
+}
 function tickMeeting(ms){
  if(!meeting)return
  layoutMeeting()
+ if(meeting.gathering){
+  if([...meeting.guests.values()].some(j=>j.queue.length))return
+  seatMeeting(ms)
+ }
  for(const seat of meeting.seats){
   seat.sit=T.MathUtils.smoothstep((ms-meeting.start)*.001-seat.delay,.08,1.06)
  }
@@ -4260,6 +4316,7 @@ function tickMeeting(ms){
 }
 function leaveMeeting(){
  if(!meeting)return
+ if(meeting.guests.size)drink.traffic.cancel('conference')
  for(const m of staff.team){m.meeting=null;m.drawn=false}
  drink.conferenceSeat=null
  if(suite)suite.group.visible=false
@@ -4279,11 +4336,12 @@ function toggleMeeting(invited,project){
  if(meeting){leaveMeeting();if(!invited)return}
  if(!taskBoard)return
  const here=locationIndex()
- const people=invited||new Set(currentSeats().map(s=>s.id))
+ const people=invited||new Set(taskBoard.all().map(t=>t.id))
  const capacity=here===32?4:here===33?8:0
  const room=people.size&&people.size<=capacity&&cam.position.z>1?{capacity,x:routes[here][1]}:null
  if(!room){suite??=buildSuite();suite.group.visible=true}
- meeting={origin:cam.position.clone(),heading:yaw,tilt:pitch,invited:room?people:invited,project,room}
+ const guests=drink.traffic.invite(people)
+ meeting={origin:cam.position.clone(),heading:yaw,tilt:pitch,invited:room?people:invited,project,room,guests,gathering:!!guests.size}
  tickMeeting(performance.now())
  resetHeight()
  if(room){cam.position.set(room.x,1.58,1.88);yaw=Math.PI;pitch=-.13}
@@ -4531,7 +4589,7 @@ function employeeLabels(){
  id.textContent='#'+String((m?.profile.id??14)+1).padStart(2,'0')
  title.append(provider,id,model,project);tag.append(title,task)
  tag.translate=false;tag.hidden=true;host.append(tag)
- return {m,actor,head,tag,provider,model,project,task,point:new T.Vector3(),dir:new T.Vector3()}
+ return {m,actor,head,tag,provider,id,model,project,task,point:new T.Vector3(),dir:new T.Vector3()}
  })
  const visible=[],placed=[],point=new T.Vector3()
  const put=(node,value)=>{if(node.textContent!==value)node.textContent=value}
@@ -4589,6 +4647,7 @@ function employeeLabels(){
  r.draw=true
  const working=visitTask?.busy??(m?m.onDuty:busy)
  const occupying=visitTask||taskBoard?.get(m?m.live:taskBoard.lead())
+ if(maskDisplays)put(r.id,/^staff-\d+$/.test(occupying?.id)?'#'+occupying.id.slice(6):'')
  const status=occupying?taskBoard.label(occupying):m?m.liveStatus:phaseName(state)
  const task=visitTask?visitTask.title||status:m?(working?(m.live?(m.liveTitle||(m.linked?'本机任务 · 联动':'本机任务 · 只读')):m.task||m.profile.problem):status):
  busy?state.current||state.title||status:status
@@ -4945,7 +5004,7 @@ function urge(){
 $('#urge').onclick=urge
 // Coalesce repeated impacts on one seat. Keep the existing live-session guard.
 // Bind once at impact. Never route to the selected chat or a replacement occupant.
-const safeHits=hitSafety(say)
+const safeHits=maskDisplays?()=>true:hitSafety(say)
 const recalls=new Map()
 async function recallWorker(m){
  const id=m?m.live:taskBoard.lead(),name=m?.name||drink.leadName||'Alex'
@@ -5165,7 +5224,7 @@ function trace(origin,dir,range){
 function react(hit,m,ranged,blast=false){
  const actor=m?.actor||drawRig.actor
  const prior=actor.userData.physics
- actor.userData.physics={age:prior?.age>.2?.21:0,dir:cast.ray.direction.clone(),force:blast?1.65:ranged?1.14:.93}
+ actor.userData.physics=impactPose(actor,hit.point,cast.ray.direction,blast?1.65:ranged?1.14:.93)
  if(!prior||prior.age>.18){
  ballistics.blood(hit,cast.ray.direction.clone())
  effectSound(520,.134,.08,111)
@@ -5949,6 +6008,7 @@ function previewDesk(){
 // after seat changes, blocked routes, renewed work or leaving the room.
 drink.liftDoors=liftDoors
 drink.reportQueue=[]
+const reportPad=drink.reportPad=deliveryTablet({scene,box,mesh,panel})
 let visit=null,nextVisit=0,exchange
 function agentWaiting(id){
  const t=taskBoard.get(id)
@@ -5967,6 +6027,7 @@ function visitors(ms){
    if(m&&m.live===id&&m.visiting)staff.dismiss(m)
    else if(!m&&drink.trip==='汇报')drawRig.recall()
    if(!ended&&drink.reporter===id&&(meeting||moved||changed||!visit.met)&&!queue.includes(id))queue.push(id)
+   if(reportPad.holder)reportPad.close()
    delete visit.actor.userData.knock
    drink.knocking=null;visit=null;drink.reporter=null;drink.arrival=false;nextVisit=ms+850
   }else{
@@ -6014,6 +6075,7 @@ function visitors(ms){
  drink.reporter=id
  drink.knocking=knock?id:null
  visit={id,m,actor:m?.actor||drawRig.actor,knock,help:agentWaiting(id),status:task.status,anchor:eye.clone(),until:ms+60000}
+ if(task.status==='已完成')reportPad.offer(visit.actor,task,taskBoard.label(task))
 }
 // Pause only the 3D loop. Events, approvals and server workflows remain live.
 let frameHandle,pausedAt=null
@@ -6034,7 +6096,7 @@ function syncRendering(){
 function frame(ms){
  frameHandle=requestAnimationFrame(frame)
  const reading=!!document.querySelector('dialog[open]')||!drawer.hidden||!tour.hidden
- const playing=keys.size||pressed||pending||aimHeld||attack||drink.reload||drink.air||transit||exitShot
+ const playing=keys.size||pressed||pending||aimHeld||attack||drink.reload||drink.air||drink.stairs||drink.elapsed||transit||exitShot
  if(!pacer.due(ms,frameMode,document.hasFocus(),playing,reading&&!transit&&!deskDialog.open))return
  if(autoQuality){
   const step=governor.sample(ms,quality,pacer.capped||!!transit||reading)
@@ -6222,9 +6284,14 @@ function frame(ms){
  }
  drink.inspect=keys.has('KeyH')&&!drink.third
  updateSight(dt)
- drink.camera=departureCamera()||(drink.stationView?caseCamera(dt):drink.scopeView?null:thirdView())
- drink.departureView=drink.camera===exitCam
- if(drink.departureView){
+ drink.camera=gatheringCamera()||departureCamera()||(drink.stationView?caseCamera(dt):drink.scopeView?null:thirdView())
+ drink.departureView=drink.camera===exitCam||!!meeting?.gathering
+ if(meeting?.gathering){
+  $('#prompt').hidden=true;reticle.hidden=true
+  const guests=[...meeting.guests.values()]
+  const j=guests.find(j=>j.queue.length)
+  $('#note').textContent=(meeting.count-guests.filter(j=>j.queue.length).length)+' / '+meeting.count+'   ·   '+(j?j.home+'F → '+atrium.level+'F   ·   ':'')+tr('Esc 跳过')
+ }else if(drink.departureView){
   $('#prompt').hidden=true;reticle.hidden=true
   $('#note').textContent='离职交接中　·　Esc 返回'
  }
@@ -6234,7 +6301,7 @@ function frame(ms){
  roomVisibility(drink.camera||cam)
  atrium.visibleFrom(drink.camera||cam)
  props.tick(t,dt,drink.camera||cam,quality)
- life.tick(drink.camera||cam,quality,dayLevel,weatherLevel)
+ life.tick(drink.camera||cam,quality,dayLevel,weatherLevel,Date.now(),rhythm)
  hardware.update(drink.camera||cam,dt)
  if(ms>=nextShadow){
  renderer.shadowMap.needsUpdate=true;nextShadow=ms+[800,180,33][quality]
@@ -6259,6 +6326,8 @@ syncRendering()
 let shown='',preview=null
 // Three different surfaces: terminal, proof viewer, and the project archive.
 function archiveScreen(records){
+ if(!maskDisplays&&state.patch)return
+ if(maskDisplays){privateFeed(screen.map.image.getContext('2d'),state.provider,tr(phaseName(state)));screen.map.needsUpdate=true;return}
  const g=screen.map.image.getContext('2d')
  g.fillStyle='#15191d';g.fillRect(0,0,768,384)
  g.fillStyle='#232c33';g.fillRect(0,0,768,76)
@@ -6291,11 +6360,19 @@ function wallpaper(g){
 }
 setInterval(()=>{if(!document.hidden&&!state.log&&!state.image&&!state.source&&!state.answer)paintOutputs()},10000)
 function paintOutputs(){
+ if(maskDisplays){
+  for(const mat of [work,historyPanel,screen]){
+   privateFeed(mat.map.image.getContext('2d'),state.provider,tr(phaseName(state)))
+   mat.map.needsUpdate=true
+  }
+  return
+ }
  const g=work.map.image.getContext('2d')
  g.fillStyle='#191918';g.fillRect(0,0,1024,576)
  g.fillStyle='#dfc999';g.font='600 28px '+canvasSans()
  const feed=monitorText(state)
- const file=feed?{name:state.stream?'实时回复':state.display==='terminal'?'TERMINAL':'PATCH'}:state.image||state.source
+ const drawing=state.behavior==='image'
+ const file=drawing?{name:tr('生成图片')}:feed?{name:state.stream?'实时回复':state.display==='terminal'?'TERMINAL':'PATCH'}:state.image||state.source
  g.fillText(file?.name||(state.provider||'Codex')+'   ·   '+tr(state.answer?'最新回复':'任务输出'),34,49,954)
  if(state.image&&shown!==state.image.url){
  shown=state.image.url;preview=null
@@ -6304,13 +6381,13 @@ function paintOutputs(){
  img.src=shown
  }
  if(!state.image){shown='';preview=null}
- if(!file&&!state.answer&&!state.log&&!state.stream&&!state.messages?.length){wallpaper(g)}else if(preview&&!feed){
+ if(!file&&!state.answer&&!state.log&&!state.stream&&!state.messages?.length){wallpaper(g)}else if(preview&&!feed&&!drawing){
  const scale=Math.min(972/preview.width,482/preview.height)
  const w=preview.width*scale,h=preview.height*scale
  g.drawImage(preview,(1024-w)/2,320-h/2,w,h)
  }else{
  g.fillStyle='#edeae3';g.font=state.source||feed&&!state.stream?'25px Consolas,monospace':'25px '+canvasSans()
- const result=feed||state.source?.body||state.messages?.at(-1)?.text||state.answer||state.log||'等待任务'
+ const result=drawing?(state.current||state.title||tr('生成图片')):feed||state.source?.body||state.messages?.at(-1)?.text||state.answer||state.log||'等待任务'
  const rows=result.split('\n').flatMap(l=>l.match(/.{1,42}/gu)||[''])
  const lines=state.source?rows.slice(0,14):rows.slice(-14)
  lines.forEach((l,i)=>g.fillText(l,34,100+i*34,960))
@@ -6330,6 +6407,16 @@ function paintOutputs(){
  log.fillStyle='#48484f';log.fillRect(36,273,819,2)
  log.fillStyle='#dedee3';log.font='27px '+canvasSans();log.fillText(tr('Tab    派发任务       I    查验成果'),36,355,856)
  log.fillStyle='#98c7fb';log.font='33px Consolas';log.fillText('❯  _',36,440)
+ }
+ if(feed&&!state.stream&&!drawing)drawFeed(g,state.display,feed)
+ if(state.terminal)drawFeed(log,'terminal',state.terminal)
+ if(state.patch){
+  drawFeed(screen.map.image.getContext('2d'),'patch',state.patch)
+  screen.map.needsUpdate=true
+  screen.userData.currentPatch=true
+ }else if(screen.userData.currentPatch){
+  screen.userData.currentPatch=false;privateFeed(screen.map.image.getContext('2d'),state.provider,tr(phaseName(state)))
+  screen.map.needsUpdate=true
  }
  historyPanel.map.needsUpdate=true
  work.map.needsUpdate=true
@@ -6532,6 +6619,7 @@ world=officeWorld({
  prepare(){keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
  meeting:()=>!!meeting,toggle:()=>toggleMeeting(),
  weather(level,cloud){weatherLevel=level;cloudLevel=cloud},
+ street:()=>rhythm.street,
  audio(){audioStart();return {sound,noise}},
  people(){
   const people=staff.team.map(m=>({id:m.live,m,actor:m.actor,d:m.reserved,name:taskBoard.get(m.live)?.hireName||m.profile.name}))
@@ -6623,7 +6711,7 @@ company=director(taskBoard,{...building,say,seats:currentSeats,jumpFloor,
  prepare(){closeMenus();keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
  show(id){openPanel(true);taskBoard.select(id)},recruit:peopleUI.recruit,
  binding:reviews.binding,play:reviews.play,pin:reviews.pin})
-$('#quickTask').disabled=false
+$('#quickTask').disabled=maskDisplays
 function releaseForMenu(){
  if(transit||exitShot||drink.stationView||props.carried||drink.air||drink.crawl||drink.stairs)return false
  closeMenus();releaseControls();unlock()
@@ -6631,8 +6719,8 @@ function releaseForMenu(){
 }
 window.addEventListener('office-cards',()=>queueMicrotask(updateExecutive))
 window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')queueMicrotask(updateExecutive)})
-const quickEmployee=employeeMenu(taskBoard,releaseForMenu,id=>{taskBoard.select(id);openPanel(true)})
-commandMenu(()=>({
+const quickEmployee=maskDisplays?{open:showTeam,sync(){}}:employeeMenu(taskBoard,releaseForMenu,id=>{taskBoard.select(id);openPanel(true)})
+if(!maskDisplays)commandMenu(()=>({
  projects:taskBoard.projects(),
  tasks:taskBoard.all().map(t=>({id:t.id,provider:t.provider,model:t.model,number:t.number,project:t.project.name,
   key:t.project.key,name:taskBoard.who(t)||t.hireName,title:t.current||t.title}))
@@ -6643,7 +6731,7 @@ commandMenu(()=>({
   ...routes.map(([name],i)=>({name:i<5?routeButtons[i].textContent||name:name.split('\n')[0],go:()=>routeButtons[i].click()}))
  ]
 })
-const restoreScene=sceneMemory(taskBoard,()=>{
+const restoreScene=maskDisplays?()=>{}:sceneMemory(taskBoard,()=>{
  const {x,z}=cam.position
  if(!floorsReady||meeting||transit||oldAngle||drink.action||drink.air||drink.crawl||drink.stairs||
     drink.rise||drink.stationView||props.carried||$('#liftTrip').open||!free(x,z,true))return
@@ -6684,6 +6772,7 @@ function createReview(){
  const message=text=>$('#reviewMessage').textContent=text
  let buildsByKey=new Map(),signature='',reading
  function discover(){
+  if(maskDisplays)return Promise.resolve(false)
   if(reading)return reading
   reading=fetch('/build',{cache:'no-store',signal:AbortSignal.timeout(3500)}).then(async response=>{
    if(!response.ok)throw Error()
@@ -6701,6 +6790,7 @@ function createReview(){
  function binding(key){return manual(key)||buildsByKey.get(key)?.url}
  function playable(key){return !!(buildsByKey.get(key)?.native||binding(key))}
  function manual(key){
+ if(maskDisplays)return
  try{
  const saved=localStorage.getItem('play:'+key)
  if(!saved)return
@@ -6874,6 +6964,7 @@ function createReview(){
  show()
  }
  function open(p,m,i){
+ if(maskDisplays)return showTeam()
  keys.clear();drag=pressed=false
  current=p;member=m;zone=i
  discover()
@@ -6998,6 +7089,7 @@ function createReview(){
  }
  let entering=false
  async function play(i,selected){
+ if(maskDisplays)return showTeam()
  if(entering||playback.open)return
  const previous=selected||wallProject(i),wasGame=playable(previous.key),fromReview=dialog.open
  entering=true
@@ -7045,10 +7137,33 @@ function createReview(){
  }
  const nativeDialog=$('#nativeGame')
  let nativeVisit=0
+ function feedbackButton(id,before){
+  const b=document.createElement('button')
+  b.id=id;b.textContent=tr('试玩反馈');b.hidden=maskDisplays;before.before(b)
+  return b
+ }
+ const webReport=feedbackButton('gameFeedback',$('#reloadBuild'))
+ const nativeReport=feedbackButton('nativeFeedback',$('#leaveNative'))
+ function openGameNote(key,frame){
+  if(!key||maskDisplays)return
+  const targets=taskBoard.all().filter(t=>t.project.key===key&&t.number&&!t.tempJob&&!t.departing&&t.status!=='等待确认'&&t.status!=='停止中')
+   .map(t=>({id:t.id,provider:t.provider,name:taskBoard.who(t)||t.hireName,number:t.number,round:t.round}))
+  const source=frame&&playbackURL===buildsByKey.get(key)?.url?gameFrame(frame):null
+  annotate({key,targets,source,done:()=>{
+   if(frame&&playback.open)$('#playHint').textContent=tr('已发送反馈，修复后点重新加载')
+   else say('已发送反馈')
+  }})
+ }
+ webReport.onclick=()=>{
+  const f=$('#playback iframe')
+  openGameNote(f.dataset.project,f)
+ }
  $('#leaveNative').onclick=()=>nativeDialog.close()
  nativeDialog.onclose=()=>{nativeVisit++;$('#confirmNative').onclick=null;keys.clear();canvas.focus()}
  async function playNative(game){
   const visit=++nativeVisit,status=$('#nativeState')
+  nativeReport.hidden=maskDisplays||!game.projectKey
+  nativeReport.onclick=()=>openGameNote(game.projectKey)
   $('#nativeTitle').textContent=game.title
   const confirm=$('#confirmNative'),source=$('#nativeSource')
   source.hidden=confirm.hidden=!game.entry
@@ -7125,7 +7240,7 @@ function createReview(){
   if(!document.querySelector('dialog[open]'))canvas.focus({preventScroll:true})
  }
  // Only explicitly imported files and user-triggered captures persist in this browser.
- const storage=new Promise(resolve=>{
+ const storage=maskDisplays?Promise.resolve(false):new Promise(resolve=>{
  const request=indexedDB.open('office-reviews',1)
  request.onupgradeneeded=()=>request.result.createObjectStore('items',{keyPath:'id',autoIncrement:true})
  request.onerror=()=>resolve(false)
@@ -7203,6 +7318,7 @@ function createReview(){
  },'image/jpeg',.93)
  }
  function sync(workspaces){
+ if(maskDisplays)return
  if(pins.size)walls()
  for(const {project,revision:v} of workspaces){
  const key=project.key

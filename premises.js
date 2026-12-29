@@ -1,3 +1,4 @@
+import {recordingMode} from './focus.js'
 import {tr,currentLanguage,canvasSans,typographyKey} from './language.js'
 import * as T from '/three.module.js'
 
@@ -9,11 +10,11 @@ export function premises({renderer,scene,staff,cam,limits,box,oval,oakFloor,room
  let current=headquarters,flight=null
  const suites=new Map()
  function floors(projects,leaders=[]){
-  const keys=load('office-levels',[])
+  const keys=recordingMode?[]:load('office-levels',[])
   const list=[...new Map([...projects,...leaders].map(p=>[p.key,p])).values()]
   const size=keys.length
   for(const p of list)if(!keys.includes(p.key))keys.push(p.key)
-  if(size!==keys.length)localStorage.setItem('office-levels',JSON.stringify(keys))
+  if(!recordingMode&&size!==keys.length)localStorage.setItem('office-levels',JSON.stringify(keys))
   const result=list.map(p=>({...p,num:69+keys.indexOf(p.key)}))
   for(const f of result)if(f.owner)suites.set(f.num,f)
   return [headquarters,...result]

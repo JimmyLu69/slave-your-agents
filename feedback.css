@@ -1,0 +1,18 @@
+#visualNote{margin:auto;padding:20px 24px;width:min(760px,94vw);max-height:92dvh;overflow:auto;box-sizing:border-box;border:0;border-radius:20px;background:#faf9f6;color:#242422;box-shadow:0 24px 90px #0003;font:15px/1.45 var(--ui-font,system-ui)}
+#visualNote::backdrop{background:#13151a70;backdrop-filter:blur(8px)}
+#visualNote .noteHead,#visualNote .noteFoot{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#visualNote .noteHead{margin:0 0 14px}
+#visualNote strong{font-size:20px;margin-inline-end:auto}
+#visualNote :is(select,button,textarea){font:inherit;border:0;border-radius:9px;padding:8px 13px;background:#ecebe7;color:inherit;max-width:100%}
+#visualNote button:hover{filter:brightness(.95)}
+#visualNote .noteSend{background:#235bb0;color:white;margin-inline-start:auto}
+#visualNote button:disabled{opacity:.45}
+#visualNote textarea{box-sizing:border-box;width:100%;min-height:75px;margin:0 0 12px;resize:vertical;background:white;outline:1px solid #0001}
+#visualNote .noteStage{display:grid;place-items:center;background:#e9e7e3;border-radius:9px;overflow:hidden;min-height:80px}
+#visualNote canvas{position:static;cursor:crosshair;display:block;height:auto;width:auto;max-height:45dvh;max-width:100%;touch-action:none;object-fit:contain;pointer-events:auto}
+#visualNote [hidden]{display:none}
+#visualNote output{flex:1;color:#99381d}
+#visualNote p,#visualNote output{font-size:13px}
+#playback .bar{overflow-x:auto}
+#playback .bar button{flex-shrink:0}
+@media(max-width:620px){#playback .bar :is(#playHint,#separateBuild){display:none}#visualNote{padding:14px}#visualNote .noteFoot{gap:6px}}

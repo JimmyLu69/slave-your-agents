@@ -22,6 +22,17 @@ for(const hz of [60,90,120,144,165,240]){
  }
 }
 console.log('PASS: 60–240 Hz frame pacing, idle, input, focus and reading limits')
+for(const mode of ['balanced','quiet','native']){
+ const sleep=framePacer()
+ sleep.reset(0)
+ const sample=start=>Array.from({length:180},(_,i)=>sleep.due(start+i*1000/60,mode,true,false,false)).filter(Boolean).length
+ assert.equal(sample(92000),18)
+ assert.equal(sample(301000),6)
+ assert(sleep.capped)
+ sleep.wake(304001)
+ assert(sleep.due(304001,mode,true,false,false))
+}
+console.log('PASS 14 deep idle at 6/2 FPS, immediate wake in every mode')
 const controller=frameGovernor()
 let now=10,quality=1
 function run(fps,seconds,paused=false){

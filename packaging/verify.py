@@ -14,7 +14,8 @@ from pathlib import Path
 dist=Path(__file__).resolve().parents[1]/'dist'
 version=json.loads((dist.parent/'package.json').read_text(encoding='utf-8'))['version']
 client_files=['session-state.js','office-actions.js','office-actions.css','office-life.js']
-runtime_files=client_files+['dependencies.mjs']
+client_files+=['dispatch-desk.js','dispatch-desk.css','focus.js','feedback.js','feedback.css','desk-feed.js','dynamics.js']
+runtime_files=client_files+['dependencies.mjs','dispatch-desk.mjs','away.mjs','feedback.mjs']
 for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
     with zipfile.ZipFile(dist/('Slave-Your-Agents-darwin-'+arch+'.zip')) as z:
         assert not z.testzip()

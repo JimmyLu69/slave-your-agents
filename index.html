@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Slave Your Agents</title>
 <link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/dispatch-desk.css">
+<link rel="stylesheet" href="/feedback.css">
 <link rel="stylesheet" href="/office.css">
 <link rel="stylesheet" href="/workbench.css">
 <link rel="stylesheet" href="/office-actions.css">
@@ -41,7 +43,7 @@
 </defs></svg>
 <header>
 <div id="identity"><svg class="brand" aria-hidden="true"><use href="#brand"/></svg><b>Slave Your Agents</b></div>
-<button id="coRunning" hidden></button><div id="statusTools"><button id="attention" title="待处理" hidden></button><button id="state" title="打开工作台 · Tab"><span id="tally">连接中</span><strong>工作台</strong><kbd>Tab</kbd></button></div>
+<button id="coRunning" hidden></button><div id="statusTools"><button id="attention" title="待处理" hidden></button><button id="state" title="打开工作台 · Tab"><span id="tally">连接中</span><strong>工作台</strong><span class="brief"><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg>员工</span><kbd>Tab</kbd></button></div>
 </header>
 <dialog id="deskStyles" aria-label="办公桌款式">
  <div class="row"><strong>办公桌</strong><select id="deskStaff" aria-label="选择员工"></select></div>
@@ -82,8 +84,9 @@
 </section>
 <button id="prompt" hidden><kbd>E</kbd>　与 Alex 对话</button>
 <nav id="guide" aria-label="办公室">
-<button id="quickTask" disabled><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg>新任务</button>
-<button id="openProjects"><svg aria-hidden="true" class="ico"><use href="#i-board"/></svg>任务看板</button>
+<button id="quickTask" disabled><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg><span class="fullLabel">新任务</span><span class="brief">派单</span></button>
+<button id="pendingEntry"><svg class="ico" aria-hidden="true"><use href="#i-time"/></svg>待处理</button>
+<button id="openProjects"><svg aria-hidden="true" class="ico"><use href="#i-board"/></svg><span class="fullLabel">任务看板</span><span class="brief">项目</span></button>
 <button id="map" title="楼层导航 M"><svg aria-hidden="true" class="ico"><use href="#i-map"/></svg>楼层<kbd>M</kbd></button>
 <button id="returnMeeting" data-meeting hidden><span>散会返回</span><kbd>G</kbd></button>
 <details class="pop" id="officeMore"><summary title="更多操作" aria-label="更多操作"><svg aria-hidden="true" class="ico"><use href="#i-more"/></svg></summary>
@@ -111,6 +114,9 @@
 <button hidden data-trip="咖啡">请 Alex 喝咖啡</button><button hidden data-trip="饮水">让 Alex 去饮水</button><button hidden data-trip="休息">让 Alex 休息</button>
 </div>
 <div id="systemTools" hidden>
+<button id="simpleHud">完整界面</button>
+<button id="recording" title="录屏模式 · 只读">录屏模式</button>
+<button id="readDigest" hidden>离开期间</button>
 <button id="safeHits" disabled aria-pressed="false" title="开启后，命中员工只触发游戏动作，不发送指令。"><span>防误操作</span><b></b></button>
 <button id="immersiveMode" disabled aria-pressed="false"><span>沉浸模式</span><kbd>F9</kbd></button>
 <select data-language aria-label="Language · 语言"></select>

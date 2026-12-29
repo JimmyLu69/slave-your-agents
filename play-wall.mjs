@@ -27,6 +27,28 @@ if(parent!==window){
    }})
   }
  }
+ // An explicit request from the embedding office can read the largest game
+ // canvas only. No tab sharing, file access or capture of the surrounding UI.
+ addEventListener('message',e=>{
+  if(e.source!==parent||e.data!=='office-frame'||!e.ports[0])return
+  const reply=e.ports[0]
+  const canvas=Array.from(document.querySelectorAll('canvas')).filter(c=>c.clientWidth&&c.clientHeight)
+   .sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0]
+  if(!canvas)return reply.postMessage(null)
+  requestAnimationFrame(()=>{
+   try{
+    const small=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(canvas.width,canvas.height))
+    small.width=Math.round(canvas.width*scale);small.height=Math.round(canvas.height*scale)
+    const g=small.getContext('2d')
+    g.drawImage(canvas,0,0,small.width,small.height)
+    const pixel=g.getImageData(0,0,small.width,small.height).data
+    let visible=false
+    for(let i=3;i<pixel.length;i+=64)if(pixel[i]){visible=true;break}
+    if(!visible)return reply.postMessage(null)
+    small.toBlob(blob=>reply.postMessage(blob),'image/jpeg',.9)
+   }catch{reply.postMessage(null)}
+  })
+ })
  addEventListener('keydown',e=>{if(e.key==='Escape')parent.postMessage('exit-play','*')},true)
  addEventListener('error',e=>{
   if(e.target?.tagName==='SCRIPT'||e.message)parent.postMessage('play-error','*')

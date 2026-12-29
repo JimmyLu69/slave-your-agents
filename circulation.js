@@ -3,7 +3,7 @@ import {landing} from './tower-lift.js'
 
 const V=T.Vector3, clamp=T.MathUtils.clamp, ease=T.MathUtils.smoothstep
 const pt=(x,z)=>new V(x,0,z)
-const titles={stairs:'走楼梯',lift:'坐观光电梯',slide:'滑滑梯',visit:'拜访项目组',meet:'跨层碰面',coffee:'喝咖啡',walk:'步行',work:'工作中'}
+const titles={conference:'参会',stairs:'走楼梯',lift:'坐观光电梯',slide:'滑滑梯',visit:'拜访项目组',meet:'跨层碰面',coffee:'喝咖啡',walk:'步行',work:'工作中'}
 
 // The office is a view onto real sessions. A session can own one travelling
 // rig or one desk, and changing levels never creates another conversation.
@@ -49,7 +49,7 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
   if(!j.rig.live||j.rig.live===j.id)reset(j.rig)
   if(j.coffee)j.coffee.cup.visible=true
   const m=local(j.id)
-  if(m&&m!==lead.member&&!m.meeting){
+  if(j.mode!=='conference'&&m&&m!==lead.member&&!m.meeting){
    if(j.pose&&Math.abs(atrium.level-j.pose.floor)<.1&&j.pose.kind==='walk')m.at.set(j.pose.x,0,j.pose.z)
    else m.at.copy(m.home)
    m.phase='break';m.path=[];m.age=1.6;m.activity='';m.pendingHome=false
@@ -89,6 +89,8 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
    while(n!==to){
     const dir=Math.sign(to-n)
     walk(dir>0?up:down)
+    const edge=pt(stairs.entry,p.z)
+    queue.push({kind:'walk',n,a:p,b:edge,duration:p.distanceTo(edge)/1.62})
     queue.push({n,to:n+dir,kind:'stairs',duration:stairs.length/1.34})
     n+=dir;p=pt(stairs.entry,dir>0?stairs.downZ:stairs.upZ)
     walk(dir>0?down:up)
@@ -107,7 +109,8 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
    walk(pt(device.x,3.24))
    queue.push({kind:'coffee',n,a:p,device,duration:9})
   }else{
-   vertical(target,mode==='stairs'?'stairs':'lift')
+   const nearMeeting=mode==='meet'&&side===1&&Math.abs(target-home)===1
+   vertical(target,mode==='stairs'||nearMeeting?'stairs':'lift')
    if(mode==='meet'||mode==='visit'){
     // Wide end of the north gallery beside the project desks.
     const site=pt(-15.91+side*.68,-10.52)
@@ -138,10 +141,12 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
    trips=[plan(t,mode,target,mode==='meet'?-1:0)]
    if(mode==='meet'){
     const second=plan(other,mode,target,1)
-    // Offset both cabin trips so the second visitor never walks through the first.
-    const untilChat=j=>j.queue.slice(0,j.queue.findIndex(q=>q.kind==='meet')).reduce((n,q)=>n+q.duration,0)
-    const delay=untilChat(trips[0])+1
-    second.age=-delay
+    // Neighbours split between the stairs and the lift. Longer trips share
+    // the car in order, so the second visitor only leaves once it is free.
+    if(second.queue.some(q=>q.kind==='lift'&&q.to===target)){
+     const first=trips[0].queue
+     second.age=-first.slice(0,first.findIndex(q=>q.kind==='meet')).reduce((n,q)=>n+q.duration,1)
+    }
     // Count the actual conversation only once both visitors arrive.
     second.queue.find(q=>q.kind==='meet').duration+=9
     trips.push(second)
@@ -156,6 +161,67 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
   index++
   return ''
  }
+ // A meeting borrows idle *rigs*, never the underlying sessions. Keep the
+ // current project roster and the player's deck intact throughout the trip.
+ function invite(ids){
+  cancel()
+  onLoan.clear()
+  const guests=new Map(),maps=new Map(),floors=new Map(building.directory().map(f=>[f.key,f.num]))
+  const target=atrium.level
+  let stairTime=0,carTime=0
+  for(const id of ids){
+   const t=board.get(id)
+   if(!t||local(id)||guests.has(id))continue
+   const rig=lookup(id)
+   if(!rig)continue
+   const home=floors.get(t.project.key)
+   if(home==null)continue
+   const queue=[],adjacent=Math.abs(home-target)===1,goingUp=target>home
+   const landing=adjacent?(goingUp?up:down):door,from=adjacent?-15.78:15.78
+   function path(n,start,end){
+    if(!maps.has(n))maps.set(n,n===target?staff.grid:atrium.grid(n,staff))
+    const map=maps.get(n)
+    const route=staff.route(start,end,null,map)
+    if(!route||!map[staff.tile(start)]||!map[staff.tile(end)])return false
+    let a=start
+    for(const b of [...route,end]){
+     const d=a.distanceTo(b)
+     if(d>.01)queue.push({kind:'walk',n,a,b,duration:d/1.62})
+     a=b
+    }
+    return true
+   }
+   const start=pt(from,-10.55)
+   let delay=0
+   // If a custom furnishing blocks the gallery, let this guest join via
+   // the meeting-room cut rather than passing through the furnishing.
+   if(home!==target&&path(home,start,landing)){
+    if(adjacent){
+     delay=stairTime;stairTime+=.97
+     const a=pt(stairs.entry,goingUp?stairs.downZ:stairs.upZ)
+     queue.push({kind:'walk',n:home,a:landing,b:pt(stairs.entry,landing.z),duration:(stairs.entry-landing.x)/1.62})
+     queue.push({kind:'stairs',n:home,to:target,duration:stairs.length/1.34})
+     const b=goingUp?down:up
+     queue.push({kind:'walk',n:target,a,b,duration:a.distanceTo(b)/1.62})
+     path(target,b,pt(from,-10.61))
+    }else{
+     const duration=4.94+Math.min(6,Math.abs(home-target)*.87)
+     delay=carTime;carTime+=duration+1.5
+     queue.push({kind:'lift',n:home,to:target,duration})
+     path(target,door,pt(from,-10.61))
+    }
+   }
+   const j={id,rig,home,mode:'conference',start,queue,age:-delay,history:[],pose:null}
+   guests.set(id,j);jobs.set(id,j)
+  }
+  return guests
+ }
+ function seatGuests(){
+  for(const j of jobs.values())if(j.mode==='conference'){
+   j.queue.length=0;j.seated=true
+  }
+  lift.position(atrium.level)
+ }
  function sample(j,q,u,dt,transit){
   const y=(q.n-atrium.level)*height,kind=q.kind
   let x=q.a?.x,z=q.a?.z,h=y,yaw=q.yaw||0,travel=0,treads,device
@@ -167,6 +233,7 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
   }else if(kind==='stairs'){
    const a=q.to>q.n
    treads=stairs.at(a?u:1-u,a?y:y-height)
+   treads.dir=a?1:-1
    const p=treads.pos
    x=p.x;z=p.z;h=p.y-treads.base;yaw=p.yaw+(a?Math.PI:0);travel=dt*1.34
   }else if(kind==='lift'){
@@ -246,7 +313,8 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
    levels.clear()
    for(const room of rooms)levels.set(room.key,room.num)
    shown=board.all()
-   syncAt=t+.91;onLoan.clear()
+   syncAt=t+.91
+   for(const id of onLoan.keys())if(!jobs.has(id))onLoan.delete(id)
   }
   // Clear only free rigs borrowed for remote floors. A pool member can be
   // assigned to a live local session between two frames.
@@ -270,9 +338,27 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
   }
   for(const j of jobs.values()){
    const task=board.get(j.id),m=lookup(j.id)
-   if(!m||meeting()||!idle(task)||drink.reporter===j.id||drink.reportQueue?.includes(j.id)||m.visiting||m.recalled||!j.queue.length){finish(j);continue}
+   const visitor=j.mode==='conference'
+   if(!m||!task||(visitor?!meeting()||!j.meeting:
+     meeting()||!idle(task)||drink.reporter===j.id||drink.reportQueue?.includes(j.id)||m.visiting||m.recalled||!j.queue.length)){finish(j);continue}
    if(m!==j.rig){if(!j.rig.live||j.rig.live===j.id)reset(j.rig);j.rig=m}
    if(!local(j.id)){remote.add(m);m.visitorTask=task}
+   if(visitor){
+    m.actor.visible=false
+    if(j.seated){
+     const {at,sit,yaw}=j.meeting
+     const s={x:at.x,y:0,z:at.z,kind:'conference',sit,yaw:yaw||0}
+     if(visible(s)){
+      if(sit<1||!j.lastSeated||t>=j.lastSeated){
+       lead.roam(m,s,t,dt,view)
+       j.lastSeated=sit===1?t+[.19,.11,.055][drink.quality]:0
+      }else m.actor.visible=true
+     }
+     continue
+    }
+    if(!j.queue.length)continue
+    if(j.age<0){j.age=Math.min(0,j.age+dt);continue}
+   }
    move(j,dt,transit)
    const s=j.pose
    if(!s)continue
@@ -333,7 +419,7 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
   }
  }
  function cancel(kind){
-  for(const j of jobs.values())if(!kind||kind===j.pose?.kind)finish(j)
+  for(const j of jobs.values())if(!kind||kind==='conference'&&j.mode===kind||kind===j.pose?.kind)finish(j)
  }
  function status(){
   return [...jobs.values()].map(j=>{
@@ -341,5 +427,5 @@ export function circulation({board,building,staff,lead,pool,drink,cam,atrium,mac
    return (t?.hireName||t?.provider||'')+' · '+titles[j.pose?.kind||j.mode]+' · '+Math.round(j.pose?.floor??j.home)+'F'
   }).join('　')
  }
- return {send,tick,invalidate,jobs,away:id=>jobs.has(id),ready,cancel,status,reserved:d=>[...jobs.values()].some(j=>j.coffee===d||j.queue.some(q=>q.device===d))}
+ return {send,tick,invite,seatGuests,invalidate,jobs,away:id=>jobs.has(id),ready,cancel,status,reserved:d=>[...jobs.values()].some(j=>j.coffee===d||j.queue.some(q=>q.device===d))}
 }

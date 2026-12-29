@@ -1,3 +1,4 @@
+import {installFocus,recordingMode} from './focus.js'
 import {tr,currentLanguage,ask as confirm} from './language.js'
 import {commandMenu} from './office-actions.js'
 import {designs,saveDesign} from './saves.js'
@@ -32,6 +33,12 @@ export function install(scene,read){
  const control=new EventSource('/window')
  control.onmessage=e=>route(e.data)
  if(location.pathname==='/park')return
+ installFocus(scene,api)
+ if(recordingMode){
+  if(scene)$('liteMode').onclick=()=>route('manage')
+  else $('fullMode').onclick=()=>route('office')
+  return
+ }
  control.addEventListener('notice',e=>{
   if(!window.Notification||Notification.permission!=='granted')return
   const {id,message}=JSON.parse(e.data)

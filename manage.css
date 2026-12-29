@@ -234,3 +234,8 @@ pre{
  #pair,#park{padding:0;margin-top:11dvh}
  #pairing button{flex:auto}
 }
+
+header #local{flex-wrap:wrap;justify-content:flex-end}
+header #local #recording,header #local #readDigest{white-space:nowrap}
+.recording :is(#add,#actions,#send,#commandButton,#systemMenu,#readDigest,#openProjects,#create,#detail button){display:none!important}
+.recording #recording{color:var(--ink);background:var(--mist)}

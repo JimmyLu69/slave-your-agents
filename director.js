@@ -1,3 +1,4 @@
+import {recordingMode} from './focus.js'
 import {tr,currentLanguage,ask as confirm,requestText as prompt} from './language.js'
 import {weekRanks,morale,account,daily,dayKey,handover,identity,outputOf,promptOf,ready,signal,totals,version} from './company.js'
 import {labels,stateOrder} from './session-state.js'
@@ -45,7 +46,7 @@ export function director(board,api){
  const pages={overview:'今日简报',lead:'部门主管',chain:'协作接力',handoff:'交接与存档',watch:'进度预警',team:'晋升与周榜',finance:'财务与预算',radio:'全员广播',interview:'招聘面试',cctv:'监控室',decor:'自由装修',lift:'楼层目录',gallery:'成果展厅',report:'公司日报',phone:'工作手机'}
  const storage='office-company-v1'
  let book={staff:{},days:{},prefs:{minutes:10},roles:{},chiefs:{},rewards:{},interviews:[]}
- try{Object.assign(book,JSON.parse(localStorage.getItem(storage)||'{}'))}catch{}
+ if(!recordingMode)try{Object.assign(book,JSON.parse(localStorage.getItem(storage)||'{}'))}catch{}
  const signals=new Map(),fingerprints=new Map(),announced=new Set()
  let page='overview',key='',day=dayKey(),paint=()=>{},clean=()=>{},timer,chosen='',init=false
  const note=s=>message.textContent=s
@@ -55,6 +56,7 @@ export function director(board,api){
  const dayRows=(k=key,d=day)=>Object.values(book.days[d]||{}).filter(r=>!k||r.key===k)
  const problems=()=>all().filter(t=>signals.get(t.id)?.reason)
  function save(){
+  if(recordingMode)return
   clearTimeout(timer);timer=null
   for(const d of Object.keys(book.days).sort().reverse().slice(30))delete book.days[d]
   const former=Object.values(book.staff).filter(r=>!board.get(r.id)).sort((a,b)=>b.stamp-a.stamp)
@@ -85,6 +87,7 @@ export function director(board,api){
   return window.confirm((literal?text:[tr(label),...lines].join('\n'))+'\n\n'+tr('会向真实会话发送指令，可能修改项目或消耗额度。'))
  }
  function updateBook(){
+  if(recordingMode)return
   const now=Date.now(),today=dayKey(now)
   let changed=false
   for(const t of board.all()){

@@ -8,9 +8,11 @@ export function workflows(manager,emit){
  const board={
   get:id=>manager.get(id),connected:()=>true,
   who:t=>t.hireName||t.provider+' #'+t.number,
-  send:(_,id,text,round)=>manager.control(id,'steer',text,round)
+  paused:()=>manager.dispatchDesk?.paused,
+  send:(_,id,text,round)=>manager.control(id,'steer',text,round,true)
  }
  function start({mode,refs,goal}){
+  manager.dispatchDesk?.check()
   if(!['lead','chain'].includes(mode)||!Array.isArray(refs)||refs.length<2||refs.length>(mode==='lead'?9:3)
    ||typeof goal!=='string'||!goal.trim()||goal.length>3200)throw Error('无效的协作请求')
   const ids=refs.map(r=>{
@@ -25,6 +27,8 @@ export function workflows(manager,emit){
   function update(){
    const job=worker.current
    Object.assign(job,{id,project,startedAt,updatedAt:Date.now(),total:ids.length+(mode==='lead'?1:0)})
+   if(!job.running||job.cancel)manager.dispatchDesk?.forget(key,id)
+   else if(!records.has(id))manager.dispatchDesk?.remember(key,id,{kind:mode,queue:[job.goal]})
    if(!job.running){
     active.delete(key)
     job.endedAt=Date.now()
@@ -59,6 +63,7 @@ export function runner(board,update){
   return t
  }
  async function step(job,ref,text,role,transfers){
+  while(board.paused?.()&&!job.cancel)await new Promise(r=>setTimeout(r,300))
   if(job.cancel)throw Error('已停止后续派发')
   const t=check(ref)
   if(!t.number||ref.key!==job.key)throw Error('自动协作仅限同项目的办公室会话')

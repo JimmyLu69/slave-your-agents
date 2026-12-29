@@ -1,5 +1,7 @@
 import {tr,currentLanguage,ask as confirm} from './language.js'
+import {annotate} from './feedback.js'
 import {sessionLabel} from './session-state.js'
+import {dispatchControl} from './dispatch-desk.js'
 const node=(tag,text='',cls='')=>{
  const n=document.createElement(tag)
  n.textContent=text
@@ -130,7 +132,7 @@ export function openProjects(api,initial,views={}){
    b.dataset.view=i
    return b
   }
-  const items=[navItem(0,tabs[0],tab===0||tab===10),navItem(views.people?5:1,'团队',team)]
+  const items=[navItem(0,tabs[0],tab===0||tab===10||tab===11),navItem(views.people?5:1,'团队',team)]
   if(views.tools)items.push(navItem(6))
   items.push(navItem(3),navItem(9),navItem(4))
   nav.replaceChildren(...items)
@@ -157,7 +159,7 @@ export function openProjects(api,initial,views={}){
    allStaff=teamView()&&!picker.value
    if(picker.value)key=picker.value
    ref=person=undefined;draft='';personFilter='';dependencyDraft=null
-   go(teamPages.includes(tab)||[6,9,10].includes(tab)?tab:0)
+   go(teamPages.includes(tab)||[6,9,10,11].includes(tab)?tab:0)
   }
   const floors=JSON.parse(localStorage.getItem('office-levels')||'[]')
   for(const p of projects)if(!floors.includes(p.key))floors.push(p.key)
@@ -182,7 +184,7 @@ export function openProjects(api,initial,views={}){
   if(!soft){body.inert=true;nav.inert=true;top.inert=true}
   refreshing=true
   try{
-   const data=await api('projects',{key,view:tab===9?'timeline':tab===10?'dependencies':undefined})
+   const data=await api('projects',{key,view:tab===9?'timeline':tab===10?'dependencies':tab===11?'dispatch':undefined})
    if(id!==serial||!panel.open||soft&&(overlay||sending||dragging||panel.querySelector('select:focus,textarea:focus,input:focus')))return
    if(key&&key!==data.project.key&&!allStaff){
     release();body.replaceChildren(node('p','该项目已离线，请返回会话列表重新选择。'),button('关闭',()=>panel.close()))
@@ -192,7 +194,7 @@ export function openProjects(api,initial,views={}){
    data.dependencies??=[]
    state=data;key=data.project.key
    receipts=pendingReviews(data.tasks)
-   const token=JSON.stringify([tab,key,data.tasks.map(t=>[t.id,t.ref,t.status,t.approvals?.map(a=>a.key),tab===9?t.updated:null]),data.reports,data.jobs,data.dependencies,data.spent,cards(),tab===9?dayOf(Date.now()):null])
+   const token=JSON.stringify([tab,key,data.tasks.map(t=>[t.id,t.ref,t.status,t.approvals?.map(a=>a.key),tab===9?t.updated:null]),data.reports,data.jobs,data.dependencies,data.spent,data.dispatch,cards(),tab===9?dayOf(Date.now()):null])
    if(soft&&signature===token)return
    signature=token
    if(soft&&tab===2){if(!state.project.external)renderJobs();return}
@@ -215,6 +217,7 @@ export function openProjects(api,initial,views={}){
    if(tab===4)settings()
    if(tab===9)timeline()
    if(tab===10)dependencies()
+   if(tab===11)dispatchPanel()?.show()
   }catch(e){
    if(id!==serial)return
    tell(e.message)
@@ -232,6 +235,16 @@ export function openProjects(api,initial,views={}){
    window.dispatchEvent(new CustomEvent('office-session',{detail:t.id}))
   })
  }
+ function dispatchPanel(){
+  return dispatchControl({state,api,body,go,button,tell,submit,node,group,line,reassign(row){
+   if(row.kind==='dependency'){
+    dependencyDraft={text:row.queue[0],accept:row.accept}
+    return go(10)
+   }
+   draft=row.queue[0]
+   return go(2)
+  }})
+ }
  function board(){
   const rows=cards().filter(c=>c.project===key)
   const list=state.tasks
@@ -244,6 +257,12 @@ export function openProjects(api,initial,views={}){
   const waiting=state.dependencies.filter(j=>j.state==='waiting')
   const free=t=>t.canAssign&&!waiting.some(j=>j.target===t.id)
   body.append(group('prTools',button('＋ 新建待办',()=>editCard(),'primary'),button('任务依赖',()=>go(10)),node('small','拖给空闲员工，或点「分配」。')),editor,members,group('prBoard',...lanes))
+  const controls=dispatchPanel()
+  if(controls){
+   const tools=body.querySelector('.prTools')
+   tools.append(controls.toggle(),controls.settings())
+   if(state.dispatch.paused)tools.querySelector('small').textContent='全公司已暂停派单'
+  }
   function editCard(c,selected){
    overlay=true
    const text=input('prText','写下目标、范围和验收标准','textarea');text.value=c?.text||''
@@ -436,6 +455,7 @@ export function openProjects(api,initial,views={}){
    overlay=true;create.hidden=true
    const gate=select([['accept','全部验收后'],['complete','全部完成后']])
    gate.id='prGate'
+   if(seed.accept===false)gate.value='complete'
    const choices=group('prNeeds')
    const needs=[]
    const target=select([['','请选择空闲员工'],...managed.filter(t=>t.canAssign&&!active.some(j=>j.target===t.id||j.needs.some(n=>n.id===t.id))).map(t=>[t.id,t.name+' · #'+t.number])],seed.owner)
@@ -583,6 +603,12 @@ export function openProjects(api,initial,views={}){
    viewer.append(img)
    const name=verbatim('small',image.name||'')
    tile.append(viewer,image.shared?node('small','项目共享图片'):name)
+   const owner=state.tasks.find(t=>t.id===r.id&&t.number&&!t.tempJob&&!t.busy&&t.ref===r.round)
+   if(!before&&owner&&r.status==='已完成'&&!r.reworked&&!r.rolled){
+    const edit=button('圈选返工',()=>annotate({key,targets:[owner],review:true,
+     source:fetch(path).then(res=>res.ok?res.blob():null),done:()=>{mark(r,false,true);go(0)}}))
+    edit.className='noteEdit';img.addEventListener('error',()=>edit.remove());tile.append(edit)
+   }
    return tile
   }
   function log(report,before){
@@ -652,6 +678,7 @@ export function openProjects(api,initial,views={}){
   compare(r,stamp)
   const live=state.tasks.find(t=>t.id===r.id)
   if(live)head.append(sessionButton(live))
+  if(r.worktree)head.append(verbatim('code',r.worktree.branch),button('独立工作树',()=>go(11)))
   const free=!live||live.ref===r.round&&!live.busy
   if(!r.files.length)body.append(r.patch?splitPatch(r.patch):node('p','没有本轮文件差异'))
   for(const f of r.files){

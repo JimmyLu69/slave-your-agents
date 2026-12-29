@@ -58,7 +58,9 @@ export function weekRanks(book,tasks,now=Date.now()){
 }
 
 export function morale(t,now=Date.now()){
- const minutes=t.busy&&t.startedAt?(now-t.startedAt)/60000:0
+ // A corrected local clock or a remote timestamp can predate the start.
+ // Negative work time would feed unbounded angles to spine and neck poses.
+ const minutes=t.busy&&Number.isFinite(t.startedAt)&&t.startedAt>0?Math.max(0,now-t.startedAt)/60000:0
  const {rework=0,nudges=0}=t.metrics||{}
  if(t.status==='出错'||t.status==='等待确认')return {label:'需要帮助',tension:.8}
  if(minutes>=45)return {label:'疲惫',tension:1}

@@ -5,7 +5,8 @@ import {randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {dispatch} from './providers.mjs'
-import {connect,input} from './codex-link.mjs'
+import {connect} from './codex-link.mjs'
+import {feedbackInput} from './feedback.mjs'
 import {isACP,acpSession} from './acp.mjs'
 import {outputs} from './outputs.mjs'
 
@@ -16,10 +17,11 @@ async function changes(cwd){
  catch{return '无法读取 Git 差异，请检查项目仓库和改动大小。'}
 }
 export function office(projects,available,emit,hooks={}){
- const tasks=new Map(),workspaces=new Map(),departures=[]
+ const tasks=new Map(),workspaces=new Map(),departures=[],privateOutputs=new Map()
+ const dispatchDesk=hooks.dispatchDesk
  let serial=0
  for(const project of projects){
-  const workspace={project,running:0,revision:0}
+  const workspace={project,running:0,shared:0,revision:0}
   const changed=delta=>{
    Object.assign(workspace,delta,{revision:workspace.files.revision})
    emit({workspace:expose(workspace)})
@@ -29,25 +31,68 @@ export function office(projects,available,emit,hooks={}){
   workspaces.set(project.key,workspace)
  }
  function expose({project,revision,image,source}){return {project,revision,image,source}}
- function create(projectKey,provider,text,hire={}){
+ function validate(projectKey,provider,text,hire){
+  dispatchDesk?.check()
   const {name='',model=''}=hire
   if(typeof name!=='string'||name.length>16||/[\x00-\x1f]/.test(name))throw Error('姓名最多 16 个字符')
   if(typeof model!=='string'||model&&(provider!=='Codex'||!/^[\w.-]{1,64}$/.test(model)))throw Error('模型名称无效')
   if(typeof text!=='string'||!text.trim())throw Error('请填写首份任务')
-  text=text.trim()
   const ws=workspaces.get(projectKey)
   if(!ws||!Object.hasOwn(available,provider)||!available[provider])throw Error('项目或 Agent 不可用')
   if(tasks.size>=60)throw Error('会话已满，请先关闭已结束的会话')
-  const {project}=ws,cwd=project.cwd,id=randomUUID()
+ }
+ // Worktree creation runs outside the event loop. Recheck pause, seat limits,
+ // project settings and cancellation before allowing the actual first turn.
+ async function launch(key,provider,text,hire={}){
+  validate(key,provider,text,hire)
+  const worktree=await dispatchDesk?.prepare(key,hire.tree)
+  if(hire.cancelled?.())throw Error('自动招聘已停止')
+  if(worktree&&[...tasks.values()].some(t=>t.state.worktree?.id===worktree.id))throw Error('该工作树已有会话使用，请先关闭原会话')
+  return create(key,provider,text,{...hire,worktree})
+ }
+ function create(projectKey,provider,text,hire={}){
+  validate(projectKey,provider,text,hire)
+  const {name='',model='',worktree}=hire
+  text=text.trim()
+  const home=workspaces.get(projectKey),id=randomUUID()
+  const project=worktree?{...home.project,cwd:worktree.path}:home.project,cwd=project.cwd
+  let ws=home
+  if(worktree){
+   ws={running:0,revision:0}
+   const changed=delta=>{
+    Object.assign(ws,delta,{revision:ws.files.revision})
+    if(process.env.SYA_PREVIEWS==='off')return
+    if(delta.image)state.image=delta.image
+    if(delta.source)state.source=delta.source
+    publish()
+   }
+   ws.files=outputs(cwd,changed,'/output/'+projectKey+'/'+id+'/')
+   ws.changed=()=>{}
+   privateOutputs.set(id,ws.files)
+  }
   const state={id,provider,tempJob:hire.tempJob,hireName:name.trim(),hiredAt:Date.now(),metrics:{done:0,failed:0,stopped:0,rework:0},model:model||(provider==='DeepSeek'?process.env.DEEPSEEK_MODEL||'deepseek-v4-flash':provider),
-   number:++serial,project,round:0,log:'',messages:[],title:text.split(/\r?\n/)[0].slice(0,64),queued:0}
+   number:++serial,project,worktree,round:0,log:'',messages:[],title:text.split(/\r?\n/)[0].slice(0,64),queued:0}
   let cli,acp,rpc,thread,turn,previousTurn,ctrl,running=false,disposed=false,lastRecall=0,stopTimer
-  const queue=[],history=[]
+  const queue=[...(hire.queue||[])],history=[]
+  let checkpointText='',automatic=false
+  function checkpoint(){
+   if(hire.tempJob||departing||state.status==='停止中')return dispatchDesk?.forget(projectKey,id)
+   dispatchDesk?.remember(projectKey,id,{kind:'session',provider,name,model,tree:worktree?.id,round:state.round,
+    queue:running&&!automatic?[checkpointText,...queue]:queue})
+  }
+  function drain(){
+   if(!disposed&&!running&&queue.length&&!dispatchDesk?.paused)start(queue.shift())
+  }
   let writing=false,prompt,started=false,conversation
   let priorUsage,departing=false
   function close(){
    disposed=true;queue.length=0;acp?.close();rpc?.close();tasks.delete(id)
+   dispatchDesk?.forget(projectKey,id)
    hooks.closed?.(id)
+   if(worktree){
+    // Retain only the most recent closed seats' isolated preview buffers.
+    for(const old of [...privateOutputs.keys()].filter(i=>!tasks.has(i)).slice(0,-4))privateOutputs.delete(old)
+   }
    const record={id,provider,model:state.model,number:state.number,project:{key:project.key,name:project.name},
     hireName:state.hireName,hiredAt:state.hiredAt,endedAt:Date.now(),elapsed:state.elapsed,usage:state.usage,
     metrics:state.metrics,status:state.status,dismissed:departing}
@@ -91,9 +136,12 @@ export function office(projects,available,emit,hooks={}){
     while(history.length>20||history.length>1&&history.reduce((n,h)=>n+h.content.length,0)>24000)history.shift()
     if(history[0]?.role==='assistant')history.shift()
    }
-   if(--ws.running===0)ws.files.finish()
+   ws.running--
+   if(worktree||--ws.shared===0)ws.files.finish()
+   if(worktree)home.running--
    if(status==='已完成'){
-    const image=state.messages.findLast(m=>m.role==='assistant'&&m.at>=state.startedAt&&m.image)?.image
+    const image=state.messages.findLast(m=>m.role==='assistant'&&m.at>=state.startedAt&&m.image)?.image||
+     (worktree&&process.env.SYA_PREVIEWS!=='off'&&ws.image?.revision>state.startRevision?ws.image:undefined)
     state.delivery={round:state.round,at:state.endedAt,startedAt:state.startedAt,request:prompt.slice(0,2000),
      answer:state.answer?.slice(-6000),patch:state.patch,image,sharedImage:!image&&ws.revision>state.startRevision&&ws.image?.revision>state.startRevision?ws.image:undefined}
    }
@@ -102,7 +150,8 @@ export function office(projects,available,emit,hooks={}){
    ws.changed({})
    if(departing){close();return}
    publish(line)
-   if(queue.length){start(queue.shift());return}
+   checkpoint()
+   if(queue.length){drain();return}
    const round=state.round
    changes(cwd).then(diff=>{
     if(!disposed&&state.round===round){state.diff=diff;publish()}
@@ -122,7 +171,7 @@ export function office(projects,available,emit,hooks={}){
    if(method==='turn/started'&&turnId){turn=turnId;publish()}
    if(method==='thread/tokenUsage/updated'&&q.threadId===thread){
     const usage=counters(q.tokenUsage?.total)
-    if(usage){state.usage=combine(priorUsage,usage);publish()}
+    if(usage){state.usage=combine(priorUsage,usage);hooks.measured?.(state,usage);publish()}
    }
    // Only this managed thread may populate its monitor. Never read arbitrary
    // paths from events, or attribute another worker's Git diff to this one.
@@ -215,10 +264,12 @@ export function office(projects,available,emit,hooks={}){
     if(typeof result.model==='string')state.model=result.model.slice(0,64)
     if(round>1)text='以下是同一任务的近期记录，请从中断处继续。\n'+state.log.slice(-12000)+'\n当前要求：'+text
    }
-   const result=await rpc.call('turn/start',{threadId:thread,input:input(text)})
+   const result=await rpc.call('turn/start',{threadId:thread,input:feedbackInput(id,text)})
    if(running&&state.round===round){turn=result.turn.id;publish()}
   }
-  function start(text){
+  function start(text,auto=false){
+   automatic=auto
+   checkpointText=!state.round&&hire.checkpointText||text
    if(running||disposed)throw Error('此会话正在运行或已关闭')
    running=true;turn=null;prompt=text
    const round=++state.round
@@ -227,8 +278,13 @@ export function office(projects,available,emit,hooks={}){
    Object.assign(state,{stage:'work',adjustments:0,changed:[],stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now(),
     patch:'',terminal:'',display:'',problem:'',endedAt:null,startRevision:ws.revision})
    hooks.begin?.(state,text)
-   if(ws.running++===0)ws.files.start()
+   if(worktree)home.running++
+   if(!worktree)ws.shared++
+   if(worktree||ws.shared===1)ws.files.start()
+   ws.running++
+   checkpoint()
    publish((round===1?'› ':'\n↳ ')+text+'\n')
+   try{dispatchDesk?.verify(worktree)}catch(e){finish('出错',e.message);return}
    if(provider==='Codex'){
     codex(round,text).catch(e=>{
      if(!running||round!==state.round)return
@@ -252,7 +308,7 @@ export function office(projects,available,emit,hooks={}){
     const valid=()=>running&&round===state.round&&!signal.aborted
     const usage=(u,price)=>{
      const value=counters(u,price)
-     if(valid()&&value){state.usage=combine(state.usage,value);publish()}
+     if(valid()&&value){state.usage=combine(state.usage,value);hooks.measured?.(state,value);publish()}
     }
     if(!isACP(provider))return dispatch(provider,context+text,cwd,signal,append,{session:id,resume:started,history,conversation,usage,process:child=>{cli=child}})
     if(!acp||acp.dead)acp=acpSession(provider,cwd)
@@ -265,7 +321,8 @@ export function office(projects,available,emit,hooks={}){
     finish(signal.aborted?'已停止':'已完成')
    },e=>finish(signal.aborted?'已停止':'出错',signal.aborted?'':e.message))
   }
-  async function control(action,text,round){
+  async function control(action,text,round,auto=false){
+   if(!['decision','stop','dismiss','close'].includes(action))dispatchDesk?.check()
    if(disposed||state.round!==round)throw Error('会话已切换，请刷新后重试')
    if(departing)throw Error('正在办理离职')
    if(state.tempJob&&!['decision','stop','close','dismiss'].includes(action))throw Error('临时员工由自动任务管理，请在交付后返工')
@@ -277,7 +334,10 @@ export function office(projects,available,emit,hooks={}){
     // Wait for the actual interrupt or transport closure before removing this seat.
     action='stop'
    }
-   if(action==='decision')return review.decide(text)
+   if(action==='decision'){
+    if(worktree&&JSON.parse(text)?.action==='allow')dispatchDesk.verify(worktree)
+    return review.decide(text)
+   }
    if(state.status==='等待确认'&&action!=='stop')throw Error('请先处理审批请求')
    if(action==='close'){
     if(running)throw Error('请先中断正在运行的任务')
@@ -285,7 +345,7 @@ export function office(projects,available,emit,hooks={}){
    }
    if(action==='stop'){
     if(!running||state.status==='停止中')throw Error('没有运行中的任务')
-    state.status='停止中';review.clear();publish()
+    state.status='停止中';checkpoint();review.clear();publish()
     if(ctrl){ctrl.abort();return}
     const link=rpc,force=()=>{
      if(running&&state.round===round&&state.status==='停止中')link?.close('已断开此会话')
@@ -296,6 +356,7 @@ export function office(projects,available,emit,hooks={}){
     return
    }
    if(writing||state.status==='停止中')throw Error('正在处理上一条指令')
+   dispatchDesk?.verify(worktree)
    if(action==='rework'){
     if(running||state.status!=='已完成'||!text)throw Error('仅可对已完成的轮次下发返工要求')
     state.metrics.rework++
@@ -307,30 +368,34 @@ export function office(projects,available,emit,hooks={}){
     text='继续干活'
    }else if(action!=='steer'||!text)throw Error('请填写追加指令')
    const nudge=()=>{if(action==='continue')state.metrics.nudges=(state.metrics.nudges||0)+1}
-   if(!running){nudge();start(text);return}
+   if(!running){nudge();start(text,auto);return}
    if(provider!=='Codex'){
     if(queue.length>=12)throw Error('待执行指令已满')
-    nudge();queue.push(text);publish('\n已排队 · '+text+'\n');return
+    nudge();queue.push(text);checkpoint();publish('\n已排队 · '+text+'\n');return
    }
    if(!turn)throw Error('正在连接 Codex')
    writing=true
    try{
-    await rpc.call('turn/steer',{threadId:thread,expectedTurnId:turn,input:input(text)})
-    if(state.round===round){nudge();state.adjustments++;state.current=text.slice(0,100);message('user',text);publish('↳ '+text+'\n')}
+    await rpc.call('turn/steer',{threadId:thread,expectedTurnId:turn,input:feedbackInput(id,text)})
+    if(state.round===round){nudge();if(running){checkpointText+='\n'+text;checkpoint()}state.adjustments++;state.current=text.slice(0,100);message('user',text);publish('↳ '+text+'\n')}
    }finally{writing=false}
   }
-  tasks.set(id,{state,control,pid:()=>rpc?.pid||acp?.pid||(cli?.exitCode===null&&!cli.signalCode?cli.pid:null),dispose(){disposed=true;queue.length=0;ctrl?.abort();acp?.close();rpc?.close()}})
+  tasks.set(id,{state,control,drain,checkpoint,pid:()=>rpc?.pid||acp?.pid||(cli?.exitCode===null&&!cli.signalCode?cli.pid:null),dispose(){disposed=true;queue.length=0;ctrl?.abort();acp?.close();rpc?.close()}})
+  hire.onCreate?.(id)
   start(text)
   return id
  }
  return {
-  create,workspaces,
+  create,launch,workspaces,dispatchDesk,
+  getOutput(path){if(process.env.SYA_PREVIEWS!=='off')return privateOutputs.get(path.split('/')[3])?.get(path)},
+  checkpoint(key){for(const task of tasks.values())if(task.state.project.key===key)task.checkpoint()},
+  drain(){for(const task of tasks.values())task.drain()},
   pid:id=>tasks.get(id)?.pid(),
   snapshot:()=>({providers:available,departures,workspaces:[...workspaces.values()].map(expose),tasks:[...tasks.values()].map(t=>t.state)}),
-  control(id,action,text,round){
+  control(id,action,text,round,auto=false){
    const task=tasks.get(id)
    if(!task)throw Error('会话已关闭')
-   return task.control(action,text,round)
+   return task.control(action,text,round,auto)
   },
   // Publish a review only against the delivery it actually belongs to.
   review({id,round,accepted,rolled,reworked}){

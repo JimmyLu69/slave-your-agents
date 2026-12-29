@@ -108,7 +108,8 @@ try{
  await key('m')
  await p.locator('#islands .occupied').first().click()
  const label='#employeeLabels>div[data-provider="Codex"]:visible'
- await p.waitForSelector(label)
+ // A new hire walks from the lift before the badge can appear in view.
+ await p.waitForSelector(label,{timeout:75000})
  await p.waitForSelector('#officeReports .wait')
  await snap('normal')
  await key('F9')
