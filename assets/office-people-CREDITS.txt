@@ -12,7 +12,7 @@ The source pages do not identify these models as human scans.
 Additional geometry in office-profiles.bin
 Facial surface depths were aligned, smoothed and resampled on the Mint
 meshes. Scalp masks are derived from the Mint meshes and UV maps.
-The following four Sketchfab works are CC BY 4.0. The source meshes
+The following six Sketchfab works are CC BY 4.0. The source meshes
 were obtained through Objaverse. Their authors do not endorse this project.
 https://creativecommons.org/licenses/by/4.0/
 https://huggingface.co/datasets/allenai/objaverse
@@ -25,6 +25,22 @@ face raw Mesh, Diana Liu
 https://sketchfab.com/3d-models/face-raw-mesh-63553c2ce90c4a92b3bc42658eacd0e8
 Human, thunk3d.scanner
 https://sketchfab.com/3d-models/human-3dcf7f8249ed4008b3ad71fdc1603805
+
+The first two additional male relief fields use these surfaces, aligned
+to the eye plane, filtered and sampled as signed depth displacements
+at 15 units per millimetre. The second field fades out above the mouth
+to remove the open smile. Neither source specifies the subject's ancestry.
+Face, Diana Liu
+https://sketchfab.com/3d-models/face-b55743f9347e4517b2286f6fb07e4617
+Human Face with Teeth, thunk3d.scanner
+https://sketchfab.com/3d-models/human-face-with-teeth-d01569e2602b40a3a3b2f2a7b0f6400f
+
+Third male relief field, Full Body Photogrammetry, Yukihiro Iwayama
+https://github.com/HappyOcean/Full_Body_Photogrammetry
+The author permits use, reconstruction and publication with attribution
+and a link to the repository. Face landmarks were triangulated from ten
+camera views, interpolated and resampled onto the animated male template.
+Only the depth displacements are included. No source photos are shipped.
 
 The other depth fields and part of the Human blend are derived from
 MakeHuman hm08 and the Asian male young, female young and female old

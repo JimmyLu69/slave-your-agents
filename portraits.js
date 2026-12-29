@@ -1,5 +1,6 @@
 import * as T from './three.module.js'
 import {skinShader} from './hands.js'
+import {fitMaleHair,maleFringe,maleFade,maleFadeShader,maleHairNormals} from './male-hair.js'
 
 const V=T.Vector3
 const {smoothstep:smooth,clamp,lerp:mix}=T.MathUtils
@@ -131,6 +132,13 @@ export async function loadPortraits(loader){
   offset=end
   for(const levels of base.profiles)for(const g of levels)g.setAttribute('restFace',g.attributes.position)
  }
+ // Additional scan displacements share the original male vertex order.
+ // Only the final blended geometry needs normals and LOD buffers.
+ const stride=heads[0].levels[2].attributes.position.count
+ heads[0].relief=['fisher','archer','iwayama'].map(()=>{
+  offset+=stride
+  return depth.subarray(offset-stride,offset)
+ })
  if(offset!==depth.length)throw Error('Portrait vertex order or asset version mismatch')
  return heads
 }
@@ -147,6 +155,61 @@ const silhouettes=[
 ]
 const {abs,exp,sin,cos,sign}=Math
 const bell=x=>exp(-x*x)
+// Nose profiles: relief index, bridge height, bridge breadth, alar span
+// per side, tip lift, tip projection, tip breadth. Distances in mm.
+const noses={
+ straight:[2, .55,-.11,-1.6, 1.3, .5,-.14],
+ compact: [1,-.65,-.04,-1.1, 3.2,-1.6, .04],
+ convex:  [0,1.60, .05,  .3,  .2,1.75,-.10],
+ round:   [2,-.35, .08,  .7, 3.5,-.85, .08],
+ defined: [1, .75,-.14,-2.2,  .6,1.25,-.21],
+ broad:   [2, .25, .09,  .9, 1.5, .12,-.03],
+ soft:    [1,-.85, .07,  .8, 1.4,-1.5,-.05],
+ fine:    [0,-.42,-.16,-1.8, 2.6,-.38,-.16]
+}
+// Lip corner spread, upper and lower vermilion thickness, bow, corners,
+// mouth height. The centre stays attached to the drinking contact point.
+const mouths={
+ bow:    [ .02, .16, .09,  .91, .62,1.65],
+ line:   [ .12,-.23,-.13, -.28,-.7, .35],
+ full:   [ .07, .24, .24,  .38,-.4,2.25],
+ narrow: [-.09, .02,-.07, .58, .25, .92],
+ smile:  [ .16, .01, .08, .27,1.25, .58],
+ relaxed:[ .09,-.08, .22,-.27,-.2,1.65],
+ fine:   [-.04,-.15, .06, .85, .58,1.01],
+ curved: [-.06, .17, .16, .22, .92,2.18]
+}
+// Art direction per visible number. Keep 11 and 32 on their original
+// sculpts. The last columns control the brow, jaw and beard shadow.
+const features={
+  2:['straight','line',   .4,  .5,.32], 3:['compact','bow',   -.5,  .6,.03],
+  5:['fine','smile',      .2, -.5,.04], 8:['convex','full',    .1, 1.2,.35],
+  9:['round','relaxed',  -.6,-1.6,.07],13:['soft','curved',    .3, -.7,.16],
+ 15:['defined','narrow', -.5,  .6,.04],16:['broad','smile',   -.3, 2.1,.34],
+ 18:['compact','relaxed', .6,  .8,.04],20:['defined','bow',   -.2, -.8,.11],
+ 22:['straight','full',  .18,-1.4,.04],24:['round','fine',    -.2, 1.1,.23],
+ 26:['convex','line',     .2, 1.3,.29],28:['soft','smile',   -.55,-.4,.02],
+ 30:['straight','relaxed',.1, -.8,.47],33:['broad','fine',    -.7, 1.6,.09],
+ 35:['compact','line',    .2,  .7,.13],38:['fine','full',    -.45,1.9,.12],
+ 39:['defined','smile',   .3,  .5,.52],41:['round','bow',     .05,  .9,.08],
+ 43:['straight','bow',   -.2, 1.1,.17],45:['soft','full',     .5,  .8,.31],
+ 46:['broad','relaxed',   .2, -.7,.48],48:['fine','line',    -.35, .7,.08],
+ 50:['convex','relaxed',  .4, -.9,.29],52:['compact','fine', -.55,-.8,.03],
+ 54:['straight','smile', -.4, 1.6,.24],56:['soft','line',     .6,-1.1,.14],
+ 58:['defined','relaxed', .1, 1.3,.04],60:['broad','bow',    -.04,-1.3,.08]
+}
+// Soften the transition between zygoma and mandible. Distinct offsets
+// for the cheek, masseter and chin keep both lean and square profiles.
+const planes={
+  2:[-.4,1.5, 1.2], 3:[-1.2, .9,-1.1], 5:[-1.9,.2,-1.6], 8:[-1.8,1.8,1.7],
+  9:[-2.3,1.3, .4],13:[-2,1.9,1],15:[-.9,.8,-.9],16:[-2.9,2.7,1.6],
+ 18:[-.4,.6, .8],20:[-2.5,1.2,-.3],22:[-.6,1.7,1.4],24:[-1.6,2.9,1.6],
+ 26:[-.2,.6,1.4],28:[-1.2,-1,-2.1],30:[-.5,2.2,2.6],33:[-2.4,3.2,2.3],
+ 35:[-.8,1.3,-1.4],38:[-.3,2.2,.6],39:[-1.3,3.4,2.9],41:[-3.1,2.3,1],
+ 43:[-.1,.4,1.6],45:[-1.5,-1.1,.6],46:[ .4,1.4,1.3],48:[-1.7,2.3,-.8],
+ 50:[-.5,1.9,.6],52:[-2.5,-1.2,-1.4],54:[ .2,2.1,1.7],56:[-3.1,3.3,1.9],
+ 58:[ .2,-1.2,-1],60:[-2.1,2.7,1.5]
+}
 // Indexed by the visible portrait number. Offsets in millimetres for the
 // jaw, outer hair at jaw height, and temple, in that order.
 const contours={
@@ -182,6 +245,13 @@ function fitIdentity(base,id,f){
  const short=f&&[9,18,28,33,43,54].includes(id)
  const loose=f&&[5,13,20,22,26,39,46,50,56].includes(id)
  const [jawInset,hairInset,templeOut]=contours[id+1]??[0,0,0]
+ const male=!f&&features[id+1]
+ const [noseKey,mouthKey,browWeight,jawWeight]=male||[]
+ const [field,rise,breadth,wing,up,depth,roundness]=noses[noseKey]||[]
+ const [span,upper,lowerLip,bow,corners,level]=mouths[mouthKey]||[]
+ const relief=male&&base.relief[field]
+ const blend=.57+.19*sample(14)
+ const [zygoma,masseter,chinline]=planes[id+1]||[]
  const fall=tied?56:short?46:loose?-40:[2,-15,23,8,17,-31][cut]
  const crown=[-4,-10,5,0,7,-8][cut]
  const swing=sample(22),wave=sample(24)
@@ -193,6 +263,7 @@ function fitIdentity(base,id,f){
  const cornea=f?89.36:87.2
  const setback=(f?-5.54:-6.12)+1.29*nose+.33*root
  const lipDepth=(f?-5.26:-3.76)+.85*pout+.31*nose
+ const heightOffset=male?level+.6*sample(9):0
  const collarOffset=(f?(short||tied?-.009:-.005):-.009)+length*.00028
  for(let i=0;i<p.count;i++){
   const x=ref.getX(i),y=ref.getY(i),z=ref.getZ(i),r=abs(x),s=sign(x)
@@ -223,7 +294,14 @@ function fitIdentity(base,id,f){
   // The registered depths describe the outer surface, not the nostril
   // cavity beneath it. Do not push its inner wall through the tip.
   const exterior=1-face*bell(x/8)*bell((y+34)/6)*(1-smooth(z,104,111))
-  let Z=z+exterior*(a*(near.getZ(i)-z)+b*(scan.getZ(i)-z))
+  let surface=a*(near.getZ(i)-z)+b*(scan.getZ(i)-z)
+  if(male){
+   // The smiling scan does not contribute a mouth or teeth. Let it
+   // fade back to the neutral surface below the nasal wings.
+   const influence=(field===1?smooth(y,-53,-36):1)*blend
+   surface=mix(surface,relief[i]/15,influence)
+  }
+  let Z=z+exterior*surface
   const angleBand=jawArea*smooth(r,20,47)*(1-smooth(r,55,73))*bell((y+69)/25)
   X+=s*angleBand*jawCorner*(f?1.45:3.4)
   X+=x*contour*chinRound*(f?.053:.081)*bell(r/35)
@@ -243,14 +321,54 @@ function fitIdentity(base,id,f){
   Z+=eye*(socket*.49-(f?1.36:1.44))
   Y+=brow*(1.74*browHeight-(f?.72:1.61)+arch*(1.92*bell((r-39)/9)-.84)+browSlope*(r-31)*.064)
   Z+=brow*(ridge*1.10+(f?.75:1.36))
-  X+=x*bulb*nostril*.21
-  Y+=nasal*(tip*1.45+(f?.85:1.59))
-  // Ease high tip projections back towards the co-registered cheek.
-  const tipDepth=Z+setback-cornea
-  Z+=bridge*root*1.34+nasal*(setback-.68*Math.max(0,tipDepth-22.6))
-  X+=x*lips*(lipWidth*.104+.065)
-  Y+=lips*(mouthY*(lipHeight*.153-(f?.157:.099))+lipLine*1.54*smooth(r,5,20))
-  Z+=muzzle*lipDepth
+  if(male){
+   X+=s*jawArea*jawWeight*smooth(r,23,47)
+   X-=s*cheek*(.72+.62*malar)*smooth(r,37,57)
+   X+=s*smooth(r,23,48)*(1-smooth(r,61,79))*smooth(z,-12,23)*(
+     zygoma*bell((y+25)/24)+masseter*bell((y+64)/26))
+   X+=x*contour*.031*chinline
+   // Ease the corner into the chin instead of leaving a notch below
+   // the strongest masseters on the narrowest jaw templates.
+   X+=s*jawArea*bell((y+78)/18)*smooth(r,26,45)*Math.max(0,(-jaw-.03)*47)
+   Z+=contour*(1.2+.35*chinRound+.34*chinline)
+   Y-=contour*(.66*chinline+1.12*sample(16))
+   Z+=malarPad*(masseter*.27-.32)
+   if(front>.001){
+    const sidewall=face*bell((r-15)/8)*bell((y+38)/9)
+    const dorsum=bridge*bell((y+12)/18)
+    const apex=nasal*bell(r/11)*bell((y+34)/11)
+    X+=x*(dorsum*breadth+apex*(roundness-.042))+s*sidewall*(wing+.66*nostril-.52)
+    X+=nasal*(asymmetry*.58)
+    Y+=nasal*(up+.9*tip)+sidewall*(.72*root-.24*up)
+    const projection=depth+.58*nose
+    Z+=dorsum*(rise+.76*root)+nasal*(-6.2+projection)-.43*sidewall
+    Z-=.94*face*bell((r-19)/3.6)*bell((y+37)/6.3)
+    // Round off the upper tip without flattening the ridge profile.
+    Z-=.68*apex*Math.max(0,Z-cornea-22.8)
+    const lipMask=face*(1-smooth(r,21,43))*bell(mouthY/12)
+    const peaks=bell((r-5)/3.9)-.56*bell(r/3.1)
+    const thickness=mix(lowerLip,upper,smooth(mouthY,-1.4,1.4))
+    const curve=smooth(r,6,21)*(corners+.42*lipLine+.36*s*asymmetry)
+    X+=x*lipMask*(span+.032*lipWidth)
+    Y+=lipMask*(heightOffset+curve+mouthY*(thickness+.04*lipHeight)
+     +bow*peaks*bell((mouthY-3.8)/4.6))
+    Z+=muzzle*lipDepth+lipMask*((lowerLip*2.8+.54)*bell((mouthY+5)/4.5)
+     +(upper*2.2-.6)*bell((mouthY-4)/4.5)-.53*smooth(r,14,22))
+    // Vary the shape of the brow itself without tilting the eyes.
+    Y+=brow*(browWeight*(1.2+.092*(r-30))+.21*(y-16)*browWeight-.35*browSlope*(r-31)*.064)
+    // Vary socket width and arch independently of the canthal angle.
+    X+=eye*dx*.056*sample(29)
+    Y+=eye*.87*sample(6)
+   }
+  }else{
+   X+=x*bulb*nostril*.21
+   Y+=nasal*(tip*1.45+(f?.85:1.59))
+   const tipDepth=Z+setback-cornea
+   Z+=bridge*root*1.34+nasal*(setback-.68*Math.max(0,tipDepth-22.6))
+   X+=x*lips*(lipWidth*.104+.065)
+   Y+=lips*(mouthY*(lipHeight*.153-(f?.157:.099))+lipLine*1.54*smooth(r,5,20))
+   Z+=muzzle*lipDepth
+  }
   Z-=neck*(1-smooth(z,-40,23))*(f?2:11)
   // Move the part, fringe and tips *with* the scanned scalp. No second
   // rigid hair shell, and no open perimeter at the nape or ears.
@@ -339,8 +457,11 @@ function fitIdentity(base,id,f){
   }
   p.setXYZ(i,X,Y,Z)
  }
- return {levels:fittedLevels(base,p),tied,loose,part,swing,wave,forehead,cut,collarOffset,
-  eyeFit:new T.Vector3(eyes,lid,slope),lipY:spec.mouth+lift*.8,lipZ:spec.lip+lipDepth}
+ if(!f)fitMaleHair(base,p,id)
+ const levels=fittedLevels(base,p)
+ if(!f)maleHairNormals(levels,id)
+ return {levels,tied,loose,part,swing,wave,forehead,cut,collarOffset,
+  eyeFit:new T.Vector3(eyes,lid,slope),lipY:spec.mouth+lift*.8+heightOffset,lipZ:spec.lip+lipDepth}
 }
 
 // Fit for the short, side-swept portrait. Work from one registered
@@ -571,7 +692,7 @@ function wisps(g,f,style,rnd,points,uv,colors,indices){
 
 // Irregular groups of fine hairs follow the fitted contour. Within a group
 // roots share a direction; the shorter regrowth falls out before the tips.
-function templeLocks(g,paths,f,style,rnd,points,uv,colors,indices){
+function templeLocks(g,paths,f,style,rnd,points,uv,colors,indices,closeCut=false){
  const {position,restFace}=g.attributes
  const v=new V(),a=new V()
  for(const samples of paths){
@@ -594,6 +715,7 @@ function templeLocks(g,paths,f,style,rnd,points,uv,colors,indices){
   const segments=9
   for(let start=1;start<length-8;start+=1.5+5*rnd()){
    const center=contour[Math.round(start/length*steps)]
+   if(closeCut&&abs(center.x)<55)continue
    const low=!f&&center.y< -5
    const side=smooth(abs(center.x),18,f?48:64)
    const fall=f&&center.y<44
@@ -647,7 +769,8 @@ function fringe(g,id,f,style,hair,hairline){
  const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
  const {cut,part,wave}=style
  const split=f?part*14:18+part*12
- const count=[28,18,24,31,22,27][cut]
+ const count=f||style.swept?[28,18,24,31,22,27][cut]:0
+ if(!f&&!style.swept)maleFringe(id,depth,rnd,points,uv,colors,indices)
  for(let i=0;i<count;i++){
   const t=(i+.38+.24*rnd())/count
   let endX=t*116-58,side=sign(endX-split)
@@ -701,8 +824,9 @@ function fringe(g,id,f,style,hair,hairline){
   }
  }
  const fringeCount=indices.length
- wisps(g,f,style,rnd,points,uv,colors,indices)
- templeLocks(g,hairline,f,style,rnd,points,uv,colors,indices)
+ const closeCut=!f&&!style.swept&&maleFade(id)>=1
+ if(!closeCut)wisps(g,f,style,rnd,points,uv,colors,indices)
+ templeLocks(g,hairline,f,style,rnd,points,uv,colors,indices,closeCut)
  const mesh=new T.BufferGeometry()
  mesh.setAttribute('position',new T.Float32BufferAttribute(points,3))
  mesh.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
@@ -955,6 +1079,10 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    detail.x=.16+.51*detail.x
    detail.y*=f?.47:.35
    detail.z=detail.z*.31+(f?0:.09)
+   if(!f&&features[id+1]){
+    detail.z=features[id+1][4]
+    detail.y=.1+.52*detail.y+.31*(.5+.5*sin(id*2.68))
+   }
    // Match the registered eye fit, with softer hair and cheek highlights.
    sculpt.y=1
    pigment.lerp(new T.Color(f?0xedb396:0xe2a986),.27)
@@ -962,6 +1090,9 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  }
  mat.onBeforeCompile=shader=>{
   skinShader(shader)
+  const style=!f&&!player&&features[id+1]
+  shader.uniforms.cropFade={value:style?maleFade(id):0}
+  shader.uniforms.faceInk={value:style?new V(1,style[2],mouths[style[1]][3]):new V()}
   Object.assign(shader.uniforms,{lidGain:{value:lidGain},pupilSize,lidDelay,lashMap:{value:lashTexture()},browMap:{value:browsTexture()},surfaceDetail:{value:skinDetailTexture()},faceSeed:{value:id+1},
    fibreMap:{value:hairTexture()},tiedUp:{value:identity?.tied?1:0},eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
   const common='uniform vec4 look,mood,variant,portraitFit,traits,flow; uniform vec3 sculpt; varying vec3 facePoint; varying float roots;varying vec2 marginFit; varying vec3 eyeView,orbitNormal;\n'
@@ -1015,7 +1146,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    orbitNormal=normalize(normalMatrix*vec3(sign(position.x)*(.19+.042*ex),.048*h-.1,1.));
    eyeView=normalize((cameraPosition-(modelMatrix*vec4(transformed,1.)).xyz)*mat3(modelMatrix));
   `)
-  shader.fragmentShader=common+hairShader+'uniform sampler2D lashMap,browMap,surfaceDetail;uniform float lidGain,pupilSize,lidDelay,faceSeed,tiedUp;uniform vec3 hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+  shader.fragmentShader=common+hairShader+'uniform sampler2D lashMap,browMap,surfaceDetail;uniform float cropFade,lidGain,pupilSize,lidDelay,faceSeed,tiedUp;uniform vec3 faceInk,hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
    #include <map_fragment>
    vec3 p=facePoint;
    float f=portraitFit.x;
@@ -1095,6 +1226,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    diffuseColor.rgb=mix(diffuseColor.rgb,hairSkin,zone*hair*sparse);
    diffuseColor.rgb*=1.-.41*zone*(1.-hair)*smoothstep(-3.,1.,roughEdge);
    groom*=1.-zone*sparse;
+   ${maleFadeShader}
    float collar=smoothstep(mix(98.,130.,f),mix(128.,161.,f),-h);
    collar=max(collar,(1.-smoothstep(-37.,15.,p.z))*smoothstep(75.,98.,-h)*(1.-hair));
    if(flow.x>1.5){
@@ -1130,6 +1262,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    vec2 browUV=(clamp(localBrow,.01,.99)+vec2(mod(tile,2.),floor(tile*.5)))*vec2(.5,.25);
    float strand=texture2D(browMap,browUV).r;
    float browInk=extent*strand;
+   browInk*=1.+faceInk.y*.23;
    if(flow.x>.5){
     // Warm cheek / cool temple variation, local rather than a global tint.
     float underEye=front*exp(-pow(abs(r-30.)/16.,2.)-pow(abs(h+9.)/5.,2.));
@@ -1150,10 +1283,43 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     diffuseColor.rgb=mix(diffuseColor.rgb,complexion*.73,ear*(1.-hair)*.37);
     diffuseColor.rgb*=1.-.064*chin;
     diffuseColor.gb+=vec2(.033,.026)*lipstick*(1.-.65*f);
+    if(faceInk.x>.5){
+     // The neutral texture has one uniform horizontal lip edge. Vary
+     // the peaks and tint in rest space to follow the fitted geometry.
+     float vermilion=1.-smoothstep(14.,23.,r);
+     float cupid=exp(-pow(abs(r-5.)/4.,2.))-.68*exp(-r*r/14.);
+     float seam=lips-.38*faceInk.z*cupid;
+     float body=vermilion*(1.-smoothstep(3.1,6.9,abs(seam)))*front;
+     diffuseColor.rgb*=1.-vec3(.05,.01,.07)*body*(.6+traits.y);
+     diffuseColor.rgb*=1.-.138*vermilion*front*exp(-seam*seam/.53);
+     diffuseColor.rgb+=vec3(.012,.014,.008)*body*exp(-pow(abs(seam+3.3)/1.45,2.));
+     // Keep the natural shadow just inside each nostril and the soft
+     // alar crease attached to the rest landmarks, including in profile.
+     vec2 wing=vec2((r-9.1)/3.72,(h+43.9-.19*(r-9.1))/1.7);
+     float hollow=exp(-dot(wing,wing))*(1.-smoothstep(102.,107.,p.z));
+     float recess=exp(-pow(abs(r-18.8+.12*(h+39.))/2.15,2.)-pow(abs(h+38.)/4.6,2.));
+     diffuseColor.rgb*=1.-front*(.42*hollow+.103*recess);
+     // Vary the shaved area from clean cheeks to a short evening shadow.
+     // Follow the chin and upper lip separately. Use mip-filtered pores
+     // so the shadow doesn't sparkle while a seated worker turns.
+     float growth=smoothstep(.24,.54,traits.z);
+     float jawLine=-h+.30*r-64.+2.5*flow.y;
+     float whiskers=smoothstep(1.,18.,jawLine)*(1.-smoothstep(95.,114.,-h));
+     float philtrum=exp(-pow(abs(h+55.+.16*r)/4.,2.))*smoothstep(1.,8.,r)*(1.-smoothstep(17.,26.,r));
+     float scruff=max(whiskers,philtrum*.92);
+     scruff*=front*(1.-smoothstep(51.,65.,r))*(1.-body)*(1.-lipstick);
+     float grain=clamp(.38+1.55*pore.x+.7*pore.y+.24*pore.w,.12,1.);
+     diffuseColor.rgb*=1.-vec3(.57,.53,.50)*scruff*growth*(.08+.34*grain);
+     // Short nasolabial transition, not an outline around the mouth.
+     float furrow=abs(r-21.-.36*(-h-44.)-.42*flow.w);
+     diffuseColor.rgb*=1.-front*(.041+.095*growth)*exp(-pow(furrow/2.,2.)-pow(abs(h+53.)/12.,2.));
+     float groove=exp(-pow(abs(h+79.)/4.4,2.)-pow(r/13.,2.));
+     diffuseColor.rgb*=1.-front*groove*(.055+.078*growth);
+    }
     diffuseColor.rgb*=1.-.12*smoothstep(92.,135.,-h);
     // Soft contact shade below the jaw and at the sides of the neck.
     float throat=smoothstep(71.,108.,-h)*(1.-smoothstep(33.,68.,p.z));
-    diffuseColor.rgb*=1.-sculpt.y*throat*(1.-hair)*(.115+.09*smoothstep(25.,52.,r));
+    diffuseColor.rgb*=1.-sculpt.y*throat*(1.-hair)*(.115+.09*smoothstep(25.,52.,r)+.11*faceInk.x);
     diffuseColor.gb+=sculpt.y*vec2(.019,.012)*flush;
     float cheekSide=smoothstep(36.,56.,r)*(1.-smoothstep(60.,73.,r))*exp(-pow(abs(h+22.)/27.,2.));
     diffuseColor.rgb*=1.-.11*sculpt.y*cheekSide*(1.-hair);
@@ -1175,7 +1341,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     float line=h-tilt*t+mix(.64,.48,sculpt.x)+.18*t*t;
     float follow=look.z+lidDelay;
     float fullness=sin(2.91*faceSeed);
-    float bow=pow(arch,.88-.036*f-.065*eyeFit.y+.096*fullness);
+    float bow=pow(arch,.88-.036*f-.065*eyeFit.y+.096*fullness+faceInk.x*.09*flow.y);
     float upper=mix(3.48+.87*f,3.88+.48*f+.42*eyeFit.y,sculpt.x);
     upper=(upper+lidGain*(1.35-.17*f)+follow*5.6-.76*mood.w+.1*lateral*sin(faceSeed))*bow*(1.-(.129+.122*eyeFit.x+.05*fullness)*t);
     float lower=-(3.23+.35*f+.11*fullness+.57*lidGain-follow*2.2-.41*mood.w)*pow(arch,.96+.11*eyeFit.x)*(1.+(.149-.074*eyeFit.y)*t);
@@ -1191,12 +1357,13 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     // Rounded lid roll, changing crease depth and the pink lower margin.
     vec3 lidSkin=complexion*vec3(.86,.715,.678)*skinTint(pore)*(1.-.107*sculpt.x);
     float fold=line-upper-(.67+(1.18+.37*fullness)*bow+.37*eyeFit.y+.23*t+.14*lateral*arch)+.84*close*bow;
+    fold-=faceInk.x*bow*(.65+.95*flow.z);
     float crease=exp(-pow(abs(fold)/(.32+.46*aa),2.));
     float roll=exp(-pow(abs(top+1.04)/1.12,2.));
     float rim=exp(-pow(abs(bottom+.39)/(.41+.33*aa),2.))*(1.-close);
     float trough=exp(-pow(abs(bottom+2.02+.68*t)/(.48+.6*aa),2.));
     float socket=exp(-pow(abs(line-upper-.6)/3.38,2.));
-    lidSkin*=1.-(.27*socket+(.28*crease*smoothstep(-.98,-.34,t)-.165*roll)*corner)*(1.-.75*close);
+    lidSkin*=1.-(.27*socket+((.28+faceInk.x*(.08+.14*flow.z))*crease*smoothstep(-.98,-.34,t)-.165*roll)*corner)*(1.-.75*close);
     lidSkin*=1.-corner*(.106*trough*bow+.14*(1.-bow));
     lidSkin+=corner*(vec3(.053,.04,.036)*exp(-pow(abs(bottom+1.05)/.41,2.))
      -vec3(.08,.084,.07)*rim);
@@ -1211,7 +1378,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
 
     // Rotate the iris on a sphere. The visible disc narrows on sideways
     // glances and the shaded limbus follows the same surface as the pupil.
-    vec2 local=vec2(p.x-lateral*(center-1.14),h+.23);
+    vec2 local=vec2(p.x-lateral*(center-1.14+faceInk.x*.46),h+.23-faceInk.x*.38);
     vec2 angle=vec2(look.y-lateral*(look.w-.03),look.z*.87);
     vec2 tangent=vec2(local.x*(1.-.12*lateral*angle.x),local.y);
     vec3 sphere=vec3(tangent,sqrt(max(.01,121.-dot(tangent,tangent))));
@@ -1275,12 +1442,12 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     meniscus*=.56+.27*sin(24.*t+faceSeed)+.15*sin(73.*t);
     float tear=exp(-pow(abs(t+.816)*25.,2.)-pow(abs(line+.48)*2.2,2.));
     reflection=vec3(.84,.91,1.)*wet*(1.-density*ink)*(
-      (.43*pane+.033*film+.085*exp(-dot(gl+vec2(.85,.27),gl+vec2(.85,.27))*16.))*smoothstep(.12,1.23,top)+meniscus*.19+tear*.178);
+      ((.43+.16*faceInk.x)*pane+.033*film+.085*exp(-dot(gl+vec2(.85,.27),gl+vec2(.85,.27))*16.))*smoothstep(.12,1.23,top)+meniscus*.19+tear*.178);
    }
    // Restore some of the shaded skin under the original painted brows.
    float undercoat=extent*(1.-smoothstep(2.,7.,abs(browDelta)));
    vec3 browBase=complexion*vec3(.82,.72,.68)*skinTint(pore);
-   diffuseColor.rgb=mix(diffuseColor.rgb,max(diffuseColor.rgb,browBase),undercoat*mix(.085,.128,f));
+   diffuseColor.rgb=mix(diffuseColor.rgb,max(diffuseColor.rgb,browBase),undercoat*(mix(.085,.128,f)+.07*faceInk.x-.14*faceInk.y));
    vec3 browColor=min(vec3(.047,.035,.031),vec3(.014,.008,.006)+.32*hairTint);
    diffuseColor.rgb=mix(diffuseColor.rgb,browColor,browInk*mix(.965,.856,f));
    // Relief stays in millimetres. Soften the fine pores on the lids, lips

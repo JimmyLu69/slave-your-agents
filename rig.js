@@ -944,6 +944,7 @@ function dressPortrait(actor,bank,model,profile,number){
  function form(x,y,z,w,h,d,mat=hair,rz=0){
  const o=new T.Mesh(skullUnit,mat);o.position.set(x,y,z);o.scale.set(w,h,d);o.rotation.z=rz;group.add(o);return o
  }
+ if(!f&&id!==31&&id!==10&&hair.color.r>.055)hair.color.lerp(new T.Color(0x241d1a),.78)
  actor.userData.lip=portrait(bank.userData.shapes,id,f,ordinal,complexion,hair.color)
  group.add(actor.userData.lip.mesh)
  const glassesStart=group.children.length

@@ -48,7 +48,9 @@ try{
   renderer.setSize(640,640)
   if(gallery){
    const cast=new Map()
-   const ids=new Set(),preserved=[],metrics=[]
+   const ids=new Set(),preserved=[],metrics=[],mensFeatures=[]
+   const men=new Set(qa.pool.filter(m=>!m.female).map(m=>m.actor))
+   men.add(actor)
    for(const a of [actor,...qa.pool.map(m=>m.actor)]){
     const face=a.userData.lip.mesh
     const p=face.geometry.attributes.position
@@ -87,6 +89,15 @@ try{
      if(!(spacing>55&&spacing<65&&nose>16&&nose<27&&lips>5&&lips<13&&chin>3&&chin<14&&nose-lips>7))
       throw Error('Check face profile '+key+' '+JSON.stringify(depth))
      metrics.push({key,depth})
+     if(men.has(a)){
+      // Measure where the same nasal and lip landmarks moved, without
+      // including hair, skin tone, glasses or different viewing angles.
+      const widthAt=(x,y)=>patch(x,y,0,-1)+patch(x,y,0,1)
+      mensFeatures.push({
+       key,alar:widthAt(16,-38),mouth:widthAt(21,-64),bridge:patch(0,-12,2)-eye,
+       lipHeight:patch(4,-70,1)-patch(4,-59,1)
+      })
+     }
     }
     cast.set(key,a)
    }
@@ -143,6 +154,16 @@ try{
    const feature=document.createElement('canvas'),fronts=feature.getContext('2d')
    feature.width=4*450;feature.height=540
    const oblique=roster.cloneNode(),turns=oblique.getContext('2d')
+   // Match a neutral front view to an oblique and a near-profile view.
+   // Leave room for the crown even on the taller, brushed-up cuts.
+   const menSheet=document.createElement('canvas'),menView=menSheet.getContext('2d')
+   menSheet.width=4*360;menSheet.height=8*410
+   const sides=document.createElement('canvas'),sidesView=sides.getContext('2d')
+   sides.width=6*360;sides.height=4*410
+   const examplesMen=document.createElement('canvas'),selected=examplesMen.getContext('2d')
+   examplesMen.width=4*360;examplesMen.height=2*410
+   const sampleMen=['02','03','08','16','20','28','41','54']
+   let manIndex=0
    const turnIDs=['06','07','12','14','17','21','23','40','47','51','53','57']
    const maskStage=new T.Scene(),aperture=new Uint8Array(360*100*4)
    function measureCorners(face,view,name){
@@ -409,6 +430,27 @@ try{
     if(featureIndex!==-1)fronts.drawImage(roster,tx,ty,450,540,featureIndex*450,0,450,540)
     grid.drawImage(roster,tx,ty,450,540,i%6*300,Math.floor(i/6)*360,300,360)
     if(i%12===11)frames['roster-'+(i-10)+'-'+(i+1)]=roster.toDataURL('image/jpeg',.98).split(',')[1]
+    if(men.has(a)){
+     const card=(ctx,x,y)=>{
+      ctx.drawImage(renderer.domElement,33,2,474,536,x,y,360,410)
+      ctx.fillStyle='#fff';ctx.font='600 19px sans-serif'
+      ctx.fillText(name,x+13,y+27)
+     }
+     const j=manIndex++,featured=sampleMen.indexOf(name)
+     for(const [k,yaw] of [0,.69,1.43].entries()){
+      view.position.set(.531*Math.sin(yaw),centerY+.003,.531*Math.cos(yaw))
+      view.lookAt(0,centerY-.008,.018)
+      renderer.render(stage,view)
+      card(sidesView,(j%2*3+k)*360,Math.floor(j%8/2)*410)
+      if(k===0){
+       card(menView,j%4*360,Math.floor(j/4)*410)
+       if(featured>=0)card(selected,featured%4*360,Math.floor(featured/4)*410)
+      }
+     }
+     if(j%8===7)frames['men-'+(j-6)+'-'+(j+1)]=sides.toDataURL('image/jpeg',.98).split(',')[1]
+     view.position.set(0,centerY+.002,.482)
+     view.lookAt(0,centerY-.014,.085)
+    }
     // Compare the visible skin and hair silhouettes in the same lighting.
     // Five-row averages avoid aliasing at the hairline and lip corners.
     const rgba=sampleView.getImageData(0,0,540,540).data
@@ -557,6 +599,16 @@ try{
    if(Math.abs(anglesDeg.mean)>.85||inclinations.some(([name,,deg])=>Math.abs(deg)>(preserved.includes(name)?1.4:2.65)))
     throw Error('Eye inclination outside neutral range '+JSON.stringify(anglesDeg))
    frames.directory=directory.toDataURL('image/jpeg',.97).split(',')[1]
+   if(manIndex!==32)throw Error('Missing staff views '+manIndex)
+   const spread={}
+   for(const key of ['alar','mouth','bridge','lipHeight']){
+    const numbers=mensFeatures.map(m=>m[key])
+    spread[key]=+(Math.max(...numbers)-Math.min(...numbers)).toFixed(2)
+   }
+   if(!(spread.alar>4&&spread.mouth>6&&spread.bridge>2&&spread.lipHeight>2))
+    throw Error('Male feature variety lost '+JSON.stringify(spread))
+   frames.men=menSheet.toDataURL('image/jpeg',.98).split(',')[1]
+   frames.selected=examplesMen.toDataURL('image/jpeg',.98).split(',')[1]
    frames.feature=feature.toDataURL('image/jpeg',.99).split(',')[1]
    frames.turns=oblique.toDataURL('image/jpeg',.98).split(',')[1]
    frames.lineup=lineup.toDataURL('image/jpeg',.98).split(',')[1]
@@ -578,7 +630,7 @@ try{
     const ordered=metrics.slice().sort((a,b)=>a.depth[axis]-b.depth[axis])
     return [label,[ordered[0],ordered.at(-1)].map(entry=>entry.key+' / '+entry.depth[axis].toFixed(1))]
    })
-   return {frames,results:{silhouettes,openings,contour,anglesDeg,detailChecks,cornerChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
+   return {frames,results:{silhouettes,openings,contour,anglesDeg,detailChecks,cornerChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges),spread,mensFeatures}}
   }
   const frame=t=>{
    drawRig.render(renderer,cam,t,1/30,false,false,true)
@@ -701,7 +753,7 @@ try{
   await writeFile(join(process.env.SYA_TEST_SHOTS,'ui-'+name+'.jpg'),Buffer.from(data,'base64'))
  }
  if(results.silhouettes&&process.env.SYA_TEST_SHOTS)await writeFile(join(process.env.SYA_TEST_SHOTS,'roster.json'),JSON.stringify(results))
- const {silhouettes,openings,...summary}=results
+ const {silhouettes,openings,mensFeatures,...summary}=results
  if(openings)summary.eyeArea=openings.reduce((sum,row)=>sum+row[3],0)/openings.length
  if(silhouettes)summary.contoursChecked=silhouettes.length
  console.log(summary)
