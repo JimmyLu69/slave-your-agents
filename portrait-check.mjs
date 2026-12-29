@@ -104,6 +104,12 @@ try{
    const panel=document.createElement('canvas')
    panel.width=1728;panel.height=864
    const edges=panel.cloneNode(),extra=edges.getContext('2d')
+   const complexion=document.createElement('canvas'),closeups=complexion.getContext('2d',{willReadFrequently:true})
+   const detailChecks=[]
+   const probe=document.createElement('canvas'),pixels=probe.getContext('2d',{willReadFrequently:true})
+   probe.width=probe.height=320
+   complexion.width=3*540;complexion.height=2*540
+   const skinExamples=['14','06','01','05','11','32']
    const hairline=panel.cloneNode(),edgesView=hairline.getContext('2d')
    const hairSheet=panel.cloneNode(),hairReview=hairSheet.getContext('2d')
    const overview=document.createElement('canvas'),summary=overview.getContext('2d')
@@ -317,6 +323,45 @@ try{
      renderer.render(stage,view)
      ctx.drawImage(renderer.domElement,(i%6)*size,(Math.floor(i/6)*3+j)*size)
     }
+    // Matched close-ups include the two preserved faces and each brow line,
+    // the outer eye, cheek and nose at the same distance across revisions.
+    const skinSlot=skinExamples.indexOf(name)
+    if(skinSlot!==-1){
+     const yaw=[.12,-.48,.31,-.16,.51,-.27][skinSlot]
+     const focus=v(Math.sign(yaw)*.029,.106,.084)
+     view.position.copy(focus).add(v(.154*Math.sin(yaw),.006,.154*Math.cos(yaw)))
+     view.lookAt(focus)
+     renderer.setSize(540,540)
+     renderer.render(stage,view)
+     const col=540*(skinSlot%3),row=540*Math.floor(skinSlot/3)
+     closeups.drawImage(renderer.domElement,col,row)
+     // Contrast on fixed brow and cheek patches. Exclude lashes and hair.
+     function variation(x,y,w,h){
+      const a=closeups.getImageData(col+x,row+y,w,h).data
+      let sum=0
+      for(let k=w*4+1;k<a.length;k+=4)sum+=Math.abs(a[k]-a[k-w*4])
+      return sum/(w*(h-1))
+     }
+     const brow=variation(175,70,145,80),cheek=variation(202,330,128,108)
+     // Sub-pixel camera shift at conversation distance, with gaze frozen.
+     renderer.setSize(size,size)
+     view.position.set(0,.115,.69)
+     view.lookAt(0,.11,0)
+     const sample=()=>{
+      renderer.render(stage,view)
+      pixels.drawImage(renderer.domElement,0,0)
+      return pixels.getImageData(118,133,84,62).data
+     }
+     const first=sample()
+     view.setViewOffset(size,size,.25,.125,size,size)
+     const second=sample()
+     view.clearViewOffset()
+     let delta=0
+     for(let i=1;i<first.length;i+=4)delta+=Math.abs(first[i]-second[i])
+     const change=4*delta/first.length
+     detailChecks.push([name,...[brow,cheek,change].map(n=>+n.toFixed(2))])
+     if(brow<3||cheek<.85||cheek>4.5||change>6)throw Error('Portrait detail '+JSON.stringify(detailChecks.at(-1)))
+    }
     // Oblique views expose seams at the part, ears, crown and nape.
     if(examples.includes(name)){
      const j=examples.indexOf(name),yaw=[.67,1.31,2.84,2.26,-.65,1.25,2.7,-2.15][j]
@@ -336,6 +381,7 @@ try{
     }
     stage.remove(root)
    }
+   frames.complexion=complexion.toDataURL('image/jpeg',.99).split(',')[1]
    frames.hairline=hairline.toDataURL('image/jpeg',.98).split(',')[1]
    frames.hair=hairSheet.toDataURL('image/jpeg',.98).split(',')[1]
    frames.details=edges.toDataURL('image/jpeg',.98).split(',')[1]
@@ -351,7 +397,7 @@ try{
     const ordered=metrics.slice().sort((a,b)=>a.depth[axis]-b.depth[axis])
     return [label,[ordered[0],ordered.at(-1)].map(entry=>entry.key+' / '+entry.depth[axis].toFixed(1))]
    })
-   return {frames,results:{heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
+   return {frames,results:{detailChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
   }
   const frame=t=>{
    drawRig.render(renderer,cam,t,1/30,false,false,true)

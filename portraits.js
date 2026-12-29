@@ -719,6 +719,109 @@ function twist(style,hair){
  return bun
 }
 
+// Coverage masks in head millimetres. Drawing these once lets the mip chain
+// resolve individual tips at reading distance without extra transparent meshes.
+let browAtlas,skinRelief
+function detailNoise(seed){
+ return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+}
+function surfaceMap(bytes,w,h,format=T.RGBAFormat){
+ const map=new T.DataTexture(bytes,w,h,format)
+ map.magFilter=T.LinearFilter
+ map.minFilter=T.LinearMipmapLinearFilter
+ map.generateMipmaps=true
+ map.anisotropy=4
+ map.needsUpdate=true
+ return map
+}
+function browsTexture(){
+ if(browAtlas)return browAtlas
+ const canvas=document.createElement('canvas')
+ canvas.width=2048;canvas.height=1024
+ const ctx=canvas.getContext('2d')
+ const rnd=detailNoise(73907)
+ ctx.fillStyle='#fff'
+ for(let tile=0;tile<8;tile++){
+  ctx.setTransform(1024/52,0,0,256/20,(tile%2)*1024-6*1024/52,Math.floor(tile/2)*256+128)
+  const head=12+1.45*rnd(),end=49+rnd()*2
+  const tuft=.73+.22*rnd()
+  for(let i=0;i<448;i++){
+   const x=head+rnd()*(end-head-3)
+   const t=(x-head)/(end-head)
+   const upward=smooth(t,-.04,.26)
+   const taper=(1-.72*smooth(t,.61,1))*(.73+.27*smooth(t,0,.19))
+   const width=(2.48+.17*sin(.87*x+tile)+.12*cos(2.6*x))*taper
+   const upper=rnd()<.46*upward
+   const y=width*((upper?.52:-.52)+(rnd()+rnd()-1)*1.06)
+   const length=(.42+.72*rnd())
+   const dx=Math.min(end-x+(rnd()-.5)*2.4,(1.72+5.22*upward)*length)
+   const dy=taper*(upper?-1.41:mix(4.13,1.96,upward))*length+(rnd()-.5)*1.05
+   const bend=(.07+.62*rnd())*taper
+   const radius=(.042+.052*rnd())*(1-.22*t)
+   const nx=-dy/Math.hypot(dx,dy),ny=dx/Math.hypot(dx,dy)
+   ctx.globalAlpha=(.56+.44*rnd())*tuft*(.28+.72*smooth(t,-.015,.13))
+   ctx.beginPath()
+   for(let k=0;k<=12;k++){
+    const u=k<=6?k/6:(12-k)/6
+    const offset=(k<=6?1:-1)*radius*(.43+.86*sin(u*Math.PI))*(1-u*u)
+    ctx.lineTo(x+u*dx+nx*offset,y+u*dy+ny*offset+4*u*(1-u)*bend)
+   }
+   ctx.fill()
+  }
+ }
+ const rgba=ctx.getImageData(0,0,canvas.width,canvas.height).data
+ const coverage=new Uint8Array(canvas.width*canvas.height)
+ for(let i=0;i<coverage.length;i++)coverage[i]=rgba[4*i+3]
+ return browAtlas=surfaceMap(coverage,canvas.width,canvas.height,T.RedFormat)
+}
+
+// Supplemental microrelief for the existing scan. Each follicle has a shallow
+// lip and an off-centre pit. Different scales separate pigment from relief.
+function skinDetailTexture(){
+ if(skinRelief)return skinRelief
+ const size=512,mask=size-1
+ const height=new Float32Array(size*size),pigment=height.slice(),heat=height.slice()
+ const rnd=detailNoise(31871)
+ const at=(x,y)=>(x&mask)+size*(y&mask)
+ for(let i=0;i<height.length;i++)height[i]=(rnd()-.5)*.19
+ for(let i=0;i<8400;i++){
+  const x=rnd()*size,y=rnd()*size
+  const a=.64+1.06*rnd()**2,b=a*(.97+.65*rnd())
+  const slope=.43*sin(.081*x+.047*y)+(rnd()-.5)*.58
+  const depth=.24+.67*rnd(),tint=.35+.65*rnd()
+  const radius=Math.ceil(2*b)
+  for(let j=-radius;j<=radius;j++)for(let k=-radius;k<=radius;k++){
+   const id=at(Math.floor(x)+k,Math.floor(y)+j)
+   const v=Math.floor(y)+j-y,u=Math.floor(x)+k-x+slope*v
+   const d=u*u/(a*a)+v*v/(b*b)
+   const pit=exp(-1.49*d)
+   height[id]+=depth*(.32*exp(-.52*d)-pit)
+   pigment[id]+=tint*(.94*pit-.12*exp(-.29*d))
+  }
+ }
+ for(let i=0;i<1060;i++){
+  const x=Math.floor(rnd()*size),y=Math.floor(rnd()*size)
+  const spot=i<670,r=spot?1.1+rnd()**2*3.2:6+rnd()*17
+  const amount=spot?rnd()**3*.53:rnd()-.5
+  const field=spot?pigment:heat
+  const radius=Math.ceil(2*r)
+  for(let v=-radius;v<=radius;v++)for(let u=-radius;u<=radius;u++){
+   field[at(x+u,y+v)]+=amount*exp(-(u*u+v*v)/(r*r))
+  }
+ }
+ const pixels=new Uint8ClampedArray(size*size*4)
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+  const i=at(x,y)
+  pixels[i*4]=128+196*(height[at(x-1,y)]-height[at(x+1,y)])
+  pixels[i*4+1]=128+196*(height[at(x,y-1)]-height[at(x,y+1)])
+  pixels[i*4+2]=128+155*pigment[i]
+  pixels[i*4+3]=128+173*heat[i]
+ }
+ skinRelief=surfaceMap(new Uint8Array(pixels.buffer),size,size)
+ skinRelief.wrapS=skinRelief.wrapT=T.RepeatWrapping
+ return skinRelief
+}
+
 export function portrait(bank,id,f,number,tone,hair,player=false){
  const base=bank[Number(f)]
  const {profiles,material,spec}=base
@@ -764,7 +867,8 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  }
  mat.onBeforeCompile=shader=>{
   skinShader(shader)
-  Object.assign(shader.uniforms,{fibreMap:{value:hairTexture()},tiedUp:{value:identity?.tied?1:0},eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
+  Object.assign(shader.uniforms,{browMap:{value:browsTexture()},surfaceDetail:{value:skinDetailTexture()},faceSeed:{value:id+1},
+   fibreMap:{value:hairTexture()},tiedUp:{value:identity?.tied?1:0},eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
   const common='uniform vec4 look,mood,variant,portraitFit,sculpt,traits,flow; varying vec3 facePoint; varying float roots;varying vec2 marginFit;\n'
   shader.vertexShader=common+'attribute float scalp;attribute vec2 hairEdge;attribute vec3 restFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
@@ -808,7 +912,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    transformed.z-=lower*mood.y*1.6;
    transformed.x+=sign(position.x)*mouth*mood.x*1.4;
   `)
-  shader.fragmentShader=common+hairShader+'uniform float tiedUp;uniform vec3 hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+  shader.fragmentShader=common+hairShader+'uniform sampler2D browMap,surfaceDetail;uniform float faceSeed,tiedUp;uniform vec3 hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
    #include <map_fragment>
    vec3 p=facePoint;
    float f=portraitFit.x;
@@ -908,21 +1012,30 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    diffuseColor.gb*=1.-flush*traits.x*mix(.135,.067,step(.5,flow.x));
    float lipstick=front*exp(-pow(r/19.,4.)-pow(abs(lips)/6.,2.));
    diffuseColor.gb*=1.-lipstick*traits.y*(.16+.23*f);
-   float brows=front*exp(-pow(abs(r-32.)/22.,4.)-pow(abs(h-18.)/6.,2.));
-   diffuseColor.rgb*=1.+brows*(.45-traits.x)*mix(.88,.53,min(1.,flow.x));
+   // Use the undeformed scan coordinates so hairs follow brow lifts and
+   // the underlying face fit. Offset the two sides independently.
+   float lateral=sign(p.x);
+   float archT=clamp((r-13.)/37.,0.,1.);
+   float browY=mix(13.45,17.25,f)+mix(2.91,3.1,f)*smoothstep(.0,.56,archT)
+     -mix(2.57,2.81,f)*smoothstep(.67,1.,archT)+lateral*.24;
+   browY+=.45*flow.z*(archT-.5)+.28*flow.y*sin(archT*4.);
+   float browDelta=h-browY;
+   float extent=(1.-smoothstep(4.2,8.4,abs(browDelta)))*smoothstep(7.,15.,r)
+     *(1.-smoothstep(mix(47.,42.,f),mix(53.,48.,f),r))*front;
+   vec2 localBrow=vec2((r-6.)/52.,.5+browDelta/(20.*mix(1.15,.91,f)*(1.+.093*flow.w)));
+   float tile=mod(faceSeed*3.+step(0.,p.x),8.);
+   vec2 browUV=(clamp(localBrow,.01,.99)+vec2(mod(tile,2.),floor(tile*.5)))*vec2(.5,.25);
+   float strand=texture2D(browMap,browUV).r;
+   float browInk=extent*strand;
    if(flow.x>.5){
     // Warm cheek / cool temple variation, local rather than a global tint.
     float underEye=front*exp(-pow(abs(r-30.)/16.,2.)-pow(abs(h+9.)/5.,2.));
     float temple=front*exp(-pow(abs(r-55.)/12.,2.)-pow(abs(h-6.)/25.,2.));
     diffuseColor.rgb*=1.-underEye*(.044+.108*traits.y)-temple*.057;
     diffuseColor.gb*=1.-flush*.038*(1.+flow.z);
-    diffuseColor.rgb*=1.+brows*(flow.w*.22-.17);
     // Break up smooth cheeks without distributing noise over the eyes.
     float freckles=pow(max(0.,pore.z+.28),5.)*flush*traits.x;
     diffuseColor.rgb*=1.-min(.25,freckles);
-    float browArch=h-18.+.013*(r-34.)*(r-34.);
-    float fineBrow=front*exp(-pow(abs(browArch)/3.,2.)-pow(abs(r-32.)/18.,4.));
-    diffuseColor.rgb*=1.-fineBrow*(.14+.27*traits.x);
     float lipShadow=front*exp(-pow(r/15.,4.)-pow(abs(lips+9.)/3.,2.));
     diffuseColor.rgb*=1.-lipShadow*(.11+.04*flow.y);
    }
@@ -930,7 +1043,6 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     float orbital=front*exp(-pow(abs(h-5.)/10.,2.)-pow(abs(r-31.)/19.,4.));
     diffuseColor.rgb*=1.-(.19-.036*f)*orbital;
     float chin=front*smoothstep(46.,74.,-h);
-    diffuseColor.rgb*=1.+brows*.075;
     float ear=(1.-f)*smoothstep(59.,75.,r)*(1.-smoothstep(-1.,34.,h))*(1.-smoothstep(16.,42.,p.z));
     diffuseColor.rgb=mix(diffuseColor.rgb,complexion*.73,ear*(1.-hair)*.37);
     diffuseColor.rgb*=1.-.064*chin;
@@ -942,9 +1054,8 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     diffuseColor.gb+=sculpt.y*vec2(.019,.012)*flush;
     float cheekSide=smoothstep(36.,56.,r)*(1.-smoothstep(60.,73.,r))*exp(-pow(abs(h+22.)/27.,2.));
     diffuseColor.rgb*=1.-.11*sculpt.y*cheekSide*(1.-hair);
-    diffuseColor.rgb*=1.+.048*sculpt.y*brows;
    }
-   float wet=0.,lidMask=0.;
+   float wet=0.,lidMask=0.,lashY=0.,lashBand=0.;
    vec2 dx=dFdx(p.xy),dy=dFdy(p.xy),du=dFdx(vMapUv),dv=dFdy(vMapUv);
    if(front>.01&&r>11.&&r<50.&&abs(h)<10.){
     if(flow.x>.5){
@@ -964,36 +1075,43 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
      float seam=mix(lower,upper,.14);
      float lid=mix(upper,seam,closure);
      float rim=mix(lower,seam,closure);
-     float spread=clamp(length(vec2(dx.y,dy.y))*.86,.86,1.38);
+     float spread=clamp(length(vec2(dx.y,dy.y))*.86,.295,1.38);
      float corner=1.-smoothstep(.69,1.045,abs(t));
      float open=corner*smoothstep(-spread,spread*1.55,min(lid-line,line-rim))*(1.-closure);
      float clean=1.-smoothstep(.76,1.09,length(vec2(t*.91,(h-.15)/7.3)));
      vec3 lidSkin=complexion*vec3(.82,.66,.64)*skinTint(pore)*(1.-.125*sculpt.x);
-     float fold=exp(-pow(abs(line-upper-2.1)/1.04,2.))*corner*(1.-.76*closure);
-     float lashes=exp(-pow(abs(line-lid)/(.84+.32*f+.31*spread+.16*sculpt.y),2.))*corner;
+     float fold=exp(-pow(abs(line-upper-2.14)/.86,2.))*corner*(1.-.76*closure);
+     float lashes=exp(-pow(abs(line-lid)/(.58+.22*f+.32*spread+.095*sculpt.y),2.))*corner;
      lidMask=clean;
+     lashY=line-lid;
+     lashBand=corner*(1.-.78*closure);
      vec3 base=mix(diffuseColor.rgb,lidSkin,clean);
-     float waterline=exp(-pow(abs(line-rim+.4)/.69,2.))*corner*(1.-closure);
-     base*=1.-.12*fold-.79*lashes;
-     base.gb*=1.-.085*waterline;
+     float waterline=exp(-pow(abs(line-rim+.34)/.46,2.))*corner*(1.-closure);
+     base*=1.-.14*fold-.82*lashes;
+     base.gb*=1.-.13*waterline;
+     float underLid=exp(-pow(abs(line-rim+1.52+.52*t)/(.41+spread*.31),2.));
+     base*=1.-underLid*corner*arch*.11*(1.-closure);
+     base+=vec3(.036,.031,.025)*corner*exp(-pow(abs(line-rim+.85)/.32,2.))*(1.-closure);
      vec2 offset=vec2(look.y-sign(p.x)*(look.w-.03),look.z*.82)*7.85;
      // Project the gaze along the two curved surfaces. At a three-quarter
      // view the near iris travels farther across the visible lid.
      offset.x*=1.+sculpt.x*(.23-.14*f+(.96-.45*f)*look.y*sign(p.x));
      vec2 q=vec2((r-31.1+.17*sculpt.x)*sign(p.x),h-.1-.41*sculpt.x)-offset;
      float d=length(q);
-     float iris=1.-smoothstep(5.38-spread*.91,5.38+spread*.91,d);
+     float edgeSoftness=max(.41,spread*.91);
+     float iris=1.-smoothstep(5.38-edgeSoftness,5.38+edgeSoftness,d);
      float shade=smoothstep(0.,3.5,lid-line);
      float light=(.57+.43*shade)*(.94-.59*t*t);
      vec3 sclera=vec3(.59,.506,.46)*light*(1.-.085*sculpt.x);
      sclera=mix(sclera,vec3(.46,.205,.151),.48*smoothstep(.43,1.,abs(t)));
-     float fibers=sin(atan(q.y,q.x+.0001)*41.+.8*sin(d*3.));
+     float azimuth=atan(q.y,q.x+.0001);
+     float fibers=sin(azimuth*41.+.8*sin(d*3.)+sin(azimuth*17.))+.42*sin(azimuth*23.+d*1.4);
      vec3 brown=vec3(.045,.023,.014)*(.85+.16*fibers-.085*q.y);
      brown*=.24+.76*smoothstep(1.8,2.68,d)*(1.-smoothstep(3.69,4.91,d));
      if(sculpt.x>.5){
       sclera*=vec3(1.06,1.,.96)*(.85+.15*shade)*(1.-.112*sculpt.y);
       sclera=mix(sclera,vec3(.42,.23,.17),.49*smoothstep(.39,.97,abs(t)));
-      base*=1.-.27*exp(-pow(abs(line-upper-1.62)/.57,2.))*corner*(1.-closure);
+      base*=1.-.31*exp(-pow(abs(line-upper-1.62)/.38,2.))*corner*(1.-closure);
       base+=vec3(.032,.023,.016)*waterline;
      }
      vec3 eye=mix(sclera,brown*light,iris);
@@ -1016,7 +1134,16 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
      if(abs(det)>.00001&&track>.01){
       vec2 offset=(du*dot(shift,vec2(dy.y,-dy.x))+dv*dot(shift,vec2(-dx.y,dx.x)))/det;
       if(length(offset)<.044){
-       vec3 moved=textureGrad(map,vMapUv-offset,du,dv).rgb;
+       vec2 aligned=vMapUv-offset;
+       vec3 moved=textureGrad(map,aligned,du,dv).rgb;
+       // Recover local lash and tear-duct contrast on the preserved scans.
+       // Use a wider mip of the same moving UV, only under magnification.
+       float magnified=1.-smoothstep(.22,.58,max(length(dx),length(dy)));
+       if(magnified>.001){
+        vec3 low=textureLod(map,aligned,2.38).rgb;
+        vec3 edge=clamp(moved-low,vec3(-.052),vec3(.064));
+        moved=max(vec3(.006),moved+edge*magnified*.71);
+       }
        diffuseColor.rgb=mix(diffuseColor.rgb,moved,track);
       }
      }
@@ -1034,16 +1161,55 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
      float lashes=1.-smoothstep(.12,.68,abs(b-seam));
      diffuseColor.rgb=mix(diffuseColor.rgb,eyelid*(1.-.85*lashes),cover);
      wet=iris*(1.-shut);
+     // Retain the original two eye shapes and trace their upper lash line.
+     lashY=b-mix(3.1,4.64,f)*radius+.016*a;
+     lashBand=(1.-shut)*smoothstep(.23,.63,radius)*(.42+.26*f)
+      *(1.-smoothstep(.12,.36,diffuseColor.g));
     }
    }
+   // Sparse, tapered lash roots at close range. Fade before subpixel hairs
+   // begin to sparkle. The line and fold follow the animated lid.
+   if(lashBand>.001&&lashY>-.32&&lashY<3.6){
+    float pixel=length(vec2(dx.y,dy.y));
+    float fan=clamp((r-20.)/23.,0.,1.);
+    float y=max(0.,lashY);
+    float cell=(r-y*(fan*.62+.14*y-.12))*2.1;
+    cell+=.18*sin(2.7*r+.3*faceSeed)+.16*sin(4.2*r+y);
+    float key=floor(cell)+faceSeed*38.+lateral*19.;
+    float jitter=fract(43.19*fract(key*.1423)*fract(key*.3587));
+    float dist=abs(fract(cell)-.21-.56*jitter);
+    float tip=smoothstep(0.,(.52+1.5*jitter)*(.81+.54*f)*(.79+.33*fan),y);
+    float root=(1.-smoothstep(.045,.221+.085*pixel,dist))*(1.-tip)*(.5+.5*jitter);
+    float line=exp(-pow(abs(lashY)/.28,2.));
+    diffuseColor.rgb*=1.-lashBand*(.39*line+.74*root*(1.-smoothstep(.14,.59,pixel)))*(1.-.61*line*root);
+   }
+   // Restore some of the shaded skin under the original painted brows.
+   float undercoat=extent*(1.-smoothstep(2.,7.,abs(browDelta)));
+   vec3 browBase=complexion*vec3(.82,.72,.68)*skinTint(pore);
+   diffuseColor.rgb=mix(diffuseColor.rgb,max(diffuseColor.rgb,browBase),undercoat*mix(.085,.128,f));
+   vec3 browColor=min(vec3(.047,.035,.031),vec3(.014,.008,.006)+.32*hairTint);
+   diffuseColor.rgb=mix(diffuseColor.rgb,browColor,browInk*mix(.965,.856,f));
+   // Relief stays in millimetres. Soften the fine pores on the lids, lips
+   // and lower neck. Preserve the tear film and the moving pupil.
+   vec2 dermalUV=tissue/48.+fract(vec2(faceSeed*.31,faceSeed*.237));
+   vec4 pits=texture2D(surfaceDetail,dermalUV)-.5;
+   vec4 fineSkin=texture2D(surfaceDetail,vec2(-dermalUV.y,dermalUV.x)*1.62)-.5;
+   pits.xy+=vec2(fineSkin.y,-fineSkin.x)*.49;
+   pits.z+=.24*fineSkin.z;
+   float noseZone=front*(1.-smoothstep(10.,23.,r))*exp(-pow(abs(h+27.)/23.,2.));
+   float delicate=front*exp(-pow(abs(r-31.)/21.,4.)-pow(abs(h)/10.,2.));
+   float faceSkin=skin*(1.-wet)*(1.-.88*lipstick)*(1.-.81*delicate)*(1.-browInk);
+   float relief=faceSkin*(.68+.32*flush+.21*noseZone)*(.61+.39*smoothstep(-112.,-63.,h));
+   diffuseColor.rgb*=1.+relief*(vec3(.246,-.045,-.137)*pits.w-.47*pits.z);
   `).replace('#include <normal_fragment_maps>',`
    #include <normal_fragment_maps>
    if(lidMask>.01)normal=normalize(mix(normal,nonPerturbedNormal,.64*lidMask));
-   normal=skinNormal(normal,-vViewPosition,tissue,pore.xy*skin*.72*(1.-wet));
+   normal=skinNormal(normal,-vViewPosition,tissue,pore.xy*skin*.84*(1.-wet)+pits.xy*relief*.73);
   `).replace('#include <roughnessmap_fragment>',`
    #include <roughnessmap_fragment>
    roughnessFactor=mix(clamp(roughnessFactor,.5+.095*sculpt.y,.79)+pore.z*.13,.26,wet);
-   roughnessFactor=mix(roughnessFactor,.78,groom);
+   roughnessFactor=clamp(roughnessFactor+relief*(pits.z*.3-.108-.089*noseZone),.24,.92);
+   roughnessFactor=mix(roughnessFactor,.78,max(groom,browInk));
   `).replace('#include <opaque_fragment>',`
    outgoingLight+=silk(fibre,axis,normal,normalize(vViewPosition),hairTint)*groom*(1.-collar);
    #include <opaque_fragment>
