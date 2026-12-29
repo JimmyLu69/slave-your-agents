@@ -32,7 +32,7 @@ try{
  })
  await p.route('**/rig.js',async r=>{
   const res=await r.fetch()
-  await r.fulfill({response:res,body:(await res.text()).replace('mats.MI_Face.color.setRGB','window.qaLids=blink;mats.MI_Face.color.setRGB').replace('alex.visible=!!drink.hasLead','alex.visible=true').replace('staff.update(t,dt,cam)','if(window.qa){Object.assign(window.qa,{pose,b,legs,takes,gait,locomotion,balance,rest,desk:desks[14],serveArm,cup,poseForearms});return}')})
+  await r.fulfill({response:res,body:(await res.text()).replace('const head=boss.mesh','window.qaLids=boss.look;const head=boss.mesh').replace('alex.visible=!!drink.hasLead','alex.visible=true').replace('staff.update(t,dt,cam)','if(window.qa){Object.assign(window.qa,{pose,b,legs,takes,gait,locomotion,balance,rest,desk:desks[14],serveArm,cup,poseForearms});return}')})
  })
  await p.goto('http://127.0.0.1:'+port+'/')
  const ready=()=>p.waitForFunction(()=>window.qa&&document.querySelector('#workspace').options.length===2,null,{timeout:60000})
@@ -52,11 +52,13 @@ try{
     const face=a.userData.lip.mesh
     if(!cast.has(face.name))cast.set(face.name,a)
    }
-   if(cast.size!==6)throw Error('Expected six base heads, got '+cast.size)
+   if(cast.size!==6)throw Error('Expected six portrait profiles, got '+cast.size)
    const stage=new T.Scene()
    stage.background=new T.Color(0x787e83)
    scene.traverse(o=>{if(o.isDirectionalLight||o.isHemisphereLight||o.isAmbientLight)stage.add(o.clone())})
    const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d')
+   const team=document.createElement('canvas'),portraits=team.getContext('2d')
+   team.width=1440;team.height=960
    const size=320
    sheet.width=6*size;sheet.height=3*size
    renderer.setSize(size,size)
@@ -64,9 +66,23 @@ try{
     a.userData.style({frames:'off'})
     a.userData.detail(.55,2)
     const root=a.userData.portrait,face=a.userData.lip.mesh
+    // Inspect the registered heads with their own collar and glasses.
+    stage.add(a)
+    a.visible=true;a.rotation.set(0,0,0);a.position.set(0,0,0)
+    a.updateMatrixWorld(true)
+    const center=face.getWorldPosition(v())
+    const angle=i%3===2?-.39:i%3===1?.06:.39
+    view.position.copy(center).add(v(Math.sin(angle)*.791,.024,Math.cos(angle)*.791))
+    view.lookAt(center.clone().add(v(0,-.046,0)))
+    a.userData.style({frames:i===1||i===5?'on':'off'})
+    for(let n=0;n<27;n++)face.userData.animate(n/60,true,.7,{},view)
+    renderer.setSize(480,480)
+    renderer.render(stage,view)
+    portraits.drawImage(renderer.domElement,(i%3)*480,Math.floor(i/3)*480)
+    renderer.setSize(size,size)
+    stage.remove(a)
     stage.add(root)
     root.position.set(0,0,0);root.quaternion.identity();root.scale.setScalar(1)
-    a.userData.lip.cards.visible=true
     for(const range of [16,6,2.9,.6]){
      face.userData.animate(-range,false,range)
      const {position,normal}=face.geometry.attributes
@@ -94,6 +110,7 @@ try{
     }
     stage.remove(root)
    }
+   frames.team=team.toDataURL('image/jpeg',.97).split(',')[1]
    frames[gallery]=sheet.toDataURL('image/jpeg',.97).split(',')[1]
    return {frames,results:{heads:cast.size}}
   }
@@ -101,13 +118,12 @@ try{
    drawRig.render(renderer,cam,t,1/30,false,false,true)
    actor.visible=true
    actor.userData.detail(.5,2)
-   actor.userData.lip.cards.visible=true
    actor.updateMatrixWorld(true)
    head.userData.animate(t,false,.5,qa.pose,cam)
   }
   qa.drink.workPhase='code'
   frame(0)
-  cam.position.copy(head.localToWorld(v(140,10,570)))
+  cam.position.copy(head.localToWorld(v(174,40,605)))
   let strokes=0
   qa.pose.elapsed=2
   for(let i=1;i<=45;i++){
@@ -202,16 +218,16 @@ try{
    if(!Number.isFinite(pos(index).length())||pos(index).distanceTo(cup.position)>.13)throw Error('Grip missed cup')
    if(scale===.64)snap('cup',cup.position.clone().add(v(-.29,.21,.37)),cup.position)
   }
-  const boss=qa.drink.avatar,skin=boss.getObjectByName('MI_Face')
+  const boss=qa.drink.avatar,skin=boss.getObjectByName('Executive portrait')
   for(let o=skin;o;o=o.parent)o.visible=true
   actor.visible=false;cup.visible=false
   boss.position.set(0,0,3)
   boss.rotation.y=0
   boss.updateMatrixWorld(true)
   const target=skin.getWorldPosition(v())
-  window.qaLids.value=0
+  window.qaLids.x=0
   snap('boss',target.clone().add(v(.16,.02,.65)),target)
-  window.qaLids.value=1
+  window.qaLids.x=1
   snap('blink',target.clone().add(v(.16,.02,.65)),target)
   return {frames,results:{strokes,planted,slip}}
  },process.argv.includes('--gallery')?'gallery':null)

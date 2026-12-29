@@ -1,4 +1,15 @@
-Office character assets for Slave Your Agents. Head, eyebrow, eye and hair meshes were fitted to the office skeleton. Coordinates, proportions, materials and animation were adapted for Three.js.
+Office character assets for Slave Your Agents
+
+Current heads
+Mint, East Asian Man Head and East Asian Woman Head, CC0 1.0 Universal
+https://mint.gg/free-3d-models/east-asian-man-head
+https://mint.gg/free-3d-models/east-asian-woman-head
+https://creativecommons.org/publicdomain/zero/1.0/
+The GLBs include the source mesh and textures and two additional index sets
+made with meshoptimizer. Portraits are fitted and animated at runtime.
+The source pages do not identify these models as human scans.
+
+Body assets and earlier head models
 
 MakeHuman hm08 basemesh. Data Collection AB, Joel Palmius and Jonas
 Hauquier (2020). CC0 1.0. Adapted into head and hand variants with fitted eyes, brows, colours and materials.

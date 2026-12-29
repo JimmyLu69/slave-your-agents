@@ -14,7 +14,8 @@
 
 ## Other assets
 
-* The office character models are used with the developer's permission. Employee portraits, clothing, hands and shoes were adapted for the office rigs. The MIT code license does not relicense third-party source art. See [model credits](assets/office-people-CREDITS.txt) for MakeHuman hm08 (CC0) and Lee Perry-Smith (CC BY 3.0) attribution.
+* The employee and executive heads use Mint's [East Asian Man Head](https://mint.gg/free-3d-models/east-asian-man-head) and [East Asian Woman Head](https://mint.gg/free-3d-models/east-asian-woman-head), both [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). These are static textured meshes. The office adds reduced geometry for distance, skeletal attachment, gaze and expression animation, and shape variations.
+* Clothing, hands and shoes are adapted for the office rigs with the developer's permission. The MIT code license does not relicense third-party source art. See [model credits](assets/office-people-CREDITS.txt) for MakeHuman hm08 (CC0) and Lee Perry-Smith (CC BY 3.0) attribution.
 * First-person hands use [WebXR generic-hand](https://github.com/immersive-web/webxr-input-profiles) under [MIT](assets/webxr-LICENSE.md).
 * Office textures from Poly Haven under CC0 — [parquet](https://polyhaven.com/a/herringbone_parquet), [terrazzo](https://polyhaven.com/a/terrazzo_tiles), [veneer](https://polyhaven.com/a/white_oak_veneer).
 * The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. Runtime joint directions sampled from [CMU BVH](https://github.com/una-dinosauria/cmu-mocap/tree/master/data) sequences 07_01, 09_01, 22_14, 49_02, 79_38, 79_90, 79_93 and 111_03. No raw recordings included.

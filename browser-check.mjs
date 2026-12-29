@@ -43,8 +43,9 @@ try{
   for(const distance of [16,5,2.8,.6,16]){
    head.userData.animate(2,false,distance)
    actor.userData.detail(distance,2)
-   const g=head.geometry,{position,finish}=g.attributes
-   if(position.count!==finish.count||!position.array.every(Number.isFinite))return false
+   const g=head.geometry,{position,normal,uv}=g.attributes
+   const {map,normalMap,roughnessMap}=head.material
+   if(!map||!normalMap||!roughnessMap||position.count!==normal.count||position.count!==uv.count||!position.array.every(Number.isFinite))return false
    let bottom=0
    for(let i=0;i<position.count;i++)bottom=Math.min(bottom,position.getY(i))
    if(bottom>-200)return false
@@ -58,7 +59,7 @@ try{
     if(color.getX(i)-color.getY(i)>.13)nails.add(skinIndex.getX(i))
    }
    if(distance<1&&nails.size!==10)return false
-   counts.push([position.count,skinIndex.count])
+   counts.push([g.index.count,skinIndex.count])
   }
   return counts[3][0]>counts[2][0]&&counts[3][1]>counts[0][1]&&counts[4].every((n,i)=>n===counts[0][i])
  })
@@ -82,12 +83,12 @@ try{
    for(let i=0;i<30;i++)animate(12+(sign===1?0:.5)+i/60,true,.8,null,{position:target})
    return gaze.yaw*sign>.14&&gaze.focus==='visitor'
   }
-  const parts=head.geometry.attributes.part.array
+  const texture=head.material.map.image
   return blinks>=2&&Math.max(...x)-Math.min(...x)>.22&&Math.min(...y)<-.23&&
-   parts.includes(5)&&parts.includes(6)&&track(1)&&track(-1)
+   texture.width>=1024&&texture.height>=1024&&track(1)&&track(-1)
  })
  assert(focusTest)
- console.log('PASS: close brow and lash geometry, reading, keyboard glances, blinks and binocular tracking')
+ console.log('PASS: high-resolution portrait maps, reading, keyboard glances, blinks and binocular tracking')
  await p.click('#connectDetails summary')
  await p.waitForSelector('#welcome[open] #availableTools .toolEntry')
  await p.click('#recheck')
