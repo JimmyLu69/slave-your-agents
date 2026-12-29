@@ -734,6 +734,41 @@ function surfaceMap(bytes,w,h,format=T.RGBAFormat){
  map.needsUpdate=true
  return map
 }
+// Two strips per style in lid coordinates, the tapers are drawn into
+// coverage so that a receding lash can filter down to a subpixel.
+let lashAtlas
+function lashTexture(){
+ if(lashAtlas)return lashAtlas
+ const canvas=document.createElement('canvas')
+ canvas.width=1024;canvas.height=1024
+ const ctx=canvas.getContext('2d'),rnd=detailNoise(6617)
+ ctx.fillStyle='#fff'
+ for(let strip=0;strip<8;strip++){
+  const lower=strip%2,count=lower?26:42
+  ctx.setTransform(32,0,0,32,512,128*strip+14)
+  for(let k=0;k<count;k++){
+   const t=(k+rnd())/count
+   const root=-10.7+t*23+(lower?.7:0)*(rnd()-.5)
+   const lean=1.54*t-.36+.62*(rnd()-.5)
+   const tuft=(lower?1.07:1.97)*(.5+.79*rnd())*(.46+.62*Math.sin(t*2.83))
+   const hairs=lower?1+Math.floor(2*rnd()):2+Math.floor(3*rnd())
+   for(let i=0;i<hairs;i++){
+    const x=root+.46*(rnd()-.5),w=.039+.057*rnd()
+    const y=tuft*(.67+.55*rnd()),tip=x+y*(lean+.47*(rnd()-.5))
+    const mid=x+y*lean*.26
+    ctx.globalAlpha=(lower?.72:.93)*(.5+.5*rnd())
+    ctx.beginPath();ctx.moveTo(x-w,-.12)
+    ctx.quadraticCurveTo(mid-w*.76,y*.62,tip,y)
+    ctx.quadraticCurveTo(mid+w*.76,y*.62,x+w,-.12)
+    ctx.fill()
+   }
+  }
+ }
+ const rgba=ctx.getImageData(0,0,1024,1024).data
+ const coverage=new Uint8Array(1024*1024)
+ for(let i=0;i<coverage.length;i++)coverage[i]=rgba[i*4+3]
+ return lashAtlas=surfaceMap(coverage,1024,1024,T.RedFormat)
+}
 function browsTexture(){
  if(browAtlas)return browAtlas
  const canvas=document.createElement('canvas')
@@ -834,7 +869,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  const flow=locked?new T.Vector4():new T.Vector4(1,identity.part,identity.wave,identity.swing)
  const eyeFit=identity?.eyeFit??new V(flow.y,flow.z,flow.w)
  const mat=material.clone()
- const gaze=createGaze(id)
+ const gaze=createGaze(id),pupilSize={value:2.08},lidDelay={value:0}
  const look=new T.Vector4(),mood=new T.Vector4()
  const build=player?1:(shape+Math.floor(number/5))%3
  const variant=new T.Vector4(
@@ -867,9 +902,9 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  }
  mat.onBeforeCompile=shader=>{
   skinShader(shader)
-  Object.assign(shader.uniforms,{browMap:{value:browsTexture()},surfaceDetail:{value:skinDetailTexture()},faceSeed:{value:id+1},
+  Object.assign(shader.uniforms,{pupilSize,lidDelay,lashMap:{value:lashTexture()},browMap:{value:browsTexture()},surfaceDetail:{value:skinDetailTexture()},faceSeed:{value:id+1},
    fibreMap:{value:hairTexture()},tiedUp:{value:identity?.tied?1:0},eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
-  const common='uniform vec4 look,mood,variant,portraitFit,sculpt,traits,flow; varying vec3 facePoint; varying float roots;varying vec2 marginFit;\n'
+  const common='uniform vec4 look,mood,variant,portraitFit,sculpt,traits,flow; varying vec3 facePoint; varying float roots;varying vec2 marginFit; varying vec3 eyeView,orbitNormal;\n'
   shader.vertexShader=common+'attribute float scalp;attribute vec2 hairEdge;attribute vec3 restFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
    facePoint=restFace;roots=scalp;marginFit=hairEdge;
@@ -904,15 +939,24 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    transformed.y+=orbit*(h+.5)*traits.w*.18;
    transformed.y+=orbit*(r-30.)*sculpt.w*.115;
    transformed.x+=sign(position.x)*bridge*sculpt.z*2.1*smoothstep(0.,8.,r);
-   transformed.y-=orbit*(look.x*.31+mood.w*.16)*(h+1.3);
-   transformed.z+=orbit*look.x*.94;
+   // Relax the scan's baked upper-lid shelf onto a continuous orbital bed.
+   // All gaze calculations below still use the undeformed face coordinates.
+   float ex=r-31.;
+   float fit=fw*(1.-smoothstep(.67,1.22,length(vec2(ex/18.,h/10.))));
+   float bed=mix(87.,89.8,portraitFit.x)-.23*ex-.024*ex*ex-.019*h*h+.13*h;
+   transformed.z+=fit*(bed-restFace.z)*mix(.89,.61,portraitFit.x);
+   vec2 focus=vec2(ex-sign(position.x)*look.y*10.,h-look.z*9.);
+   transformed.z+=fit*(.8*exp(-dot(focus,focus)/48.)+look.x*.36);
+   transformed.y-=orbit*(look.x*.13+mood.w*.11)*(h+1.3);
    float brow=fw*exp(-pow(abs(r-31.)/21.,4.)-pow(abs(h-18.)/8.,2.));
    transformed.y+=brow*(mood.z*1.8+variant.w*.9);
    transformed.y+=mouth*smoothstep(5.,24.,r)*mood.x*3.3-lower*mood.y*3.7;
    transformed.z-=lower*mood.y*1.6;
    transformed.x+=sign(position.x)*mouth*mood.x*1.4;
+   orbitNormal=normalize(normalMatrix*vec3(sign(position.x)*(.19+.042*ex),.048*h-.1,1.));
+   eyeView=normalize((cameraPosition-(modelMatrix*vec4(transformed,1.)).xyz)*mat3(modelMatrix));
   `)
-  shader.fragmentShader=common+hairShader+'uniform sampler2D browMap,surfaceDetail;uniform float faceSeed,tiedUp;uniform vec3 hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+  shader.fragmentShader=common+hairShader+'uniform sampler2D lashMap,browMap,surfaceDetail;uniform float pupilSize,lidDelay,faceSeed,tiedUp;uniform vec3 hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
    #include <map_fragment>
    vec3 p=facePoint;
    float f=portraitFit.x;
@@ -1055,133 +1099,121 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     float cheekSide=smoothstep(36.,56.,r)*(1.-smoothstep(60.,73.,r))*exp(-pow(abs(h+22.)/27.,2.));
     diffuseColor.rgb*=1.-.11*sculpt.y*cheekSide*(1.-hair);
    }
-   float wet=0.,lidMask=0.,lashY=0.,lashBand=0.;
-   vec2 dx=dFdx(p.xy),dy=dFdy(p.xy),du=dFdx(vMapUv),dv=dFdy(vMapUv);
-   if(front>.01&&r>11.&&r<50.&&abs(h)<10.){
-    if(flow.x>.5){
-     // The source maps have painted pupils. Rebuild the exposed eye between
-     // two fixed canthi instead of dragging the tear ducts with a UV offset.
-     float t=(r-31.65)/(13.65+.54*eyeFit.x-.36*sculpt.x);
-     float arch=max(0.,1.-t*t);
-     float line=h-(.058+.029*eyeFit.z)*(r-31.)+.46+.20*t*t;
-     float lower=-mix(3.36,3.82,f)*arch*(1.+.22*t);
-     float upper=(mix(4.24,5.30,f)+.34*eyeFit.y)*arch*(1.-.17*t);
-     float closure=smoothstep(.025,.96,look.x);
-     if(sculpt.x>.5){
-      upper+=(.51-.51*f)*arch*(1.-t*t);
-      lower-=(.065-.22*f)*arch;
-      line+=.12*t+.06;
-     }
-     float seam=mix(lower,upper,.14);
-     float lid=mix(upper,seam,closure);
-     float rim=mix(lower,seam,closure);
-     float spread=clamp(length(vec2(dx.y,dy.y))*.86,.295,1.38);
-     float corner=1.-smoothstep(.69,1.045,abs(t));
-     float open=corner*smoothstep(-spread,spread*1.55,min(lid-line,line-rim))*(1.-closure);
-     float clean=1.-smoothstep(.76,1.09,length(vec2(t*.91,(h-.15)/7.3)));
-     vec3 lidSkin=complexion*vec3(.82,.66,.64)*skinTint(pore)*(1.-.125*sculpt.x);
-     float fold=exp(-pow(abs(line-upper-2.14)/.86,2.))*corner*(1.-.76*closure);
-     float lashes=exp(-pow(abs(line-lid)/(.58+.22*f+.32*spread+.095*sculpt.y),2.))*corner;
-     lidMask=clean;
-     lashY=line-lid;
-     lashBand=corner*(1.-.78*closure);
-     vec3 base=mix(diffuseColor.rgb,lidSkin,clean);
-     float waterline=exp(-pow(abs(line-rim+.34)/.46,2.))*corner*(1.-closure);
-     base*=1.-.14*fold-.82*lashes;
-     base.gb*=1.-.13*waterline;
-     float underLid=exp(-pow(abs(line-rim+1.52+.52*t)/(.41+spread*.31),2.));
-     base*=1.-underLid*corner*arch*.11*(1.-closure);
-     base+=vec3(.036,.031,.025)*corner*exp(-pow(abs(line-rim+.85)/.32,2.))*(1.-closure);
-     vec2 offset=vec2(look.y-sign(p.x)*(look.w-.03),look.z*.82)*7.85;
-     // Project the gaze along the two curved surfaces. At a three-quarter
-     // view the near iris travels farther across the visible lid.
-     offset.x*=1.+sculpt.x*(.23-.14*f+(.96-.45*f)*look.y*sign(p.x));
-     vec2 q=vec2((r-31.1+.17*sculpt.x)*sign(p.x),h-.1-.41*sculpt.x)-offset;
-     float d=length(q);
-     float edgeSoftness=max(.41,spread*.91);
-     float iris=1.-smoothstep(5.38-edgeSoftness,5.38+edgeSoftness,d);
-     float shade=smoothstep(0.,3.5,lid-line);
-     float light=(.57+.43*shade)*(.94-.59*t*t);
-     vec3 sclera=vec3(.59,.506,.46)*light*(1.-.085*sculpt.x);
-     sclera=mix(sclera,vec3(.46,.205,.151),.48*smoothstep(.43,1.,abs(t)));
-     float azimuth=atan(q.y,q.x+.0001);
-     float fibers=sin(azimuth*41.+.8*sin(d*3.)+sin(azimuth*17.))+.42*sin(azimuth*23.+d*1.4);
-     vec3 brown=vec3(.045,.023,.014)*(.85+.16*fibers-.085*q.y);
-     brown*=.24+.76*smoothstep(1.8,2.68,d)*(1.-smoothstep(3.69,4.91,d));
-     if(sculpt.x>.5){
-      sclera*=vec3(1.06,1.,.96)*(.85+.15*shade)*(1.-.112*sculpt.y);
-      sclera=mix(sclera,vec3(.42,.23,.17),.49*smoothstep(.39,.97,abs(t)));
-      base*=1.-.31*exp(-pow(abs(line-upper-1.62)/.38,2.))*corner*(1.-closure);
-      base+=vec3(.032,.023,.016)*waterline;
-     }
-     vec3 eye=mix(sclera,brown*light,iris);
-     vec2 gl=q-vec2(-1.48,1.25)+.28*offset;
-     eye+=vec3(.66,.71,.75)*exp(-dot(gl,gl)*2.1)+vec3(.046,.058,.075)*exp(-dot(gl,gl)*.16);
-     diffuseColor.rgb=mix(base,eye,open);
-     diffuseColor.rgb*=1.-.36*lashes;
-     wet=open*iris*.68;
-    }else{
-     // Track the iris with the authored albedo, even across tilted faces.
-     // Convert a small tangent-plane offset to UV using the local Jacobian.
-     float a=r-mix(30.7,30.1,f);
-     float b=h-.043*a;
-     float radius=max(0.,1.-a*a/212.);
-     float blink=look.x;
-     float bed=1.-smoothstep(.72,1.1,length(vec2(a/16.,(b+.3)/7.6)));
-     float det=dx.x*dy.y-dx.y*dy.x;
-     vec2 shift=vec2(look.y-sign(p.x)*(look.w-.03),look.z)*11.2;
-     float track=(1.-smoothstep(6.4,14.7,abs(a)))*(1.-smoothstep(2.7,6.6,abs(b)));
-     if(abs(det)>.00001&&track>.01){
-      vec2 offset=(du*dot(shift,vec2(dy.y,-dy.x))+dv*dot(shift,vec2(-dx.y,dx.x)))/det;
-      if(length(offset)<.044){
-       vec2 aligned=vMapUv-offset;
-       vec3 moved=textureGrad(map,aligned,du,dv).rgb;
-       // Recover local lash and tear-duct contrast on the preserved scans.
-       // Use a wider mip of the same moving UV, only under magnification.
-       float magnified=1.-smoothstep(.22,.58,max(length(dx),length(dy)));
-       if(magnified>.001){
-        vec3 low=textureLod(map,aligned,2.38).rgb;
-        vec3 edge=clamp(moved-low,vec3(-.052),vec3(.064));
-        moved=max(vec3(.006),moved+edge*magnified*.71);
-       }
-       diffuseColor.rgb=mix(diffuseColor.rgb,moved,track);
-      }
-     }
-     vec2 q=vec2(a*sign(p.x),b)-shift;
-     float d=length(q);
-     float cap=mix(4.15,4.93,f)*radius;
-     float iris=(1.-smoothstep(4.,5.7,d))*smoothstep(-cap-1.,-cap+1.,b)*(1.-smoothstep(cap-.9,cap+.9,b));
-     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.014,.012)*smoothstep(1.6,2.8,d),.49*iris);
-     float glint=1.-smoothstep(.18,.97,length(q-vec2(-1.5,1.18)));
-     diffuseColor.rgb+=iris*(vec3(.71,.75,.81)*glint+vec3(.069,.086,.114)*exp(-dot(q-vec2(-2.,2.),q-vec2(-2.,2.))*.17));
-     float seam=-1.73+.007*a*a;
-     float shut=smoothstep(.05,.92,blink);
-     vec3 eyelid=complexion*vec3(.81,.702,.67)*skinTint(pore);
-     float cover=shut*bed;
-     float lashes=1.-smoothstep(.12,.68,abs(b-seam));
-     diffuseColor.rgb=mix(diffuseColor.rgb,eyelid*(1.-.85*lashes),cover);
-     wet=iris*(1.-shut);
-     // Retain the original two eye shapes and trace their upper lash line.
-     lashY=b-mix(3.1,4.64,f)*radius+.016*a;
-     lashBand=(1.-shut)*smoothstep(.23,.63,radius)*(.42+.26*f)
-      *(1.-smoothstep(.12,.36,diffuseColor.g));
-    }
-   }
-   // Sparse, tapered lash roots at close range. Fade before subpixel hairs
-   // begin to sparkle. The line and fold follow the animated lid.
-   if(lashBand>.001&&lashY>-.32&&lashY<3.6){
-    float pixel=length(vec2(dx.y,dy.y));
-    float fan=clamp((r-20.)/23.,0.,1.);
-    float y=max(0.,lashY);
-    float cell=(r-y*(fan*.62+.14*y-.12))*2.1;
-    cell+=.18*sin(2.7*r+.3*faceSeed)+.16*sin(4.2*r+y);
-    float key=floor(cell)+faceSeed*38.+lateral*19.;
-    float jitter=fract(43.19*fract(key*.1423)*fract(key*.3587));
-    float dist=abs(fract(cell)-.21-.56*jitter);
-    float tip=smoothstep(0.,(.52+1.5*jitter)*(.81+.54*f)*(.79+.33*fan),y);
-    float root=(1.-smoothstep(.045,.221+.085*pixel,dist))*(1.-tip)*(.5+.5*jitter);
-    float line=exp(-pow(abs(lashY)/.28,2.));
-    diffuseColor.rgb*=1.-lashBand*(.39*line+.74*root*(1.-smoothstep(.14,.59,pixel)))*(1.-.61*line*root);
+   float wet=0.,lidMask=0.;
+   vec3 reflection=vec3(0.);
+   vec2 dx=dFdx(p.xy),dy=dFdy(p.xy);
+   if(p.z>54.&&r>8.&&r<55.&&abs(h)<12.){
+    // A shared resting-space parameterization keeps both canthi pinned,
+    // including on the two original scans. Only the globe turns.
+    float aa=clamp(.64*max(length(dx),length(dy)),.108,1.13);
+    float center=mix(31.1-.56*f,31.65,sculpt.x);
+    float halfSpan=mix(13.28-.55*f,13.06+.54*eyeFit.x,sculpt.x);
+    float t=(r-center)/halfSpan;
+    float arch=max(0.,1.-t*t);
+    float bow=pow(arch,.95-.058*f);
+    float tilt=mix(1.54-.54*f,.72+.37*eyeFit.z,sculpt.x);
+    float line=h-tilt*t+mix(.85,.58,sculpt.x)+.42*t*t-.24*sin(3.75*t)*arch;
+    float follow=look.z+lidDelay;
+    float upper=mix(3.74+1.08*f,4.23+.54*f+.39*eyeFit.y,sculpt.x);
+    upper=(upper+follow*5.6-.76*mood.w+.1*lateral*sin(faceSeed))*bow*(1.-.185*t);
+    float lower=-(3.18+.36*f-follow*2.2-.41*mood.w)*bow*(1.+.29*t);
+    float close=smoothstep(.018,.96,look.x);
+    float seam=mix(lower,upper,.17);
+    float nasal=smoothstep(.53,.965,-t)*arch;
+    float top=mix(upper-1.17*nasal,seam,close)-line;
+    float bottom=line-mix(lower-.95*nasal,seam,close);
+    float corner=1.-smoothstep(.84,1.024,abs(t));
+    float aperture=corner*(1.-smoothstep(.88,.988,-t+.026*line))*(1.-smoothstep(.84,1.,close))*smoothstep(-aa,aa,min(top,bottom));
+    lidMask=(1.-smoothstep(.81,1.13,length(vec2((r-31.)/20.,(h-.1)/9.7))))*smoothstep(54.,66.,p.z);
+
+    // Rounded lid roll, changing crease depth and the pink lower margin.
+    vec3 lidSkin=complexion*vec3(.86,.715,.678)*skinTint(pore)*(1.-.107*sculpt.x);
+    float fold=line-upper-(.81+1.21*bow+.39*eyeFit.y+.67*t+.18*lateral*arch)+.84*close*bow;
+    float crease=exp(-pow(abs(fold)/(.32+.46*aa),2.));
+    float roll=exp(-pow(abs(top+1.04)/1.12,2.));
+    float rim=exp(-pow(abs(bottom+.39)/(.41+.33*aa),2.))*(1.-close);
+    float trough=exp(-pow(abs(bottom+2.02+.68*t)/(.48+.6*aa),2.));
+    float socket=exp(-pow(abs(line-upper-.6)/3.38,2.));
+    lidSkin*=1.-(.27*socket+(.28*crease*smoothstep(-.98,-.34,t)-.165*roll)*corner)*(1.-.75*close);
+    lidSkin*=1.-corner*(.106*trough*bow+.14*(1.-bow));
+    lidSkin+=corner*(vec3(.053,.04,.036)*exp(-pow(abs(bottom+1.05)/.41,2.))
+     -vec3(.08,.084,.07)*rim);
+    float inner=1.-smoothstep(.065,.26,length(vec2(t+.888,(line+.17)*.083)));
+    float canthus=exp(-pow(abs(line+.19+3.8*(t-.98))/(.4+aa),2.))*smoothstep(.76,.92,t)*(1.-smoothstep(.91,1.17,t));
+    lidSkin*=1.-vec3(.19,.33,.26)*canthus;
+    float nasalFold=exp(-pow(abs(line-1.16-11.*(t+.88))/(.67+aa),2.));
+    lidSkin*=1.-vec3(.13,.34,.32)*inner*(1.-.76*close);
+    lidSkin*=1.-.28*nasalFold*inner*(1.-close);
+    lidSkin+=vec3(.041,.032,.024)*roll*close*bow;
+    vec3 base=mix(diffuseColor.rgb,lidSkin,lidMask);
+
+    // Rotate the iris on a sphere. The visible disc narrows on sideways
+    // glances and the shaded limbus follows the same surface as the pupil.
+    vec2 local=vec2(p.x-lateral*(center-1.14),h-.24);
+    vec2 angle=vec2(look.y-lateral*(look.w-.03),look.z*.87);
+    vec2 tangent=vec2(local.x*(1.-.12*lateral*angle.x),local.y);
+    vec3 sphere=vec3(tangent,sqrt(max(.01,121.-dot(tangent,tangent))));
+    vec2 ca=cos(angle),sa=sin(angle);
+    vec2 q=vec2(ca.x*sphere.x-sa.x*sphere.z,
+      ca.y*sphere.y-sa.y*(sa.x*sphere.x+ca.x*sphere.z));
+    float d=length(q);
+    float radius=5.71+.13*sin(faceSeed*2.7)+.19*f;
+    float iris=1.-smoothstep(radius-.23-aa,radius+.23+aa,d);
+    float shade=.29+.71*smoothstep(-.45,4.6,top);
+    float globeLight=(1.-.45*t*t)*shade*(.78+.22*smoothstep(-.3,1.6,bottom));
+    vec3 white=mix(vec3(.584,.54,.522),vec3(.346,.221,.194),smoothstep(.27,.93,abs(t)));
+    // Recess the lacrimal lake under the nasal fold, keeping its light
+    // off the iris. Faint branching veins fade out beyond close-up range.
+    float duct=1.-smoothstep(-.82,-.689,t-.022*line+.025*line*line);
+    float vein=1.22+.57*sin(t*7.+faceSeed)+.19*sin(t*17.+lateral);
+    float trace=abs(bottom-vein-.1*sin(t*52.));
+    float vessel=exp(-pow(trace/(aa+.061),2.))*smoothstep(.38,.78,abs(t));
+    white.gb*=1.-.14*vessel*(1.-smoothstep(.12,.48,aa));
+    white=mix(white,vec3(.517,.183,.147)*(.87+.21*sin(21.*t+line)),duct);
+    float theta=atan(q.y,q.x+.00001)/6.2831853;
+    float level=clamp(log2(aa*165./max(d,1.)),0.,6.);
+    vec2 uv=vec2(theta+faceSeed*.317+.035*lateral,d*.045);
+    vec3 rays=textureLod(fibreMap,uv,level).rgb-.5;
+    vec3 spokes=textureLod(fibreMap,uv*vec2(2.,1.3)+rays.y*.015,level+1.).rgb-.5;
+    float ring=exp(-pow(abs(d-pupilSize-.76+.6*rays.z)/.56,2.));
+    vec3 brown=mix(vec3(.017,.008,.007),vec3(.053,.024,.013),.5+.45*cos(faceSeed*2.19));
+    brown*=clamp(.91+1.32*rays.r+.87*spokes.g+.32*ring-.096*q.y,.33,1.81);
+    brown=mix(brown,vec3(.008,.006,.006),smoothstep(radius-1.48,radius-.13,d+.31*rays.g));
+    brown=mix(vec3(.003,.002,.003),brown,smoothstep(pupilSize-.12-aa,pupilSize+.12+aa,d));
+    vec3 eye=mix(white,brown,iris)*globeLight;
+    wet=aperture*lidMask;
+    diffuseColor.rgb=mix(base,eye,wet);
+
+    // The lash fan curves out from the lid; only the roots form a dark line.
+    float rootsBand=exp(-pow(abs(top)/(.48+.19*f+.31*aa+.21*smoothstep(-.18,.64,t)),2.));
+    float fan=t*13.+.19*sin(t*9.+faceSeed);
+    float strip=mod(faceSeed+(lateral+1.)*.5,4.)*2.;
+    float scale=.89+.21*f+.095*cos(faceSeed);
+    float curl=mix(1.,-.87,close);
+    float up=clamp(-top/scale*sign(curl)/max(.13,abs(curl)),-.41,3.45);
+    float down=clamp((-bottom-.29)/(1.33*scale),-.41,3.45);
+    float lod=clamp(log2(aa*46.),0.,5.);
+    float lashes=textureLod(lashMap,vec2(.5+fan/32.,(strip+(up+.44)*.25)/8.),lod).r;
+    float sparse=textureLod(lashMap,vec2(.5+fan/32.,(strip+1.+(down+.44)*.25)/8.),lod).r;
+    float hairs=(.97*lashes*smoothstep(.03,.27,abs(curl))+.62*sparse*(1.-close)*smoothstep(-.73,-.08,t))*(1.-smoothstep(.2,.94,aa));
+    float density=corner*lidMask*smoothstep(-1.,-.46,t);
+    float ink=1.-(1.-.92*rootsBand)*(1.-min(.96,hairs));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.016,.008,.006),density*ink);
+
+    // A small split window reflection slides across the cornea with the
+    // observer. Upper lid and lashes occlude it, including during blinks.
+    vec2 gl=q*.72+local*.28-vec2(-1.46,1.04)-normalize(eyeView).xy*3.36;
+    gl.y+=gl.x*.14;
+    float pane=1.-smoothstep(-aa,aa,max(abs(gl.x)-.42,abs(gl.y)-.325));
+    pane*=.43+.57*smoothstep(.04,.14+aa,abs(gl.x+.105));
+    float film=exp(-dot(gl,gl)*.18);
+    float bounce=exp(-pow(abs(d-4.86)/.41,2.))*smoothstep(2.6,5.5,-q.y);
+    film+=bounce*(.31+.56*rays.r)*smoothstep(.04,1.24,bottom);
+    float meniscus=exp(-pow(abs(bottom-.13)/(.105+.46*aa),2.))*smoothstep(.05,.62,abs(t));
+    meniscus*=.56+.27*sin(24.*t+faceSeed)+.15*sin(73.*t);
+    float tear=exp(-pow(abs(t+.816)*25.,2.)-pow(abs(line+.48)*2.2,2.));
+    reflection=vec3(.84,.91,1.)*wet*(1.-density*ink)*(
+      (.43*pane+.033*film+.085*exp(-dot(gl+vec2(.85,.27),gl+vec2(.85,.27))*16.))*smoothstep(.12,1.23,top)+meniscus*.19+tear*.178);
    }
    // Restore some of the shaded skin under the original painted brows.
    float undercoat=extent*(1.-smoothstep(2.,7.,abs(browDelta)));
@@ -1203,14 +1235,15 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    diffuseColor.rgb*=1.+relief*(vec3(.246,-.045,-.137)*pits.w-.47*pits.z);
   `).replace('#include <normal_fragment_maps>',`
    #include <normal_fragment_maps>
-   if(lidMask>.01)normal=normalize(mix(normal,nonPerturbedNormal,.64*lidMask));
+   if(lidMask>.001)normal=normalize(mix(normal,normalize(orbitNormal),lidMask));
    normal=skinNormal(normal,-vViewPosition,tissue,pore.xy*skin*.84*(1.-wet)+pits.xy*relief*.73);
   `).replace('#include <roughnessmap_fragment>',`
    #include <roughnessmap_fragment>
-   roughnessFactor=mix(clamp(roughnessFactor,.5+.095*sculpt.y,.79)+pore.z*.13,.26,wet);
+   roughnessFactor=mix(clamp(roughnessFactor,.5+.095*sculpt.y,.79)+pore.z*.13,.63,wet);
    roughnessFactor=clamp(roughnessFactor+relief*(pits.z*.3-.108-.089*noseZone),.24,.92);
    roughnessFactor=mix(roughnessFactor,.78,max(groom,browInk));
   `).replace('#include <opaque_fragment>',`
+   outgoingLight+=reflection;
    outgoingLight+=silk(fibre,axis,normal,normalize(vViewPosition),hairTint)*groom*(1.-collar);
    #include <opaque_fragment>
   `)
@@ -1240,6 +1273,8 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
   }
   const eye=gaze.update(t,pose,talking,head,level?cam:null)
   look.set(eye.blink,eye.yaw,eye.pitch,eye.vergence)
+  pupilSize.value=eye.pupil
+  lidDelay.value=eye.lidPitch-eye.pitch
   mood.set(eye.smile-.46,eye.jaw,eye.lift-(pose?.tension||0),eye.squint)
  }
  return {mesh:head,collarOffset:swept?-.009:identity?.collarOffset??0,point:new V(0,identity?.lipY??spec.mouth+variant.w*3+variant.z*2.1,identity?.lipZ??spec.lip),look}
@@ -1251,7 +1286,7 @@ function createGaze(id){
  let seed=(id+17)*2741
  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
  const target=new V(),local=new V()
- const state={yaw:0,pitch:0,vergence:.035,blink:0,lift:0,focus:'',pupil:2.03,glintX:0,glintY:0,smile:.49,jaw:0,squint:0}
+ const state={yaw:0,pitch:0,lidPitch:0,vergence:.035,blink:0,lift:0,focus:'',pupil:2.03,smile:.49,jaw:0,squint:0}
  let last=-Infinity,next=-Infinity,blinkAt=Infinity,start=-Infinity,follow=false,step=0
  let fromX=0,fromY=0,moveAt=0,duration=.06
  function update(t,pose,talking,head,camera){
@@ -1269,8 +1304,8 @@ function createGaze(id){
    let yaw=(random()-.5)*.18,pitch=-.052,hold=.29+random()*.38,depth=.041
    if(focus==='visitor'){
     // Alternate between eye contact and a short glance at the mouth.
-    yaw=(random()-.5)*.056;pitch=step%4===2?-.071:.006
-    hold=.46+random()*.57
+    yaw=(random()-.5)*.044;pitch=step%5===3?-.066:.003
+    hold=step%5===3?.19+random()*.19:.58+random()*.76
    }else if(focus==='think'||focus==='idle'){
     yaw=(random()-.5)*.46;pitch=focus==='think'?.075+.11*random():-.064+.16*random()
     hold=.67+random()*.92;depth=.014
@@ -1290,14 +1325,11 @@ function createGaze(id){
    next=t+duration+hold;step++;state.focus=focus
   }
   let x=target.x,y=target.y,depth=target.z
-  if(camera){
+  if(camera&&focus==='visitor'){
    local.copy(camera.position);head.worldToLocal(local)
    local.y+=3;local.z-=75
    const range=Math.max(230,local.length())
-   // Keep the corneal reflection coupled to the observer, even while reading.
-   state.glintX=clamp(local.x/range,-.82,.82)*3.3
-   state.glintY=clamp(local.y/range,-.68,.68)*2.9
-   if(focus==='visitor'&&local.z>0){
+   if(local.z>0){
     x+=Math.atan2(local.x,Math.max(90,local.z))
     y+=Math.asin(clamp(local.y/range,-1,1))
     depth=clamp(25/range,.005,.052)
@@ -1322,6 +1354,8 @@ function createGaze(id){
   const approach=(a,b)=>a+clamp(b-a,-rate,rate)
   state.yaw=approach(state.yaw,mix(fromX,clamp(x,-.36,.36),u)+.003*sinDrift(phase))
   state.pitch=approach(state.pitch,mix(fromY,clamp(y,-.29,.22),u)+.002*sinDrift(phase*.68))
+  // The upper lid settles a little later than a vertical saccade.
+  state.lidPitch=reset?state.pitch:T.MathUtils.damp(state.lidPitch,state.pitch,19,dt)
   state.vergence=T.MathUtils.damp(state.vergence,depth,15,dt)
   state.lift=T.MathUtils.damp(state.lift,1.45*(pose?.think||0)+.81*(pose?.report||0)+(talking?.68+.54*Math.sin(phase*4.1):0),8,dt)
   state.pupil=T.MathUtils.damp(state.pupil,2.32-depth*5+.072*Math.sin(phase*1.6),5,dt)

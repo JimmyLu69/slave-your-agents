@@ -105,10 +105,12 @@ try{
    panel.width=1728;panel.height=864
    const edges=panel.cloneNode(),extra=edges.getContext('2d')
    const complexion=document.createElement('canvas'),closeups=complexion.getContext('2d',{willReadFrequently:true})
-   const detailChecks=[]
+   const detailChecks=[],cornerChecks=[]
    const probe=document.createElement('canvas'),pixels=probe.getContext('2d',{willReadFrequently:true})
    probe.width=probe.height=320
    complexion.width=3*540;complexion.height=2*540
+   const lids=document.createElement('canvas'),lidViews=lids.getContext('2d',{willReadFrequently:true})
+   lids.width=2*800;lids.height=7*210
    const skinExamples=['14','06','01','05','11','32']
    const hairline=panel.cloneNode(),edgesView=hairline.getContext('2d')
    const hairSheet=panel.cloneNode(),hairReview=hairSheet.getContext('2d')
@@ -323,6 +325,37 @@ try{
      renderer.render(stage,view)
      ctx.drawImage(renderer.domElement,(i%6)*size,(Math.floor(i/6)*3+j)*size)
     }
+    if(face.userData.preserved){
+     // Isolate the original two scans at a fixed image scale. The corners
+     // should stay put at maximum gaze while the iris hides under closed lids.
+     const col=name==='01'?0:800
+     renderer.setSize(800,800)
+     for(const [index,[yaw,pitch,blink,angle]] of [[0,0,0,0],[-.36,0,0,0],[.36,0,0,0],[0,-.25,0,0],[0,0,.51,0],[0,0,1,0],[.23,0,0,.47]].entries()){
+      view.position.set(.24*Math.sin(angle),centerY+.005,.084+.24*Math.cos(angle))
+      view.lookAt(0,centerY,.084)
+      gaze.set(blink,sign*yaw,pitch,.03)
+      renderer.render(stage,view)
+      lidViews.drawImage(renderer.domElement,0,280,800,210,col,index*210,800,210)
+     }
+     // At equal pitch the two canthi of each eye must remain stationary.
+     // Compare the corner skin and margin outside the moving iris footprint.
+     const ends=name==='01'?[156,289,511,644]:[148,296,504,652]
+     for(const end of ends){
+      const sample=row=>lidViews.getImageData(col+end-6,row*210+93,12,58).data
+      const neutral=sample(0)
+      let peak=0
+      for(const row of [1,2]){
+       const glance=sample(row)
+       let delta=0
+       for(let j=1;j<neutral.length;j+=4)delta+=Math.abs(neutral[j]-glance[j])
+       peak=Math.max(peak,4*delta/neutral.length)
+      }
+      cornerChecks.push([name,end,+peak.toFixed(2)])
+      if(peak>3)throw Error('Eye corner drift '+JSON.stringify(cornerChecks.at(-1)))
+     }
+     gaze.set(0,0,0,.03)
+     renderer.setSize(size,size)
+    }
     // Matched close-ups include the two preserved faces and each brow line,
     // the outer eye, cheek and nose at the same distance across revisions.
     const skinSlot=skinExamples.indexOf(name)
@@ -381,6 +414,7 @@ try{
     }
     stage.remove(root)
    }
+   frames.lids=lids.toDataURL('image/jpeg',.99).split(',')[1]
    frames.complexion=complexion.toDataURL('image/jpeg',.99).split(',')[1]
    frames.hairline=hairline.toDataURL('image/jpeg',.98).split(',')[1]
    frames.hair=hairSheet.toDataURL('image/jpeg',.98).split(',')[1]
@@ -397,7 +431,7 @@ try{
     const ordered=metrics.slice().sort((a,b)=>a.depth[axis]-b.depth[axis])
     return [label,[ordered[0],ordered.at(-1)].map(entry=>entry.key+' / '+entry.depth[axis].toFixed(1))]
    })
-   return {frames,results:{detailChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
+   return {frames,results:{detailChecks,cornerChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
   }
   const frame=t=>{
    drawRig.render(renderer,cam,t,1/30,false,false,true)
