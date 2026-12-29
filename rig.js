@@ -992,7 +992,9 @@ function dressPortrait(actor,bank,model,profile,number){
  // Maintain chin clearance relative to the collar, including shorter torsos.
  const collar=pos(b.LeftArm).y
  const dy=T.MathUtils.clamp((collar-origin.y+.093*size)/bind.y,-.043,-.016)-(model===9?.012:0)
- group.position.copy(new V(0,dy,model===15?.026:.004).applyQuaternion(group.quaternion))
+ // Move the frames and facial contact points with the portrait.
+ const fitY=actor.userData.lip.collarOffset*size/bind.y
+ group.position.copy(new V(0,dy+fitY,model===15?.026:.004).applyQuaternion(group.quaternion))
 }
 
 // Shared walkable floor, sampled at 25 cm. Paths use only open tiles.

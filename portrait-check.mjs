@@ -72,6 +72,8 @@ try{
    close.width=1800;close.height=1200
    const motion=document.createElement('canvas'),eyes=motion.getContext('2d')
    motion.width=1600;motion.height=360
+   const angles=document.createElement('canvas'),review=angles.getContext('2d')
+   angles.width=1440;angles.height=480
    const overview=document.createElement('canvas'),summary=overview.getContext('2d')
    overview.width=1440;overview.height=720
    const profiles=overview.cloneNode(),side=profiles.getContext('2d')
@@ -165,6 +167,23 @@ try{
      view.lookAt(center.clone().add(v(0,-.046,0)))
      renderer.render(stage,view)
      side.drawImage(renderer.domElement,360*(cell%4),360*Math.floor(cell/4))
+    }
+    if(name==='11'){
+     renderer.setSize(480,480)
+     for(const [column,yaw] of [0,-.39,1.42].entries()){
+      view.position.copy(center).add(v(.62*Math.sin(yaw),.006,.62*Math.cos(yaw)))
+      view.lookAt(center.clone().add(v(0,-.035,0)))
+      for(let n=0;n<24;n++)face.userData.animate(1+column*.4+n/60,false,.62,{glance:1},view)
+      renderer.render(stage,view)
+      review.drawImage(renderer.domElement,column*480,0)
+      if(column===1){
+       a.userData.style({frames:'on'})
+       renderer.render(stage,view)
+       frames.employee11Frames=renderer.domElement.toDataURL('image/jpeg',.98).split(',')[1]
+       a.userData.style({frames:'off'})
+      }
+     }
+     frames.angles=angles.toDataURL('image/jpeg',.98).split(',')[1]
     }
     renderer.setSize(size,size)
     stage.remove(a)
