@@ -1,12 +1,18 @@
 # Slave Your Agents
 
-**让本机的 Agent 坐进一间 3D 办公室。** 按 **Tab** 给 Codex、Claude Code、Antigravity 和 DeepSeek 派活，走到工位看进度、审代码。等游戏做好，走到中庭按 **E** 就能玩。想省资源，可以关掉 3D，只用管理面板。
+**走进 3D 办公室，指挥你电脑上正在工作的 Agent。** 给 Codex、Claude Code、Antigravity 和 DeepSeek 分派任务，走到工位看进度、审代码。做的是游戏？到中庭的游戏墙按 **E** 试玩。想省资源，切到纯管理模式就行。
 
-[下载 v1.4.0 · Windows / macOS](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.4.0) · [交给 Agent 一键部署](#给安装-agent-的提示词) · [发布游戏到墙上](#让-agent-发布-windows-游戏)
+[下载 v1.5.0 · Windows / macOS](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.5.0) · [交给 Agent 一键部署](#给安装-agent-的提示词) · [发布游戏到墙上](#让-agent-发布-windows-游戏)
 
 ![在多层中庭打开工作台，核对 Agent 请求执行的命令](office-workbench.jpg)
 
-### 主分支操作速览
+### v1.5.0 · 从派单到验收
+
+让一名 Agent 改界面，另一名等你验收后再跑测试。在「任务看板」设好[任务依赖](#从任务依赖到交付验收)，关掉浏览器，保留本机服务运行。回来按 **Tab** 处理审批和异常，对比两轮截图、代码和测试结果。
+
+按 **Ctrl + K** 找人或项目。员工遇到问题会走到你面前，你也可以随时去工位按 **E** 追加指令。只想逛逛，先打开 **… → 设置 → 防误操作**，避免命中员工时向真实会话发消息。
+
+### 操作速览
 
 - **Ctrl + K / ⌘ K**　按名字找员工、项目、命令或地点。用方向键选中，回车打开。搜索本身不会派单。
 - **E**　面向员工，选择「查看进度」「追加任务」或「中断工作」。只读会话和暂时不支持的操作会禁用。

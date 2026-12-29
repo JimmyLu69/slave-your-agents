@@ -44,7 +44,8 @@ def runtime(platform, cache):
 
 def payload():
     # Do not ship working directories, .env, local previews or optional private assets.
-    files = '''language.js theme.css projects.js projects.css operations.mjs delivery.mjs boot.js manage.html manage.css manage.js system.css system.js saves.js
+    files = '''session-state.js office-actions.js office-actions.css office-life.js dependencies.mjs
+        language.js theme.css projects.js projects.css operations.mjs delivery.mjs boot.js manage.html manage.css manage.js system.css system.js saves.js
         control.mjs meter.mjs meter.ps1 tray.ps1 remote.mjs updates.mjs index.html office.css workbench.css package.json LICENSE SCENE-CREDITS.md media.ps1
         room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js portraits.js male-hair.js male-ears.js rig.js task-panel.js personnel.js company.js director.js premises.js immersion.js atrium.js gallery.js tube.js spiral.js tower-lift.js interiors.js circulation.js behavior.js workspace-props.js penthouse.js broadcast.js voice-pcm.js dictation.mjs dictation.ps1 firearms.js
         acp-bridge.mjs acp.mjs activity.mjs codex-link.mjs conversation.mjs desktop-codex.mjs
@@ -94,7 +95,7 @@ def build(platform,cache,files):
         with zipfile.ZipFile(archive,'w') as z:
             if mac:
                 info=dict(CFBundleIdentifier='io.github.jimmylu69.slave-your-agents',CFBundleName='Slave Your Agents',
-                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='5',
+                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='6',
                           CFBundleShortVersionString=json.loads(files['package.json'])['version'],LSMinimumSystemVersion='13.5',LSUIElement=True)
                 put(z,base+'Info.plist',plistlib.dumps(info))
                 put(z,base+'MacOS/Office',(ROOT/'packaging/mac-launch').read_bytes().replace(b'\r\n',b'\n'),True)

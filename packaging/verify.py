@@ -13,11 +13,16 @@ from pathlib import Path
 
 dist=Path(__file__).resolve().parents[1]/'dist'
 version=json.loads((dist.parent/'package.json').read_text(encoding='utf-8'))['version']
+client_files=['session-state.js','office-actions.js','office-actions.css','office-life.js']
+runtime_files=client_files+['dependencies.mjs']
 for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
     with zipfile.ZipFile(dist/('Slave-Your-Agents-darwin-'+arch+'.zip')) as z:
         assert not z.testzip()
         root='Slave Your Agents.app/Contents/'
         plist=plistlib.loads(z.read(root+'Info.plist'))
+        assert plist['CFBundleVersion']=='6'
+        for name in runtime_files:
+            assert z.read(root+'Resources/'+name)==(dist.parent/name).read_bytes(), name
         assert plist['CFBundleShortVersionString']==json.loads(z.read(root+'Resources/package.json'))['version']==version
         launcher=root+'MacOS/'+plist['CFBundleExecutable']
         assert z.read(launcher).startswith(b'#!/bin/sh\n')
@@ -36,7 +41,7 @@ with tempfile.TemporaryDirectory() as tmp:
     result=subprocess.run([str(dist/'Slave-Your-Agents-win-x64-Setup.exe'),'--extract',str(target)],timeout=40)
     result.check_returncode()
     assert json.loads((target/'package.json').read_text(encoding='utf-8'))['version']==version
-    for module in ['native-wall.mjs','exe-games.mjs','play-wall.mjs']:
+    for module in runtime_files+['native-wall.mjs','exe-games.mjs','play-wall.mjs']:
         assert (target/module).read_bytes()==(dist.parent/module).read_bytes()
     assert not (target/'assets/operator.glb').exists()
     with socket.socket() as sock:
@@ -59,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with urllib.request.urlopen(urllib.request.Request(url+'/diagnostics',headers=headers)) as r:
             info=json.load(r)
             assert info['app']=='slave-your-agents' and not info['activity']
-        for name in ['fonts/latin.woff2','fonts/display.woff2','fonts/hans.woff2','fonts/song.woff2','language.js','locales/en.json','locales/zh-TW.json','locales/ja.json','locales/ko.json','locales/es.json','locales/pt-BR.json','locales/fr.json','locales/de.json','locales/nl.json','locales/pl.json','locales/ar.json','locales/he.json','theme.css','workbench.css','manage.css','projects.js','performance.js','welcome.js','three.module.js','three.core.js','assets/office-wardrobe.bin','manrope.woff2']:
+        for name in client_files+['fonts/latin.woff2','fonts/display.woff2','fonts/hans.woff2','fonts/song.woff2','language.js','locales/en.json','locales/zh-TW.json','locales/ja.json','locales/ko.json','locales/es.json','locales/pt-BR.json','locales/fr.json','locales/de.json','locales/nl.json','locales/pl.json','locales/ar.json','locales/he.json','theme.css','workbench.css','manage.css','projects.js','performance.js','welcome.js','three.module.js','three.core.js','assets/office-wardrobe.bin','manrope.woff2']:
             with urllib.request.urlopen(url+'/'+name) as r: assert r.read()
         subprocess.run(cmd,cwd=tmp,env=env,creationflags=flags,check=True,timeout=8)
         assert child.poll()==None
