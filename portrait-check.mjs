@@ -48,7 +48,7 @@ try{
   renderer.setSize(640,640)
   if(gallery){
    const cast=new Map()
-   const ids=new Set(),preserved=[]
+   const ids=new Set(),preserved=[],metrics=[]
    for(const a of [actor,...qa.pool.map(m=>m.actor)]){
     const face=a.userData.lip.mesh
     const p=face.geometry.attributes.position
@@ -63,6 +63,31 @@ try{
     ids.add(values.join(','))
     const key=face.name.slice(-2)
     if(face.userData.preserved)preserved.push(key)
+    // Measure in the same eye-centred space as the scan registration.
+    // Use the original landmarks to avoid sampling a different feature
+    // when, for example, the jaw was shortened or a nose was lifted.
+    if(!face.userData.preserved){
+     const ref=face.geometry.attributes.restFace
+     const patch=(r,h,axis,side=0,tip=false)=>{
+      const values=[]
+      for(let k=0;k<p.count;k++){
+       const x=ref.getX(k),y=ref.getY(k)
+       if(ref.getZ(k)<61||side*x<0||Math.abs(Math.abs(x)-r)>4||Math.abs(y-h)>4)continue
+       values.push(Math.abs(p.getComponent(k,axis)))
+      }
+      if(!values.length)throw Error('Missing surface on '+key)
+      // The nose patch includes interior nostril vertices. Only measure the outer tip.
+      return tip?Math.max(...values):values.sort((a,b)=>a-b)[Math.floor(values.length/2)]
+     }
+     const eye=patch(31,0,2)
+     const depth=[patch(31,0,0,-1)+patch(31,0,0,1),patch(0,-34,2,0,true)-eye,patch(0,-63,2)-eye,patch(0,-86,2)-eye]
+     // Regression bounds in model millimetres for this rig, not estimates of
+     // human anatomy. Catch protruding lips, splayed eyes and sunken jaws.
+     const [spacing,nose,lips,chin]=depth
+     if(!(spacing>55&&spacing<65&&nose>16&&nose<27&&lips>5&&lips<13&&chin>3&&chin<14&&nose-lips>7))
+      throw Error('Check face profile '+key+' '+JSON.stringify(depth))
+     metrics.push({key,depth})
+    }
     cast.set(key,a)
    }
    if(cast.size!==60||ids.size!==60||preserved.sort().join()!=='01,32')
@@ -74,6 +99,11 @@ try{
    motion.width=1600;motion.height=360
    const angles=document.createElement('canvas'),review=angles.getContext('2d')
    angles.width=1440;angles.height=480
+   const examples=['04','14','34','42','05','16','35','38']
+   const extremes=['06','07','17','22','45','46','56','58']
+   const panel=document.createElement('canvas')
+   panel.width=1728;panel.height=864
+   const edges=panel.cloneNode(),extra=edges.getContext('2d')
    const overview=document.createElement('canvas'),summary=overview.getContext('2d')
    overview.width=1440;overview.height=720
    const profiles=overview.cloneNode(),side=profiles.getContext('2d')
@@ -83,6 +113,9 @@ try{
    const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d')
    const team=document.createElement('canvas'),portraits=team.getContext('2d')
    team.width=1800;team.height=300*Math.ceil(cast.size/6)
+   const eyeBuffer=document.createElement('canvas'),failures=[]
+   eyeBuffer.width=320*4;eyeBuffer.height=28
+   const eyeContext=eyeBuffer.getContext('2d',{willReadFrequently:true})
    const size=320
    sheet.width=6*size;sheet.height=3*size*Math.ceil(cast.size/6)
    renderer.setSize(size,size)
@@ -168,6 +201,24 @@ try{
      renderer.render(stage,view)
      side.drawImage(renderer.domElement,360*(cell%4),360*Math.floor(cell/4))
     }
+    const group=extremes.includes(name)?extremes:examples
+    const slot=group.indexOf(name)
+    if(slot>=0){
+     const preview=group===examples?panel.getContext('2d'):extra
+     const yaw=slot%2?.41:-.41
+     view.position.copy(center).add(v(.61*Math.sin(yaw),.008,.61*Math.cos(yaw)))
+     view.lookAt(center.clone().add(v(0,-.026,0)))
+     for(let n=0;n<25;n++)face.userData.animate(1+n/60,false,.61,{glance:1},view)
+     // Advance past a blink so that the comparison includes both eyes.
+     for(let n=25;n<52&&face.userData.gaze.blink>.01;n++)
+      face.userData.animate(1+n/60,false,.61,{glance:1},view)
+     renderer.setSize(432,432)
+     renderer.render(stage,view)
+     preview.drawImage(renderer.domElement,432*(slot%4),432*Math.floor(slot/4))
+     preview.fillStyle='#fff'
+     preview.font='600 18px sans-serif'
+     preview.fillText(name,432*(slot%4)+16,432*Math.floor(slot/4)+30)
+    }
     if(name==='11'){
      renderer.setSize(480,480)
      for(const [column,yaw] of [0,-.39,1.42].entries()){
@@ -212,6 +263,35 @@ try{
      if(!Number.isFinite(gap)||gap>9)throw Error(name+' lip detached at '+range+' by '+gap+' mm')
     }
     for(let n=0;n<32;n++)face.userData.animate(n/60,true,.6,{}, {position:v(0,.112,.7)})
+    // Inspect a still, unmirrored camera in head space. Mirrored portraits
+    // reverse the yaw direction, so compare against their actual local X axis.
+    const gaze=a.userData.lip.look
+    const sign=Math.sign(face.scale.x)
+    const centerY=face.position.y
+    view.position.set(0,centerY,.48)
+    view.lookAt(0,centerY,0)
+    for(const [step,[yaw,blink]] of [[0,0],[-.36,0],[.36,0],[0,1]].entries()){
+     gaze.set(blink,sign*yaw,0,.03)
+     renderer.render(stage,view)
+     eyeContext.drawImage(renderer.domElement,0,146,320,28,step*320,0,320,28)
+    }
+    for(const start of [89,179]){
+     const samples=[]
+     for(let step=0;step<4;step++){
+      const {data}=eyeContext.getImageData(step*320+start,4,52,20)
+      let mass=0,x=0
+      for(let pixel=0;pixel<data.length;pixel+=4){
+       const dark=Math.max(0,93-data[pixel])
+       mass+=dark
+       x+=dark*((pixel/4)%52)
+      }
+      samples.push({center:x/Math.max(1,mass),mass})
+     }
+     const [middle,left,right,closed]=samples
+     if(!(middle.center>left.center+1.25&&right.center>middle.center+1.25&&closed.mass<middle.mass*.57))
+      failures.push({name,start,samples})
+    }
+    gaze.set(0,0,0,.03)
     for(const [j,yaw] of [0,.79,1.54].entries()){
      view.position.set(.601*Math.sin(yaw),.106,.601*Math.cos(yaw))
      view.lookAt(0,.102,0)
@@ -220,13 +300,20 @@ try{
     }
     stage.remove(root)
    }
+   frames.details=edges.toDataURL('image/jpeg',.98).split(',')[1]
+   frames.portraits=panel.toDataURL('image/jpeg',.98).split(',')[1]
    frames.profiles=profiles.toDataURL('image/jpeg',.97).split(',')[1]
    frames.eyes=motion.toDataURL('image/jpeg',.98).split(',')[1]
    frames.close=close.toDataURL('image/jpeg',.98).split(',')[1]
    frames.overview=overview.toDataURL('image/jpeg',.97).split(',')[1]
    frames.team=team.toDataURL('image/jpeg',.97).split(',')[1]
    frames[gallery]=sheet.toDataURL('image/jpeg',.97).split(',')[1]
-   return {frames,results:{heads:cast.size,distinct:ids.size,preserved}}
+   if(failures.length)throw Error('Eye motion check: '+failures.length+' failures '+JSON.stringify(failures.slice(0,4)))
+   const ranges=['eyeSpacing','nose','lips','chin'].map((label,axis)=>{
+    const ordered=metrics.slice().sort((a,b)=>a.depth[axis]-b.depth[axis])
+    return [label,[ordered[0],ordered.at(-1)].map(entry=>entry.key+' / '+entry.depth[axis].toFixed(1))]
+   })
+   return {frames,results:{heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
   }
   const frame=t=>{
    drawRig.render(renderer,cam,t,1/30,false,false,true)
