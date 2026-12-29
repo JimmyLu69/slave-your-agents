@@ -48,12 +48,26 @@ try{
   renderer.setSize(640,640)
   if(gallery){
    const cast=new Map()
-   for(const {actor:a} of qa.pool){
+   const ids=new Set(),preserved=[]
+   for(const a of [actor,...qa.pool.map(m=>m.actor)]){
     const face=a.userData.lip.mesh
-    if(!cast.has(face.name))cast.set(face.name,a)
+    const p=face.geometry.attributes.position
+    const values=[]
+    // Ignore glasses, colour, hairstyle and temples. Compare only facial geometry.
+    for(let i=0;i<p.count;i++){
+     const ref=face.geometry.attributes.restFace
+     if(Math.abs(ref.getX(i))>44||ref.getZ(i)<70||ref.getY(i)>25||ref.getY(i)<-90)continue
+     values.push(Math.round(p.getX(i)*2),Math.round(p.getY(i)*2),Math.round(p.getZ(i)*2))
+    }
+    if(values.length<250)throw Error('Missing facial landmarks')
+    ids.add(values.join(','))
+    const key=face.name.slice(-2)
+    if(face.userData.preserved)preserved.push(key)
+    cast.set(key,a)
    }
-   if(cast.size!==40)throw Error('Expected 40 face and hairstyle combinations, got '+cast.size)
-   const sample=['F0 Bob','F1 Braid','F2 Fringe','F3 Ponytail','M0 Tousled','M1 Part','M2 Swept','M4 Crop']
+   if(cast.size!==60||ids.size!==60||preserved.sort().join()!=='01,32')
+    throw Error('Unexpected roster '+JSON.stringify([cast.size,ids.size,preserved]))
+   const sample=['01','21','34','42','11','32','05','38']
    const overview=document.createElement('canvas'),summary=overview.getContext('2d')
    overview.width=1440;overview.height=720
    const profiles=overview.cloneNode(),side=profiles.getContext('2d')
@@ -62,9 +76,9 @@ try{
    scene.traverse(o=>{if(o.isDirectionalLight||o.isHemisphereLight||o.isAmbientLight)stage.add(o.clone())})
    const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d')
    const team=document.createElement('canvas'),portraits=team.getContext('2d')
-   team.width=1500;team.height=300*Math.ceil(cast.size/5)
+   team.width=1800;team.height=300*Math.ceil(cast.size/6)
    const size=320
-   sheet.width=5*size;sheet.height=3*size*Math.ceil(cast.size/5)
+   sheet.width=6*size;sheet.height=3*size*Math.ceil(cast.size/6)
    renderer.setSize(size,size)
    for(const [i,[name,a]] of Array.from(cast).sort().entries()){
     a.userData.style({frames:'off'})
@@ -86,16 +100,19 @@ try{
     }
     a.updateMatrixWorld(true)
     const center=face.getWorldPosition(v())
-    const angle=i%3===2?-.39:i%3===1?.06:.39
+    const cell=sample.indexOf(name)
+    const angle=cell>=0?[.39,.06,-.39,.06,-.39,.06,.39,-.39][cell]:.04
     view.position.copy(center).add(v(Math.sin(angle)*.791,.024,Math.cos(angle)*.791))
     view.lookAt(center.clone().add(v(0,-.046,0)))
-    a.userData.style({frames:i%6===3?'on':'off'})
+    a.userData.style({frames:'off'})
     for(let n=0;n<27;n++)face.userData.animate(n/60,true,.7,{},view)
     renderer.setSize(360,360)
     renderer.render(stage,view)
-    const cell=sample.indexOf(name.replace('Office / portrait ',''))
     if(cell>=0)summary.drawImage(renderer.domElement,360*(cell%4),360*Math.floor(cell/4))
-    portraits.drawImage(renderer.domElement,(i%5)*300,Math.floor(i/5)*300,300,300)
+    portraits.drawImage(renderer.domElement,(i%6)*300,Math.floor(i/6)*300,300,300)
+    portraits.font='600 15px sans-serif'
+    portraits.fillStyle='#fff'
+    portraits.fillText(name,(i%6)*300+11,Math.floor(i/6)*300+23)
     if(cell>=0){
      view.position.copy(center).add(v(.78,.018,.12))
      view.lookAt(center.clone().add(v(0,-.046,0)))
@@ -111,7 +128,7 @@ try{
      const {position,normal,scalp}=face.geometry.attributes
      if(!scalp||scalp.count!==position.count)throw Error('Missing scalp mask for '+name)
      for(const mesh of face.children){
-      if(mesh.visible!==(range<8)||!mesh.material.map||!mesh.geometry.attributes.position.array.every(Number.isFinite))throw Error('Invalid hair LOD for '+name)
+      if(mesh.visible!==(range<8||mesh.name==='Swept knot')||!mesh.geometry.attributes.uv||!mesh.geometry.attributes.position.array.every(Number.isFinite))throw Error('Invalid hair LOD for '+name)
      }
      if(!position.array.every(Number.isFinite)||normal.count!==position.count)throw Error(name+' invalid at '+range)
      const lip=a.userData.lip.point
@@ -133,7 +150,7 @@ try{
      view.position.set(.601*Math.sin(yaw),.106,.601*Math.cos(yaw))
      view.lookAt(0,.102,0)
      renderer.render(stage,view)
-     ctx.drawImage(renderer.domElement,(i%5)*size,(Math.floor(i/5)*3+j)*size)
+     ctx.drawImage(renderer.domElement,(i%6)*size,(Math.floor(i/6)*3+j)*size)
     }
     stage.remove(root)
    }
@@ -141,7 +158,7 @@ try{
    frames.overview=overview.toDataURL('image/jpeg',.97).split(',')[1]
    frames.team=team.toDataURL('image/jpeg',.97).split(',')[1]
    frames[gallery]=sheet.toDataURL('image/jpeg',.97).split(',')[1]
-   return {frames,results:{heads:cast.size}}
+   return {frames,results:{heads:cast.size,distinct:ids.size,preserved}}
   }
   const frame=t=>{
    drawRig.render(renderer,cam,t,1/30,false,false,true)
