@@ -147,6 +147,15 @@ const silhouettes=[
 ]
 const {abs,exp,sin,cos,sign}=Math
 const bell=x=>exp(-x*x)
+// Indexed by the visible portrait number. Offsets in millimetres for the
+// jaw, outer hair at jaw height, and temple, in that order.
+const contours={
+ 4:[2.3,3.6,1.3],6:[3.4,1.6,1.8],7:[.5,3.7,.5],12:[.9,6.7,1.3],
+ 14:[4.8,3.9,2.5],17:[0,4.7,0],19:[1.2,0,.4],21:[4.3,7.6,2.4],23:[1.7,6.4,.8],
+ 27:[1.8,0,1.3],31:[1.4,1.4,1.2],36:[.7,4.8,1.2],37:[2.4,4,1.7],40:[1.3,2.6,1],
+ 42:[0,3.6,0],44:[0,3.1,0],47:[2.2,2.9,1.2],51:[2.8,1.6,1.7],
+ 53:[1.5,4.5,.9],55:[1.1,0,.7],57:[1.9,7.5,2],59:[0,2.2,0]
+}
 function fitIdentity(base,id,f){
  const {profiles,spec}=base
  const ref=base.levels[2].attributes.position,mask=base.levels[2].attributes.scalp
@@ -172,9 +181,13 @@ function fitIdentity(base,id,f){
  const tied=f&&[6,17,30,41,52].includes(id)
  const short=f&&[9,18,28,33,43,54].includes(id)
  const loose=f&&[5,13,20,22,26,39,46,50,56].includes(id)
+ const [jawInset,hairInset,templeOut]=contours[id+1]??[0,0,0]
  const fall=tied?56:short?46:loose?-40:[2,-15,23,8,17,-31][cut]
  const crown=[-4,-10,5,0,7,-8][cut]
  const swing=sample(22),wave=sample(24)
+ // Jaw corner and chin proportions use separate cycles, so portraits
+ // sharing a base silhouette need not have the same lower face.
+ const jawCorner=sample(20),chinRound=sample(2)
  const asymmetry=sample(10),malar=sample(8),socket=sample(6),ridge=sample(14),pout=sample(28)
  const lift=(f?1.55:1.72)-.10*length
  const cornea=f?89.36:87.2
@@ -211,6 +224,10 @@ function fitIdentity(base,id,f){
   // cavity beneath it. Do not push its inner wall through the tip.
   const exterior=1-face*bell(x/8)*bell((y+34)/6)*(1-smooth(z,104,111))
   let Z=z+exterior*(a*(near.getZ(i)-z)+b*(scan.getZ(i)-z))
+  const angleBand=jawArea*smooth(r,20,47)*(1-smooth(r,55,73))*bell((y+69)/25)
+  X+=s*angleBand*jawCorner*(f?1.45:3.4)
+  X+=x*contour*chinRound*(f?.053:.081)*bell(r/35)
+  Y+=contour*chinRound*(f?1.32:2.18)*bell(r/42)
   X+=s*cheek*cheeks*.59
   Z+=cheek*(1.19*malar-.18*cheeks)+contour*(projection*1.88+(f?-1.17:.59))
   Z+=malarPad*((f?.4:1.45)+.52*malar)
@@ -239,7 +256,8 @@ function fitIdentity(base,id,f){
   // rigid hair shell, and no open perimeter at the nape or ears.
   const top=smooth(y,18,106),sides=smooth(r,39,74)
   const edge=hair*smooth(z,42,81)*(1-top)
-  const ends=Math.min(1,hair*1.9)*smooth(-y,8,122)
+  const tipWeight=loose?smooth(hair,.32,.92):Math.min(1,hair*1.9)
+  const ends=tipWeight*smooth(-y,8,122)
   const curl=sin(.039*y+.012*z+wave*2.2)
   X+=top*(part*7+wave*3*curl)
   X+=s*hair*sides*(3.5*wave*curl+swing*3)
@@ -247,16 +265,18 @@ function fitIdentity(base,id,f){
   Z+=top*swing*9+edge*3
   if(f){
    X+=ends*(s*(swing*6+wave*4*curl)+part*6)
-   const lengthMask=Math.min(1,hair*1.7)*smooth(-y,-20,140)
-   const lock=loose?smooth(r,37,55)*(1-smooth(z,46,61))*smooth(-y,43,116):1
+   // The scan joins skin and hair along the jaw. Keep the forward and
+   // downward pull of long tresses off the shared cheek triangles.
+   const lengthMask=(loose?tipWeight:Math.min(1,hair*1.7))*smooth(-y,-20,140)
+   const lock=loose?smooth(r,45,61)*(1-smooth(z,38,54))*smooth(-y,53,119):1
    Y+=lengthMask*(fall*lock+part*x*.09+wave*3*curl)
    Z+=ends*(s*part*5+wave*5)
    const textureWave=sin(.068*y+.017*z+.58*s)*smooth(-y,-34,94)
-   X+=s*hair*sides*(cut===5?8*textureWave:cut===3?-5*ends:cut===4?5*curl:0)
+   X+=s*hair*sides*(cut===5?(tied||short?3.2:5.8)*textureWave:cut===3?-5*ends:cut===4?3.6*curl:0)
    X+=hair*sides*part*3
    Y+=hair*top*wave*x*.07
    if(cut===2||cut===4){
-    X+=s*ends*5
+    X+=s*ends*(loose?1.8:short?4:2.3)
     Z+=ends*5
    }
    if(tied||short){
@@ -278,7 +298,22 @@ function fitIdentity(base,id,f){
     // Let the long front sections fall over the collar, clear of the shoulders.
     const drape=lock*ends*smooth(z,-26,37)
     Z+=drape*(57+part*s*7)
-    X+=s*ends*(-6+4*textureWave)+part*ends*4-s*10*drape
+    X+=s*ends*(-7.3+3.3*textureWave)-part*ends*.8-s*12*drape
+   }
+   if(!short&&!tied&&!loose){
+    // Bring the outside of the bob in along the jaw, without dragging
+    // the edge of the chin or the collar with the tips.
+    const tips=smooth(-Y,48,120)*smooth(r,53,85)*hair
+    X-=s*tips*(6.4+1.6*wave)
+    Y-=tips*(4+swing)
+   }
+   if(jawInset||hairInset||templeOut){
+    const side=smooth(r,24,52)*(1-smooth(r,57,82))
+    const lowerCheek=smooth(-y,19,72)*(1-smooth(-y,82,103))*smooth(z,29,58)
+    X-=s*jawInset*side*lowerCheek
+    X+=s*templeOut*smooth(r,45,55)*(1-smooth(r,62,80))*bell((y-11)/33)
+    const falloff=loose?bell((Y+91)/55):bell((Y+67)/47)
+    X-=s*hairInset*smooth(r,59,86)*hair*falloff
    }
   }
   else{
@@ -889,6 +924,8 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  const levels=bob?(base.bobLevels??=fitBobContour(base)):(identity?.levels||profiles[shape])
  const flow=locked?new T.Vector4():new T.Vector4(1,identity.part,identity.wave,identity.swing)
  const eyeFit=identity?.eyeFit??new V(0,0,f?.05:-.3)
+ // Open tighter lids more while retaining the individual crease and arch.
+ const lidGain=player?0:1-.22*eyeFit.y-.07*eyeFit.x
  const mat=material.clone()
  const gaze=createGaze(id),pupilSize={value:2.08},lidDelay={value:0}
  const look=new T.Vector4(),mood=new T.Vector4()
@@ -925,7 +962,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  }
  mat.onBeforeCompile=shader=>{
   skinShader(shader)
-  Object.assign(shader.uniforms,{pupilSize,lidDelay,lashMap:{value:lashTexture()},browMap:{value:browsTexture()},surfaceDetail:{value:skinDetailTexture()},faceSeed:{value:id+1},
+  Object.assign(shader.uniforms,{lidGain:{value:lidGain},pupilSize,lidDelay,lashMap:{value:lashTexture()},browMap:{value:browsTexture()},surfaceDetail:{value:skinDetailTexture()},faceSeed:{value:id+1},
    fibreMap:{value:hairTexture()},tiedUp:{value:identity?.tied?1:0},eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
   const common='uniform vec4 look,mood,variant,portraitFit,traits,flow; uniform vec3 sculpt; varying vec3 facePoint; varying float roots;varying vec2 marginFit; varying vec3 eyeView,orbitNormal;\n'
   shader.vertexShader=common+'attribute float scalp;attribute vec2 hairEdge;attribute vec3 restFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -978,7 +1015,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    orbitNormal=normalize(normalMatrix*vec3(sign(position.x)*(.19+.042*ex),.048*h-.1,1.));
    eyeView=normalize((cameraPosition-(modelMatrix*vec4(transformed,1.)).xyz)*mat3(modelMatrix));
   `)
-  shader.fragmentShader=common+hairShader+'uniform sampler2D lashMap,browMap,surfaceDetail;uniform float pupilSize,lidDelay,faceSeed,tiedUp;uniform vec3 hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+  shader.fragmentShader=common+hairShader+'uniform sampler2D lashMap,browMap,surfaceDetail;uniform float lidGain,pupilSize,lidDelay,faceSeed,tiedUp;uniform vec3 hairTint,complexion,eyeFit;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
    #include <map_fragment>
    vec3 p=facePoint;
    float f=portraitFit.x;
@@ -1129,19 +1166,19 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     // including on the two original scans. Only the globe turns.
     float aa=clamp(.64*max(length(dx),length(dy)),.108,1.13);
     float center=mix(31.1-.56*f,31.65,sculpt.x);
-    float halfSpan=mix(13.28-.55*f,13.06+.54*eyeFit.x,sculpt.x);
+    float halfSpan=mix(13.28-.55*f,13.06+.54*eyeFit.x,sculpt.x)+1.32*lidGain;
     float t=(r-center)/halfSpan;
     float arch=max(0.,1.-t*t);
     // Define the angle once around a level baseline. Shape the two arcs
     // separately so fuller eyes do not need a raised temporal corner.
-    float tilt=.29*eyeFit.z-.105*max(eyeFit.z,0.);
+    float tilt=.29*eyeFit.z-.22*max(eyeFit.z,0.);
     float line=h-tilt*t+mix(.64,.48,sculpt.x)+.18*t*t;
     float follow=look.z+lidDelay;
     float fullness=sin(2.91*faceSeed);
-    float bow=pow(arch,.90-.054*f-.09*eyeFit.y+.078*fullness);
+    float bow=pow(arch,.88-.036*f-.065*eyeFit.y+.096*fullness);
     float upper=mix(3.48+.87*f,3.88+.48*f+.42*eyeFit.y,sculpt.x);
-    upper=(upper+follow*5.6-.76*mood.w+.1*lateral*sin(faceSeed))*bow*(1.-(.145+.11*eyeFit.x)*t);
-    float lower=-(3.23+.35*f+.11*fullness-follow*2.2-.41*mood.w)*pow(arch,.96+.11*eyeFit.x)*(1.+(.149-.074*eyeFit.y)*t);
+    upper=(upper+lidGain*(1.35-.17*f)+follow*5.6-.76*mood.w+.1*lateral*sin(faceSeed))*bow*(1.-(.129+.122*eyeFit.x+.05*fullness)*t);
+    float lower=-(3.23+.35*f+.11*fullness+.57*lidGain-follow*2.2-.41*mood.w)*pow(arch,.96+.11*eyeFit.x)*(1.+(.149-.074*eyeFit.y)*t);
     float close=smoothstep(.018,.96,look.x);
     float seam=mix(lower,upper,.17);
     float nasal=smoothstep(.56,.965,-t)*arch;
@@ -1182,7 +1219,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     vec2 q=vec2(ca.x*sphere.x-sa.x*sphere.z,
       ca.y*sphere.y-sa.y*(sa.x*sphere.x+ca.x*sphere.z));
     float d=length(q);
-    float radius=5.71+.13*sin(faceSeed*2.7)+.19*f;
+    float radius=5.71+.13*sin(faceSeed*2.7)+.19*f+(.34+.10*f)*lidGain;
     float iris=1.-smoothstep(radius-.23-aa,radius+.23+aa,d);
     float shade=.29+.71*smoothstep(-.45,4.6,top);
     float globeLight=(1.-.45*t*t)*shade*(.78+.22*smoothstep(-.3,1.6,bottom));

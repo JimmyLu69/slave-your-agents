@@ -110,7 +110,7 @@ try{
    probe.width=probe.height=320
    complexion.width=3*540;complexion.height=2*540
    const lids=document.createElement('canvas'),lidViews=lids.getContext('2d',{willReadFrequently:true})
-   lids.width=2*800;lids.height=7*210
+   lids.width=2*800;lids.height=8*210
    const paired=document.createElement('canvas'),frontView=paired.getContext('2d')
    paired.width=2*540;paired.height=540
    const skinExamples=['14','06','01','05','11','32']
@@ -130,9 +130,20 @@ try{
    const eyeContext=eyeBuffer.getContext('2d',{willReadFrequently:true})
    // Compare actual projected canthi after mesh, vertex and eyelid deformations.
    // A separate aperture pass excludes eyeliner, lashes, brows and hair.
-   const inclinations=[]
+   const inclinations=[],openings=[],silhouettes=[]
+   const roster=document.createElement('canvas'),cards=roster.getContext('2d')
+   const directory=document.createElement('canvas'),grid=directory.getContext('2d')
+   directory.width=6*300;directory.height=10*360
+   roster.width=450*4;roster.height=540*3
+   const still=document.createElement('canvas'),sampleView=still.getContext('2d',{willReadFrequently:true})
+   still.width=still.height=540
    const lineup=document.createElement('canvas'),rowView=lineup.getContext('2d')
    lineup.width=360*5;lineup.height=100*12
+   const featureIDs=['14','21','38','57']
+   const feature=document.createElement('canvas'),fronts=feature.getContext('2d')
+   feature.width=4*450;feature.height=540
+   const oblique=roster.cloneNode(),turns=oblique.getContext('2d')
+   const turnIDs=['06','07','12','14','17','21','23','40','47','51','53','57']
    const maskStage=new T.Scene(),aperture=new Uint8Array(360*100*4)
    function measureCorners(face,view,name){
     const material=face.material.clone()
@@ -152,6 +163,7 @@ try{
     gl.readPixels(0,0,360,100,gl.RGBA,gl.UNSIGNED_BYTE,aperture)
     for(const sign of [-1,1]){
      const columns=[]
+     let height=0,area=0
      for(let i=0;i<180;i++){
       const x=sign<0?179-i:180+i
       let weight=0,ySum=0
@@ -159,10 +171,15 @@ try{
        const w=aperture[4*(y*360+x)]
        ySum+=w*y;weight+=w
       }
+      height=Math.max(height,weight/255);area+=weight/255
       if(weight>120)columns.push(ySum/weight)
      }
-     if(columns.length<60||columns.length>125)throw Error('Check exposed eye width '+name+' '+columns.length)
+     // Guard both squinting and excessive opening. Units are projected pixels
+     // in the fixed 360 x 100 mask above, measured separately for each eye.
+     if(columns.length<82||columns.length>118||height<29||height>41||area<1910||area>3090)
+      throw Error('Eye opening outside range '+JSON.stringify({name,sign,width:columns.length,height,area}))
      const mean=xs=>xs.reduce((a,b)=>a+b,0)/xs.length
+     openings.push([name,columns.length,+height.toFixed(2),Math.round(area)])
      const rise=mean(columns.slice(-5))-mean(columns.slice(0,5))
      inclinations.push([name,sign,+(Math.atan2(rise,columns.length-5)*180/Math.PI).toFixed(2)])
     }
@@ -378,36 +395,50 @@ try{
     rowView.fillText(name,sx+6,sy+17)
     measureCorners(face,view,name)
     view.clearViewOffset()
-    renderer.setSize(size,size)
+    // Use a neutral, unoccluded view at identical scale across the roster.
+    view.position.set(0,centerY+.002,.482)
+    view.lookAt(0,centerY-.014,.085)
+    renderer.setSize(540,540)
+    renderer.render(stage,view)
+    sampleView.drawImage(renderer.domElement,0,0)
+    const tx=i%4*450,ty=Math.floor(i%12/4)*540
+    cards.drawImage(still,45,0,450,540,tx,ty,450,540)
+    cards.fillStyle='#fff';cards.font='600 21px sans-serif'
+    cards.fillText(name,tx+14,ty+32)
+    const featureIndex=featureIDs.indexOf(name)
+    if(featureIndex!==-1)fronts.drawImage(roster,tx,ty,450,540,featureIndex*450,0,450,540)
+    grid.drawImage(roster,tx,ty,450,540,i%6*300,Math.floor(i/6)*360,300,360)
+    if(i%12===11)frames['roster-'+(i-10)+'-'+(i+1)]=roster.toDataURL('image/jpeg',.98).split(',')[1]
+    // Compare the visible skin and hair silhouettes in the same lighting.
+    // Five-row averages avoid aliasing at the hairline and lip corners.
+    const rgba=sampleView.getImageData(0,0,540,540).data
+    function widths(y){
+     let skin=0,hair=0
+     for(let j=y-2;j<=y+2;j++){
+      for(let x=0;x<540;x++){
+       const k=(j*540+x)*4
+       if(rgba[k]>140&&rgba[k]-rgba[k+2]>20)skin++
+       if(rgba[k]<92)hair++
+      }
+     }
+     return {skin:Math.round(skin/5),total:Math.round((skin+hair)/5)}
+    }
+    const cheek=widths(290),nose=widths(350),mouth=widths(375),jaw=widths(415)
+    silhouettes.push({name,temple:widths(210),cheek,nose,mouth,jaw})
+    // Broad and narrow jaws both taper. Hair is measured separately so a
+    // flared lock cannot hide an unchanged or widening lower cheek.
+    if(!(cheek.skin>nose.skin&&nose.skin>mouth.skin&&mouth.skin>jaw.skin&&
+     mouth.skin>cheek.skin*.70&&mouth.skin<cheek.skin*.905&&jaw.skin>cheek.skin*.60&&
+     mouth.total<cheek.total*1.03&&jaw.total<cheek.total*1.04))
+     throw Error('Check face and hair contour '+JSON.stringify(silhouettes.at(-1)))
     if(face.userData.preserved){
-     // Isolate the original two scans at a fixed image scale. The corners
-     // should stay put at maximum gaze while the iris hides under closed lids.
+     // Isolate the two original scans for detailed motion checks.
      const col=name==='01'?0:800
-     view.position.set(0,centerY+.002,.482)
-     view.lookAt(0,centerY-.014,.085)
-     renderer.setSize(540,540)
-     renderer.render(stage,view)
-     frontView.drawImage(renderer.domElement,col?540:0,0)
+     frontView.drawImage(still,col?540:0,0)
      if(name==='01'){
-      // Keep the head scale fixed for the cheek, jaw and bob comparison.
       const sheet=document.createElement('canvas'),context=sheet.getContext('2d')
       sheet.width=540*3;sheet.height=540
-      context.drawImage(renderer.domElement,0,0)
-      // Compare the visible skin and hair silhouettes in the same lighting.
-      // Five-row averages avoid aliasing at the hairline and lip corners.
-      const rgba=frontView.getImageData(0,0,540,540).data
-      function widths(y){
-       let skin=0,hair=0
-       for(let j=y-2;j<=y+2;j++){
-        for(let x=0;x<540;x++){
-         const k=(j*540+x)*4
-         if(rgba[k]>140&&rgba[k]-rgba[k+2]>20)skin++
-         if(rgba[k]<92)hair++
-        }
-       }
-       return {skin:Math.round(skin/5),total:Math.round((skin+hair)/5)}
-      }
-      const cheek=widths(290),nose=widths(350),mouth=widths(375),jaw=widths(415)
+      context.drawImage(still,0,0)
       Object.assign(contour,{cheek,nose,mouth,jaw})
       if(!(cheek.skin>nose.skin&&nose.skin>mouth.skin&&mouth.skin>jaw.skin&&
        mouth.skin>cheek.skin*.78&&mouth.skin<cheek.skin*.92&&jaw.skin>cheek.skin*.62&&
@@ -422,7 +453,7 @@ try{
       frames.contour=sheet.toDataURL('image/jpeg',.99).split(',')[1]
      }
      renderer.setSize(800,800)
-     for(const [index,[yaw,pitch,blink,angle]] of [[0,0,0,0],[-.36,0,0,0],[.36,0,0,0],[0,-.25,0,0],[0,0,.51,0],[0,0,1,0],[.23,0,0,.47]].entries()){
+     for(const [index,[yaw,pitch,blink,angle]] of [[0,0,0,0],[-.36,0,0,0],[.36,0,0,0],[0,-.25,0,0],[0,.22,0,0],[0,0,.51,0],[0,0,1,0],[.23,0,0,.47]].entries()){
       view.position.set(.24*Math.sin(angle),centerY+.005,.084+.24*Math.cos(angle))
       view.lookAt(0,centerY,.084)
       gaze.set(blink,sign*yaw,pitch,.03)
@@ -431,7 +462,7 @@ try{
      }
      // At equal pitch the two canthi of each eye must remain stationary.
      // Compare the corner skin and margin outside the moving iris footprint.
-     const ends=name==='01'?[156,289,511,644]:[148,296,504,652]
+     const ends=name==='01'?[149,296,504,651]:[141,303,497,659]
      for(const end of ends){
       const sample=row=>lidViews.getImageData(col+end-6,row*210+93,12,58).data
       const neutral=sample(0)
@@ -446,8 +477,19 @@ try{
       if(peak>3)throw Error('Eye corner drift '+JSON.stringify(cornerChecks.at(-1)))
      }
      gaze.set(0,0,0,.03)
-     renderer.setSize(size,size)
     }
+    const turnIndex=turnIDs.indexOf(name)
+    if(turnIndex!==-1){
+     const angle=.57*(turnIndex%2?-1:1)
+     view.position.set(.482*Math.sin(angle),centerY+.002,.482*Math.cos(angle))
+     view.lookAt(0,centerY-.014,.055)
+     renderer.setSize(540,540)
+     renderer.render(stage,view)
+     const x=turnIndex%4*450,y=Math.floor(turnIndex/4)*540
+     turns.drawImage(renderer.domElement,45,0,450,540,x,y,450,540)
+     turns.fillStyle='#fff';turns.font='600 21px sans-serif';turns.fillText(name,x+14,y+32)
+    }
+    renderer.setSize(size,size)
     // Matched close-ups include the two preserved faces and each brow line,
     // the outer eye, cheek and nose at the same distance across revisions.
     const skinSlot=skinExamples.indexOf(name)
@@ -514,6 +556,9 @@ try{
    // Check both tails as well as a systematic bias across the whole roster.
    if(Math.abs(anglesDeg.mean)>.85||inclinations.some(([name,,deg])=>Math.abs(deg)>(preserved.includes(name)?1.4:2.65)))
     throw Error('Eye inclination outside neutral range '+JSON.stringify(anglesDeg))
+   frames.directory=directory.toDataURL('image/jpeg',.97).split(',')[1]
+   frames.feature=feature.toDataURL('image/jpeg',.99).split(',')[1]
+   frames.turns=oblique.toDataURL('image/jpeg',.98).split(',')[1]
    frames.lineup=lineup.toDataURL('image/jpeg',.98).split(',')[1]
    frames.paired=paired.toDataURL('image/jpeg',.98).split(',')[1]
    frames.lids=lids.toDataURL('image/jpeg',.99).split(',')[1]
@@ -533,7 +578,7 @@ try{
     const ordered=metrics.slice().sort((a,b)=>a.depth[axis]-b.depth[axis])
     return [label,[ordered[0],ordered.at(-1)].map(entry=>entry.key+' / '+entry.depth[axis].toFixed(1))]
    })
-   return {frames,results:{contour,anglesDeg,detailChecks,cornerChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
+   return {frames,results:{silhouettes,openings,contour,anglesDeg,detailChecks,cornerChecks,heads:cast.size,distinct:ids.size,preserved,eyes:cast.size*2,mm:Object.fromEntries(ranges)}}
   }
   const frame=t=>{
    drawRig.render(renderer,cam,t,1/30,false,false,true)
@@ -655,7 +700,11 @@ try{
  if(process.env.SYA_TEST_SHOTS)for(const [name,data] of Object.entries(frames)){
   await writeFile(join(process.env.SYA_TEST_SHOTS,'ui-'+name+'.jpg'),Buffer.from(data,'base64'))
  }
- console.log(results)
+ if(results.silhouettes&&process.env.SYA_TEST_SHOTS)await writeFile(join(process.env.SYA_TEST_SHOTS,'roster.json'),JSON.stringify(results))
+ const {silhouettes,openings,...summary}=results
+ if(openings)summary.eyeArea=openings.reduce((sum,row)=>sum+row[3],0)/openings.length
+ if(silhouettes)summary.contoursChecked=silhouettes.length
+ console.log(summary)
  if(!results.heads){
   assert(results.planted>20&&results.slip<.005)
   assert(results.strokes>0)
