@@ -104,6 +104,7 @@ try{
    const panel=document.createElement('canvas')
    panel.width=1728;panel.height=864
    const edges=panel.cloneNode(),extra=edges.getContext('2d')
+   const hairline=panel.cloneNode(),edgesView=hairline.getContext('2d')
    const hairSheet=panel.cloneNode(),hairReview=hairSheet.getContext('2d')
    const overview=document.createElement('canvas'),summary=overview.getContext('2d')
    overview.width=1440;overview.height=720
@@ -243,12 +244,23 @@ try{
     root.position.set(0,0,0);root.quaternion.identity();root.scale.setScalar(1)
     for(const range of [16,6,2.9,.6]){
      face.userData.animate(-range,false,range)
-     const {position,normal,scalp}=face.geometry.attributes
+     const {position,normal,scalp,hairEdge}=face.geometry.attributes
+     if(hairEdge?.count!==position.count||hairEdge.itemSize!==2||!hairEdge.array.every(Number.isFinite))
+      throw Error('Invalid registered hairline for '+name)
      if(!scalp||scalp.count!==position.count)throw Error('Missing scalp mask for '+name)
      for(const mesh of face.children){
       if(mesh.name==='Temple strands'){
        const {index,drawRange}=mesh.geometry
        const fringe=mesh.userData.fringeCount
+       if(range===.6){
+        const {uv,position}=mesh.geometry.attributes
+        let left=0,right=0
+        for(let i=0;i<uv.count;i++)if(uv.getY(i)>=4&&position.getY(i)<23){
+         if(position.getX(i)<0)left++
+         else right++
+        }
+        if(!left||!right)throw Error('Missing temple locks for '+name)
+       }
        if(!(fringe>0&&fringe<index.count&&fringe%3===0))throw Error('Missing hair guides for '+name)
        if(drawRange.count!==(range<2.45?Infinity:fringe))throw Error('Incorrect strand budget for '+name)
       }
@@ -313,10 +325,18 @@ try{
      view.lookAt(0,.167,0)
      renderer.render(stage,view)
      hairReview.drawImage(renderer.domElement,(j%4)*432,Math.floor(j/4)*432)
+     // Keep the temples and the hair/skin boundary large enough to inspect.
+     const side=[-.38,.26,.92,-.8,-1.21,.96,.36,-.77][j]
+     const focus=v(.062*Math.sin(side),[.155,.172,.151,.15,.125,.14,.16,.144][j],.082*Math.cos(side))
+     view.position.copy(focus).add(v(.228*Math.sin(side),.025,.228*Math.cos(side)))
+     view.lookAt(focus)
+     renderer.render(stage,view)
+     edgesView.drawImage(renderer.domElement,(j%4)*432,Math.floor(j/4)*432)
      renderer.setSize(size,size)
     }
     stage.remove(root)
    }
+   frames.hairline=hairline.toDataURL('image/jpeg',.98).split(',')[1]
    frames.hair=hairSheet.toDataURL('image/jpeg',.98).split(',')[1]
    frames.details=edges.toDataURL('image/jpeg',.98).split(',')[1]
    frames.portraits=panel.toDataURL('image/jpeg',.98).split(',')[1]

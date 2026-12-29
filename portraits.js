@@ -9,6 +9,57 @@ const calibration=[
  {file:'man',scale:[158,154,156],eye:.165,z:6,mouth:-64.3,lip:101},
  {file:'woman',scale:[164,166,165],eye:.254,z:12,mouth:-63.2,lip:105}
 ]
+// Samples along the colour boundary of each scan, from part to temple.
+// Register them against nearby vertices once and carry their displacement
+// through each person's forehead, jaw and ear fit. Units are millimetres.
+function registerHairline(g,f){
+ const {position}=g.attributes
+ const edge=new Float32Array(position.count*2)
+ const from=new V(),ab=new V(),delta=new V(),across=new V(),temple=new V()
+ const paths=[-1,1].map(s=>{
+  const knots=f?
+   [[0,69,89],[10,67,90],[21,62,92],[32,53,91],[39,42,92],[45,30,89],
+    [49,18,84],[52,6,78],[55,-5,74],[58,-14,70],[60,-24,66],[60,-35,61],[59,-45,56],[57,-54,53]]:
+   [[0,56,90],...(s>0?[[12,58,86],[23,61,79],[32,59,76],[41,49,74],[46,40,72],[52,33,68]]:
+    [[13,52,89],[23,47,89],[32,43,85],[43,38,77],[51,29,72]]),
+    [56,26,64],[60,22,59],[63,15,51],[66,6,43],[67,-2,39],
+    [68,-12,35],[69,-21,31],[69,-26,24],[69,-27,15],[69,-26,8]]
+  const samples=knots.map(([x,y,z])=>({p:new V(x*s,y,z),weights:[]}))
+  for(let i=0;i<position.count;i++){
+   from.fromBufferAttribute(position,i)
+   if(from.z< -14||from.x*s< -9||from.y< -71||from.y>94)continue
+   let best=400
+   for(let j=0;j<samples.length;j++){
+    const {p,weights}=samples[j]
+    const d=from.distanceToSquared(p)
+    if(d<100&&(!weights[2]||weights[2].d>d)){
+     weights.push({i,d})
+     weights.sort((a,b)=>a.d-b.d)
+     weights.length=Math.min(3,weights.length)
+    }
+    if(!j||from.x*s<0)continue
+    const a=samples[j-1].p
+    ab.subVectors(p,a)
+    delta.subVectors(from,a)
+    const t=clamp(delta.dot(ab)/ab.lengthSq(),0,1)
+    delta.addScaledVector(ab,-t)
+    const dist=delta.lengthSq()
+    if(dist>=best)continue
+    best=dist
+    // Positive on the hair side. Keep the metric continuous round the
+    // curved corner where the sideburn tapers towards the earlobe.
+    across.set(s*abs(ab.y),ab.x*s,0)
+    if(!f)across.lerp(temple.set(0,-ab.z,ab.y),smooth(abs(p.x),42,65))
+    const strength=1-smooth(best,64,400)
+    edge[i*2]=strength
+    edge[i*2+1]=delta.dot(across.normalize())*strength
+   }
+  }
+  return samples
+ })
+ return {paths,edge:new T.BufferAttribute(edge,2)}
+}
+
 export async function loadPortraits(loader){
  const [depth,heads]=await Promise.all([
   fetch('/assets/office-profiles.bin').then(async r=>{
@@ -74,6 +125,9 @@ export async function loadPortraits(loader){
   const end=offset+base.levels[2].attributes.position.count
   const scalp=new T.BufferAttribute(depth.subarray(offset,end),1,true)
   for(const levels of base.profiles)for(const g of levels)g.setAttribute('scalp',scalp)
+  const {paths,edge}=registerHairline(base.levels[2],f)
+  base.hairline=paths
+  for(const levels of base.profiles)for(const g of levels)g.setAttribute('hairEdge',edge)
   offset=end
   for(const levels of base.profiles)for(const g of levels)g.setAttribute('restFace',g.attributes.position)
  }
@@ -402,12 +456,12 @@ const hairShader=`
   float offset=tilt*dot(n,halfWay);
   float peak=abs(s)+offset;
   float lobe=exp(-22.*peak*peak);
-  float glint=exp(-98.*peak*peak);
+  float glint=exp(-76.*peak*peak);
   float rim=pow(1.-clamp(dot(n,eye),0.,1.),3.);
   float exposure=smoothstep(-.46,.83,dot(n,light));
   float bristle=texel.r*texel.g;
   vec3 reflection=mix(vec3(.86,.89,1.),tint/(.003+max(tint.r,max(tint.g,tint.b))),.26);
-  return reflection*(.002+.019*lobe+.034*glint*texel.a+.014*rim)
+  return reflection*(.002+.016*lobe+.028*glint*texel.a+.014*rim)
     *(.12+bristle*3.6)*(.19+.81*exposure);
  }
 `
@@ -439,7 +493,7 @@ function wisps(g,f,style,rnd,points,uv,colors,indices){
   w.crossVectors(n,t).normalize()
   const num=points.length/3,steps=7,len=15+rnd()*19
   const rise=1.1+3.2*rnd()**2,curl=5*rnd()-2.5,tone=.65+rnd()*1.15
-  const radius=.18+rnd()**3*(p.z>58?.46:.92)
+  const radius=.29+rnd()**3*(p.z>58?.11:.76)
   const bend=f&&!style.tied&&p.y<40?.0018:.0058
   const roll=rnd()*2.4-1.2
   for(let j=0;j<=steps;j++){
@@ -460,7 +514,79 @@ function wisps(g,f,style,rnd,points,uv,colors,indices){
  }
 }
 
-function fringe(g,id,f,style,hair){
+// Irregular groups of fine hairs follow the fitted contour. Within a group
+// roots share a direction; the shorter regrowth falls out before the tips.
+function templeLocks(g,paths,f,style,rnd,points,uv,colors,indices){
+ const {position,restFace}=g.attributes
+ const v=new V(),a=new V()
+ for(const samples of paths){
+  const fitted=samples.map(({p,weights})=>{
+   const q=p.clone()
+   const sum=weights.reduce((total,w)=>total+1/(w.d+1),0)
+   for(const {i,d} of weights){
+    v.fromBufferAttribute(position,i).sub(a.fromBufferAttribute(restFace,i))
+    q.addScaledVector(v,1/((d+1)*sum))
+   }
+   return q
+  })
+  const guide=new T.CatmullRomCurve3(fitted)
+  // Reuse the same arc-length table for every strand on this temple.
+  const length=guide.getLength(),steps=Math.ceil(length)
+  const contour=guide.getSpacedPoints(steps)
+  const tangents=contour.map((_,i)=>new V().subVectors(contour[Math.min(i+1,steps)],contour[Math.max(i-1,0)]).normalize())
+  const s=sign(fitted.at(-1).x)
+  const at=new V(),n=new V(),t=new V(),across=new V(),q=new V()
+  const segments=9
+  for(let start=1;start<length-8;start+=1.5+5*rnd()){
+   const center=contour[Math.round(start/length*steps)]
+   const low=!f&&center.y< -5
+   const side=smooth(abs(center.x),18,f?48:64)
+   const fall=f&&center.y<44
+   const curl=fall&&center.y> -15&&sin(start*.26+style.wave*2)>.55
+   const reach=low?7+rnd()*5:fall?24+28*rnd():13+14*rnd()
+   const bend=(rnd()-.45)*3.5+style.wave*1.2
+   const drop=.7+rnd()**2*(low?2.9:fall?6:3.9)
+   const loose=rnd()<.32
+   const size=low?6:3+Math.floor(4*rnd())
+   for(let i=0;i<size;i++){
+    const root=start+(rnd()-.5)*3
+    const len=reach*(.54+.64*rnd())+(curl?14:0)
+    const spread=drop*(i?rnd()*.91:1)+(loose&&!i&&!low?1.6:0)+(!f&&center.y>34?1.8:0)
+    const warp=bend+(rnd()-.5)*2.6
+    const height=.48+rnd()*1.6+(loose?1.1:0)+(!f&&center.y>34?1.75:0)
+    const width=i?.32+rnd()*.15:.55+.36*rnd()
+    const tone=.69+.97*rnd()
+    const num=points.length/3
+    for(let j=0;j<=segments;j++){
+     const u=j/segments,hump=sin(u*Math.PI)
+     const sample=root+u*len*(low?.45:1)
+     const h=clamp(sample/length,0,1)*steps,knot=Math.min(steps-1,Math.floor(h))
+     at.lerpVectors(contour[knot],contour[knot+1],h-knot)
+     t.lerpVectors(tangents[knot],tangents[knot+1],h-knot).normalize()
+     if(sample>length)at.addScaledVector(t,sample-length)
+     n.set(at.x*.012,Math.max(at.y,0)*.004,at.z*.009).normalize()
+     across.crossVectors(n,t).multiplyScalar(s).normalize()
+     const eyeClearance=f?1-.48*smooth(at.y,-14,-2)*(1-smooth(at.y,5,23)):1
+     const inset=mix(3.6,-spread*eyeClearance,smooth(u,.02,.82))+warp*hump-(curl?3.5:0)*hump*hump*eyeClearance
+     const lift=height*hump+mix(-.75,.52,u)+.65*side+(fall?1.4:0)*hump
+     const radius=width*(1-.59*u*u)
+     for(const edge of [-1,1]){
+      q.copy(at).addScaledVector(n,lift).addScaledVector(across,inset+edge*radius)
+      if(low)q.y-=u*len*.63
+      if(fall)q.x-=s*u*u*spread*.23*eyeClearance
+      points.push(q.x,q.y,q.z)
+      uv.push(edge,4+u)
+      colors.push(tone,tone,tone)
+     }
+     const k=num+2*j
+     if(j)indices.push(k-2,k-1,k,k,k-1,k+1)
+    }
+   }
+  }
+ }
+}
+
+function fringe(g,id,f,style,hair,hairline){
  const depth=frontSurface(g),points=[],uv=[],colors=[],indices=[]
  let seed=17381*(id+1)
  const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -521,6 +647,7 @@ function fringe(g,id,f,style,hair){
  }
  const fringeCount=indices.length
  wisps(g,f,style,rnd,points,uv,colors,indices)
+ templeLocks(g,hairline,f,style,rnd,points,uv,colors,indices)
  const mesh=new T.BufferGeometry()
  mesh.setAttribute('position',new T.Float32BufferAttribute(points,3))
  mesh.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
@@ -539,6 +666,11 @@ function fringe(g,id,f,style,hair){
    vec4 fibre=texture2D(fibreMap,vec2(.056*strandUV.x+vColor.r,.24*tip));
    float edge=1.-smoothstep(.29,1.,abs(strandUV.x));
    float fade=1.-smoothstep(.52,.98,tip+.25*(fibre.g-.5));
+   if(strandUV.y>=2.)edge*=.52;
+   if(strandUV.y>=4.){
+    fade=smoothstep(0.,.22,tip)*(1.-smoothstep(.5,1.,tip));
+    edge=.58*(1.-smoothstep(.02,.98,abs(strandUV.x)));
+   }
    diffuseColor.a*=edge*fade*mix(.97,.76,loose);
    diffuseColor.rgb*=.28+.61*fibre.r+.67*fibre.g;
   `)
@@ -633,10 +765,10 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  mat.onBeforeCompile=shader=>{
   skinShader(shader)
   Object.assign(shader.uniforms,{fibreMap:{value:hairTexture()},tiedUp:{value:identity?.tied?1:0},eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
-  const common='uniform vec4 look,mood,variant,portraitFit,sculpt,traits,flow; varying vec3 facePoint; varying float roots;\n'
-  shader.vertexShader=common+'attribute float scalp;attribute vec3 restFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  const common='uniform vec4 look,mood,variant,portraitFit,sculpt,traits,flow; varying vec3 facePoint; varying float roots;varying vec2 marginFit;\n'
+  shader.vertexShader=common+'attribute float scalp;attribute vec2 hairEdge;attribute vec3 restFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
-   facePoint=restFace;roots=scalp;
+   facePoint=restFace;roots=scalp;marginFit=hairEdge;
    float r=abs(restFace.x),h=restFace.y;
    float fw=smoothstep(42.,78.,position.z);
    float jaw=smoothstep(19.,79.,-h)*(1.-smoothstep(91.,126.,-h));
@@ -697,6 +829,8 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    float crown=smoothstep(32.,94.,h)*(1.-rear);
    float fringe=(1.-f)*smoothstep(23.,57.,h)*smoothstep(14.,76.,p.z);
    float sweep=max(crown,fringe);
+   // Gathered hair runs towards the knot and turns over much higher up.
+   sweep=mix(sweep,smoothstep(75.,108.,h),tiedUp);
    float arc=atan(p.x,p.z+6.);
    float fall=arc*.63661977+h*(.0011*flow.w+.0016*sin(arc))
      +.013*flow.z*sin(.055*h+arc*2.)+.025*sin(arc*3.+.027*h);
@@ -709,24 +843,51 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    side+=.009*sin(16.*side+mix(p.z,h,f)*.046+flow.z);
    float along=mix(p.z/220.,-h/214.,f);
    if(tiedUp>.5){
-    side=(h+.46*p.z+.0025*p.z*p.z+.07*p.x)/115.;
+    side=(h+.46*p.z+.0025*p.z*p.z+.07*p.x+2.2*sin(.046*p.z+.043*h+flow.w))/115.;
     along=p.z/200.;
    }
+   float sideburn=(1.-f)*smoothstep(53.,67.,r)*(1.-smoothstep(-14.,23.,h));
+   float taper=(p.z-.21*h+.002*h*h+1.2*sin(.073*h+flow.w))/88.;
    vec4 lowerFibres=texture2D(fibreMap,vec2(side,along)+flow.yz);
+   lowerFibres=mix(lowerFibres,texture2D(fibreMap,vec2(taper,h/140.)+flow.yz),sideburn);
    vec4 upperFibres=texture2D(fibreMap,vec2(lift,u/199.)+flow.zw);
    float backWeight=rear*(1.-tiedUp);
    vec4 backFibres=texture2D(fibreMap,vec2(back/136.,-h/172.)+flow.yw);
-   vec4 fibre=mix(mix(lowerFibres,upperFibres,sweep),backFibres,backWeight);
+   float transition=smoothstep(.28,.72,sweep+.39*(upperFibres.r-.5)+.063*sin(p.z*.14+u*.11));
+   vec4 fibre=mix(mix(lowerFibres,upperFibres,transition),backFibres,backWeight);
    vec3 lowerAxis=strandAxis(side,-vViewPosition);
+   vec3 fadeAxis=strandAxis(taper,-vViewPosition);
+   lowerAxis=mix(lowerAxis,fadeAxis*sign(dot(lowerAxis,fadeAxis)),sideburn);
    vec3 upperAxis=strandAxis(lift,-vViewPosition);
-   vec3 axis=mix(lowerAxis,upperAxis*sign(dot(lowerAxis,upperAxis)),sweep);
+   vec3 axis=mix(lowerAxis,upperAxis*sign(dot(lowerAxis,upperAxis)),mix(sweep,transition,.65));
    vec3 backAxis=strandAxis(back,-vViewPosition);
    axis=mix(axis,backAxis*sign(dot(axis,backAxis)),backWeight);
    axis*=inversesqrt(max(1.e-8,dot(axis,axis)));
-   float density=.4+.41*fibre.r+.69*fibre.g+.31*fibre.r*fibre.g;
+   // Use one dominant direction per tuft. Mixing coordinates across the
+   // part makes false curls; mixing both at full contrast looks woven.
+   float driver=mix(mix(side,taper,step(.5,sideburn)),lift,step(.5,sweep));
+   float detailU=driver+.015*sin(.047*h+.023*p.x+flow.z);
+   vec4 fine=texture2D(fibreMap,vec2(detailU*1.55,along+.23));
+   fibre=mix(fibre,fine,.24*(1.-rear)*abs(2.*sweep-1.));
+   float density=.38+.48*fibre.r+.59*fibre.g+.38*fibre.r*fibre.g;
    float groom=hair*smoothstep(.02,.52,roots);
-   vec3 dye=hairTint*.75+.21*min(diffuseColor.rgb,vec3(.045));
+   vec3 dye=hairTint*.79+.13*min(diffuseColor.rgb,vec3(.045));
    diffuseColor.rgb=mix(diffuseColor.rgb,dye*density,hair);
+   // Feather the original dark border into small clumps and short hairs.
+   // Do not move skin, eye or brow landmarks on the underlying scan.
+   float zone=smoothstep(.22,.9,marginFit.x)*smoothstep(12.,28.,h+smoothstep(45.,63.,r)*57.);
+   float run=r-.73*h-.47*p.z;
+   float sweepAt=run+.32*marginFit.y+.86*sin(.39*run+flow.z)+.12*h;
+   sweepAt+=f*(1.-smoothstep(23.,47.,r))*(.58*h-.003*u*u);
+   vec4 down=texture2D(fibreMap,vec2(sweepAt/84.,marginFit.y*.027)+flow.wy);
+   float roughEdge=marginFit.y+3.8*(down.r-.5)+3.6*(down.g-.5)+.66*sin(run*.55+flow.y);
+   float fill=smoothstep(-2.6,4.5,roughEdge);
+   float sparse=(1.-fill)*mix(.24,.69,sideburn)*(1.-.32*f);
+   sparse+=.21*sideburn*smoothstep(15.,27.,-h)*smoothstep(0.,.45,down.r);
+   vec3 hairSkin=complexion*skinTint(pore)*vec3(.63,.54,.49);
+   diffuseColor.rgb=mix(diffuseColor.rgb,hairSkin,zone*hair*sparse);
+   diffuseColor.rgb*=1.-.41*zone*(1.-hair)*smoothstep(-3.,1.,roughEdge);
+   groom*=1.-zone*sparse;
    float collar=smoothstep(mix(98.,130.,f),mix(128.,161.,f),-h);
    collar=max(collar,(1.-smoothstep(-37.,15.,p.z))*smoothstep(75.,98.,-h)*(1.-hair));
    if(flow.x>1.5){
@@ -891,7 +1052,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  const head=new T.Mesh(levels[2],mat)
  head.name='Office / portrait '+String(id+1).padStart(2,'0')
  head.userData.preserved=locked
- const fringeMesh=identity?fringe(levels[2],id,f,identity,hair):null
+ const fringeMesh=identity?fringe(levels[2],id,f,identity,hair,base.hairline):null
  if(fringeMesh)head.add(fringeMesh)
  const knot=identity?.tied?twist(identity,hair):null
  if(knot)head.add(knot)
