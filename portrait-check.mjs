@@ -52,15 +52,19 @@ try{
     const face=a.userData.lip.mesh
     if(!cast.has(face.name))cast.set(face.name,a)
    }
-   if(cast.size!==6)throw Error('Expected six portrait profiles, got '+cast.size)
+   if(cast.size!==40)throw Error('Expected 40 face and hairstyle combinations, got '+cast.size)
+   const sample=['F0 Bob','F1 Braid','F2 Fringe','F3 Ponytail','M0 Tousled','M1 Part','M2 Swept','M4 Crop']
+   const overview=document.createElement('canvas'),summary=overview.getContext('2d')
+   overview.width=1440;overview.height=720
+   const profiles=overview.cloneNode(),side=profiles.getContext('2d')
    const stage=new T.Scene()
    stage.background=new T.Color(0x787e83)
    scene.traverse(o=>{if(o.isDirectionalLight||o.isHemisphereLight||o.isAmbientLight)stage.add(o.clone())})
    const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d')
    const team=document.createElement('canvas'),portraits=team.getContext('2d')
-   team.width=1440;team.height=960
+   team.width=1500;team.height=300*Math.ceil(cast.size/5)
    const size=320
-   sheet.width=6*size;sheet.height=3*size
+   sheet.width=5*size;sheet.height=3*size*Math.ceil(cast.size/5)
    renderer.setSize(size,size)
    for(const [i,[name,a]] of Array.from(cast).sort().entries()){
     a.userData.style({frames:'off'})
@@ -70,22 +74,45 @@ try{
     stage.add(a)
     a.visible=true;a.rotation.set(0,0,0);a.position.set(0,0,0)
     a.updateMatrixWorld(true)
+    // Lower both upper arms from the bind pose for the contact sheet.
+    for(const side of ['Left','Right']){
+     const find=part=>a.getObjectByName('mixamorig'+side+part)||a.getObjectByName(side+part)
+     const arm=find('Arm'),elbow=find('ForeArm')
+     if(!arm||!elbow)throw Error('Missing arm on '+name)
+     const axis=elbow.getWorldPosition(v()).sub(arm.getWorldPosition(v())).normalize()
+     const turn=new T.Quaternion().setFromUnitVectors(axis,v(side==='Left'?.18:-.18,-1,.1).normalize())
+     const parent=arm.parent.getWorldQuaternion(new T.Quaternion())
+     arm.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent))
+    }
+    a.updateMatrixWorld(true)
     const center=face.getWorldPosition(v())
     const angle=i%3===2?-.39:i%3===1?.06:.39
     view.position.copy(center).add(v(Math.sin(angle)*.791,.024,Math.cos(angle)*.791))
     view.lookAt(center.clone().add(v(0,-.046,0)))
-    a.userData.style({frames:i===1||i===5?'on':'off'})
+    a.userData.style({frames:i%6===3?'on':'off'})
     for(let n=0;n<27;n++)face.userData.animate(n/60,true,.7,{},view)
-    renderer.setSize(480,480)
+    renderer.setSize(360,360)
     renderer.render(stage,view)
-    portraits.drawImage(renderer.domElement,(i%3)*480,Math.floor(i/3)*480)
+    const cell=sample.indexOf(name.replace('Office / portrait ',''))
+    if(cell>=0)summary.drawImage(renderer.domElement,360*(cell%4),360*Math.floor(cell/4))
+    portraits.drawImage(renderer.domElement,(i%5)*300,Math.floor(i/5)*300,300,300)
+    if(cell>=0){
+     view.position.copy(center).add(v(.78,.018,.12))
+     view.lookAt(center.clone().add(v(0,-.046,0)))
+     renderer.render(stage,view)
+     side.drawImage(renderer.domElement,360*(cell%4),360*Math.floor(cell/4))
+    }
     renderer.setSize(size,size)
     stage.remove(a)
     stage.add(root)
     root.position.set(0,0,0);root.quaternion.identity();root.scale.setScalar(1)
     for(const range of [16,6,2.9,.6]){
      face.userData.animate(-range,false,range)
-     const {position,normal}=face.geometry.attributes
+     const {position,normal,scalp}=face.geometry.attributes
+     if(!scalp||scalp.count!==position.count)throw Error('Missing scalp mask for '+name)
+     for(const mesh of face.children){
+      if(mesh.visible!==(range<8)||!mesh.material.map||!mesh.geometry.attributes.position.array.every(Number.isFinite))throw Error('Invalid hair LOD for '+name)
+     }
      if(!position.array.every(Number.isFinite)||normal.count!==position.count)throw Error(name+' invalid at '+range)
      const lip=a.userData.lip.point
      // The coarse mesh can span the entire mouth with one triangle.
@@ -106,10 +133,12 @@ try{
      view.position.set(.601*Math.sin(yaw),.106,.601*Math.cos(yaw))
      view.lookAt(0,.102,0)
      renderer.render(stage,view)
-     ctx.drawImage(renderer.domElement,i*size,j*size)
+     ctx.drawImage(renderer.domElement,(i%5)*size,(Math.floor(i/5)*3+j)*size)
     }
     stage.remove(root)
    }
+   frames.profiles=profiles.toDataURL('image/jpeg',.97).split(',')[1]
+   frames.overview=overview.toDataURL('image/jpeg',.97).split(',')[1]
    frames.team=team.toDataURL('image/jpeg',.97).split(',')[1]
    frames[gallery]=sheet.toDataURL('image/jpeg',.97).split(',')[1]
    return {frames,results:{heads:cast.size}}

@@ -9,8 +9,14 @@ const calibration=[
  {file:'man',scale:[158,154,156],eye:.165,z:6,mouth:-64.3,lip:101},
  {file:'woman',scale:[164,166,165],eye:.254,z:12,mouth:-63.2,lip:105}
 ]
-export function loadPortraits(loader){
- return Promise.all(calibration.map(async (spec,f)=>{
+export async function loadPortraits(loader){
+ const [cuts,depth,heads]=await Promise.all([
+  loader.loadAsync('/assets/office-hair.glb'),
+  fetch('/assets/office-profiles.bin').then(async r=>{
+   if(!r.ok)throw Error('Could not load office portrait profiles')
+   return new Int8Array(await r.arrayBuffer())
+  }),
+  Promise.all(calibration.map(async (spec,f)=>{
   const {scene}=await loader.loadAsync('/assets/portrait-'+spec.file+'.glb')
   const levels=['Far','Medium','Near'].map(n=>scene.getObjectByName(n).geometry)
   const material=scene.getObjectByName('Near').material
@@ -36,27 +42,105 @@ export function loadPortraits(loader){
   material.normalScale.multiplyScalar(.64)
   material.metalness=0
   return {levels,material,spec}
- }))
+ }))])
+ // Signed millimetre offsets at 1/15 mm precision, indexed by the original
+ // vertex order. Compute normals once per shape and reuse them at every LOD.
+ let offset=0
+ for(const [f,base] of heads.entries()){
+  base.profiles=[base.levels]
+  for(let k=0;k<(f?3:4);k++){
+   const p=base.levels[2].attributes.position.clone()
+   for(let i=0;i<p.count;i++)p.setZ(i,p.getZ(i)+depth[offset++]/15)
+   const near=new T.BufferGeometry().setIndex(base.levels[2].index).setAttribute('position',p)
+   near.computeVertexNormals()
+   // UV seams are split in the GLB. Transfer only the change in normal,
+   // keeping the original smooth normals on the hairline and texture seams.
+   const original=base.levels[2].attributes.normal
+   const normal=near.attributes.normal
+   const n=new V(),a=new V()
+   for(let i=0;i<p.count;i++){
+    a.fromBufferAttribute(original,i)
+    n.fromBufferAttribute(normal,i).lerp(a,.58).normalize()
+    if(n.dot(a)<.8)n.copy(a)
+    normal.setXYZ(i,n.x,n.y,n.z)
+   }
+   base.profiles.push(base.levels.map(src=>{
+    const g=new T.BufferGeometry().setIndex(src.index)
+    for(const [key,value] of Object.entries(src.attributes))g.setAttribute(key,value)
+    g.setAttribute('position',p);g.setAttribute('normal',normal)
+    g.computeBoundingBox();g.computeBoundingSphere()
+    return g
+   }))
+  }
+  const end=offset+base.levels[2].attributes.position.count
+  const scalp=new T.BufferAttribute(depth.subarray(offset,end),1,true)
+  for(const levels of base.profiles)for(const g of levels)g.setAttribute('scalp',scalp)
+  offset=end
+  base.cuts=cuts.scene
+ }
+ if(offset!==depth.length)throw Error('Portrait vertex order or asset version mismatch')
+ return heads
+}
+
+// Rotate hair independently across each block of faces, including the
+// second set of desks. A returning employee keeps the same combination.
+const styles=[['Part','Tousled','Swept','Crop'],['Bob','Fringe','Ponytail','Braid','Curled']]
+function fittedHair(head,cuts,style,tint,width){
+ if(style==='Bob'||style==='Part')return
+ const locks=cuts.getObjectByName(style).clone()
+ locks.material=locks.material.clone()
+ locks.material.color.copy(tint).multiplyScalar(1.38)
+ // Fit the fringe to the forehead, clearing the side of the eye and ear.
+ if(style==='Crop'||style==='Swept'){
+  locks.rotation.x=.092
+  locks.position.z=style==='Crop'?-9:-12
+  locks.position.y=style==='Crop'?3:1
+ }
+ if(style==='Tousled')locks.position.z=-6
+ if(style==='Ponytail'){
+  locks.rotation.x=.063
+  locks.position.z=-7
+ }
+ if(style==='Braid'){
+  locks.scale.set(.986,.975,.973)
+  locks.position.set(0,6,-3)
+  locks.material.roughness=.86
+ }
+ if(style==='Curled'){
+  locks.scale.set(1.06,1.03,1.08)
+  locks.rotation.x=.12
+ }
+ locks.material.alphaToCoverage=true
+ locks.scale.x*=1+width*.48
+ head.add(locks)
+ return locks
 }
 
 // Shared textures and geometry, independently animated expressions.
 export function portrait(bank,id,f,number,tone,hair,player=false){
- const {levels,material,spec}=bank[Number(f)]
+ const {profiles,material,spec,cuts}=bank[Number(f)]
+ const shape=player?0:number%profiles.length
+ const levels=profiles[shape],choices=styles[Number(f)]
+ const style=choices[player?0:(shape+Math.floor(number/profiles.length))%choices.length]
+ const up=({Braid:.93,Ponytail:1,Curled:.55,Fringe:.44})[style]||0
+ const trim=({Crop:.8,Swept:.58,Tousled:.54})[style]||(up?.64:0)
  const mat=material.clone()
  const gaze=createGaze(id)
  const look=new T.Vector4(),mood=new T.Vector4()
- const build=number%3
+ const build=player?1:(shape+Math.floor(number/5))%3
  const variant=new T.Vector4(
-  [-.045,.003,.058][build]+.014*Math.sin(id*4.17),
-  [.038,-.063,.034][build]+.022*Math.cos(id*6.45),
+  [-.063,.003,.074][build]+.026*Math.sin(id*4.17),
+  [.075,-.085,.045][build]+.036*Math.cos(id*6.45),
   .75*Math.sin(id*1.73),Math.sin(id*2.37))
  const frame=new T.Vector4(f?1:0,spec.mouth,player?-.86:Math.sin(id*7.93),.5+.5*Math.sin(id*2.4))
+ const detail=new T.Vector4(player?0:.5+.5*Math.sin(6.81*id+.4),player?0:.5+.5*Math.cos(2.2*id+.2),!player&&!f&&(number+2)%5===0?.87:0,Math.sin(id*4.1))
+ const sculpt=new T.Vector4(trim,Number(up),player?0:Math.sin(id*3.8),player?0:Math.cos(id*2.19))
  const pigment=tone.clone().lerp(new T.Color(0xeebd9d),.48)
  mat.onBeforeCompile=shader=>{
   skinShader(shader)
-  Object.assign(shader.uniforms,{look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
-  const common='uniform vec4 look,mood,variant,portraitFit; varying vec3 facePoint;\n'
-  shader.vertexShader=common+shader.vertexShader.replace('#include <begin_vertex>',`
+  Object.assign(shader.uniforms,{traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
+  const common='uniform vec4 look,mood,variant,portraitFit,sculpt,traits; varying vec3 facePoint;\n'
+  shader.vertexShader=common+'attribute float scalp;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
    facePoint=position;
    float r=abs(position.x),h=position.y;
@@ -84,6 +168,30 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    transformed.x+=sign(position.x)*locks*variant.w*8.;
    transformed.z+=locks*variant.z*10.;
    float orbit=fw*exp(-pow(abs(r-31.)/16.,4.)-pow(abs(h)/9.,2.));
+   float forehead=smoothstep(29.,104.,h);
+   transformed.y-=forehead*sculpt.x*25.;
+   transformed.x*=1.-forehead*sculpt.x*.102;
+   transformed.z-=forehead*sculpt.x*6.;
+   float gather=sculpt.y*scalp;
+   transformed.x*=1.-gather*(.22+.16*smoothstep(15.,120.,-h));
+   transformed.y+=gather*max(0.,-h+25.)*.62;
+   float tucked=smoothstep(.63,.94,sculpt.y)*smoothstep(82.,114.,-h)*smoothstep(39.,55.,r);
+   transformed.x*=1.-.22*tucked;
+   transformed.z-=tucked*17.;
+   // The inner tips of the bob meet the nape in the source mesh.
+   // Fold the low fringe inside the neck on tied styles.
+   float ends=smoothstep(.7,.9,sculpt.y)*smoothstep(95.,128.,-h)*smoothstep(.04,.4,scalp)*smoothstep(-27.,12.,position.z);
+   transformed.xz=mix(transformed.xz,vec2(.3*position.x,-6.),ends);
+   transformed.z-=gather*smoothstep(0.,54.,position.z)*mix(12.,34.,smoothstep(0.,105.,-h));
+   transformed.x*=1.-(1.-portraitFit.x)*scalp*sculpt.x*.125;
+   transformed.z-=scalp*sculpt.x*7.*smoothstep(0.,68.,position.z);
+   float hairlineLift=smoothstep(11.,40.,h)*(1.-smoothstep(52.,97.,h))*smoothstep(33.,78.,position.z);
+   transformed.y+=hairlineLift*sculpt.x*25.;
+   transformed.z-=hairlineLift*sculpt.x*7.;
+   transformed.x+=orbit*sign(position.x)*sculpt.z*1.65;
+   transformed.y+=orbit*(h+.5)*traits.w*.18;
+   transformed.y+=orbit*(r-30.)*sculpt.w*.115;
+   transformed.x+=sign(position.x)*bridge*sculpt.z*2.1*smoothstep(0.,8.,r);
    transformed.y-=orbit*(look.x*.31+mood.w*.16)*(h+1.3);
    transformed.z+=orbit*look.x*.94;
    float brow=fw*exp(-pow(abs(r-31.)/21.,4.)-pow(abs(h-18.)/8.,2.));
@@ -109,12 +217,23 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    float strand=mix(.89*p.y+.44*p.z-.0018*p.x*p.x,tissue.x+.11*p.y+1.3*sin(.036*h),f);
    float fiber=sin(3.9*strand+6.2*pore.w)*sin(1.4*strand+4.*pore.z);
    diffuseColor.rgb+=hair*hairTint*(.68+.15*fiber);
+   diffuseColor.rgb=mix(diffuseColor.rgb,hairTint*(.54+.16*fiber),hair*max(sculpt.y,sculpt.x)*.9);
    float collar=smoothstep(mix(98.,130.,f),mix(128.,161.,f),-h);
    collar=max(collar,(1.-smoothstep(-37.,15.,p.z))*smoothstep(75.,98.,-h)*(1.-hair));
    diffuseColor.rgb=mix(diffuseColor.rgb,complexion*.72*skinTint(pore),collar);
    float lips=h-portraitFit.y-.002*r*r;
    float opening=front*(1.-smoothstep(13.,23.,r))*(1.-smoothstep(.09,.62,abs(lips)/(.61+2.4*mood.y)));
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.095,.023,.018),opening*(.18+.62*mood.y));
+   float beard=(1.-f)*front*smoothstep(62.-.54*r,98.-.44*r,-h)*(1.-smoothstep(96.,114.,-h));
+   float aboveMouth=front*exp(-pow(abs(h+56.)/4.5,2.)-pow(r/20.,4.));
+   float stubble=traits.z*max(beard,aboveMouth*.68)*(1.-smoothstep(52.,62.,r));
+   diffuseColor.rgb*=1.-stubble*(.5+.21*pore.w);
+   float flush=front*exp(-pow(abs(r-40.)/17.,2.)-pow(abs(h+30.)/15.,2.));
+   diffuseColor.gb*=1.-flush*traits.x*.135;
+   float lipstick=front*exp(-pow(r/19.,4.)-pow(abs(lips)/6.,2.));
+   diffuseColor.gb*=1.-lipstick*traits.y*(.16+.23*f);
+   float brows=front*exp(-pow(abs(r-32.)/22.,4.)-pow(abs(h-18.)/6.,2.));
+   diffuseColor.rgb*=1.+brows*(.45-traits.x)*.88;
    float wet=0.;
    vec2 dx=dFdx(p.xy),dy=dFdy(p.xy),du=dFdx(vMapUv),dv=dFdy(vMapUv);
    if(front>.01&&r>11.&&r<50.&&abs(h)<10.){
@@ -159,7 +278,8 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
   `)
  }
  const head=new T.Mesh(levels[2],mat)
- head.name='Office / portrait '+(Number(f)*3+build)
+ head.name='Office / portrait '+(f?'F':'M')+shape+' '+style
+ const locks=fittedHair(head,cuts,style,hair,variant.x)
  head.scale.set(!player&&number%2?-.001:.001,.001,.001)
  head.position.set(0,player?.09:.11,player?.009:.004)
  head.userData.gaze=gaze.state
@@ -168,6 +288,10 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
   if(!player){
    const next=distance<2.45+(level===2?.27:0)?2:distance<8+(level===1?.65:0)?1:0
    if(level!==next)head.geometry=levels[level=next]
+   if(locks){
+    locks.visible=level!==0
+    if(locks.visible)locks.material.color.copy(hair).multiplyScalar(1.38)
+   }
   }
   const eye=gaze.update(t,pose,talking,head,level?cam:null)
   look.set(eye.blink,eye.yaw,eye.pitch,eye.vergence)

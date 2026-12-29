@@ -9,6 +9,40 @@ The GLBs include the source mesh and textures and two additional index sets
 made with meshoptimizer. Portraits are fitted and animated at runtime.
 The source pages do not identify these models as human scans.
 
+Additional geometry in office-profiles.bin
+Facial surface depths were aligned, smoothed and resampled on the Mint
+meshes. Scalp masks are derived from the Mint meshes and UV maps.
+The following four Sketchfab works are CC BY 4.0. The source meshes
+were obtained through Objaverse. Their authors do not endorse this project.
+https://creativecommons.org/licenses/by/4.0/
+https://huggingface.co/datasets/allenai/objaverse
+
+Japanese-man-in-thunk3d-fisher, thunk3d.scanner
+https://sketchfab.com/3d-models/japanese-man-in-thunk3d-fisher-f335664553e141279427da2dcec358e5
+Male Basemesh Asian, TadasSadauskas
+https://sketchfab.com/3d-models/male-basemesh-asian-48afbda378d54c198c5e84093c603340
+face raw Mesh, Diana Liu
+https://sketchfab.com/3d-models/face-raw-mesh-63553c2ce90c4a92b3bc42658eacd0e8
+Human, thunk3d.scanner
+https://sketchfab.com/3d-models/human-3dcf7f8249ed4008b3ad71fdc1603805
+
+The other depth fields and part of the Human blend are derived from
+MakeHuman hm08 and the Asian male young, female young and female old
+targets by the MakeHuman team, CC0 1.0.
+https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/targets/macrodetails
+
+Hair in office-hair.glb
+Adapted from MakeHuman Community hair01 and system assets. Hair meshes were fitted,
+trimmed, triangulated and packed with grayscale coverage textures.
+https://static.makehumancommunity.org/assets/assetpacks/hair01.html
+MRT (Toigo), Blunt Bob with Bangs and Curled Under Bob, CC0
+Elvaerwyn, Reverse French Braid Bun, CC BY
+https://creativecommons.org/licenses/by/4.0/
+
+MakeHuman team, short01, short02, short04 and ponytail01, CC0
+https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+https://creativecommons.org/publicdomain/zero/1.0/
+
 Body assets and earlier head models
 
 MakeHuman hm08 basemesh. Data Collection AB, Joel Palmius and Jonas

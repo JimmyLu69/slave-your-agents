@@ -921,6 +921,7 @@ function printGarment(o,id,ink,folds){
  }
 }
 function dressPortrait(actor,bank,model,profile,number){
+ const ordinal=number
  const id=profile.id,f=profile.gender==='女',b=bones(actor)
  const garment=actor.getObjectByName('Office_Outfit')
  actor.userData.folds=new T.Vector4()
@@ -943,7 +944,7 @@ function dressPortrait(actor,bank,model,profile,number){
  function form(x,y,z,w,h,d,mat=hair,rz=0){
  const o=new T.Mesh(skullUnit,mat);o.position.set(x,y,z);o.scale.set(w,h,d);o.rotation.z=rz;group.add(o);return o
  }
- actor.userData.lip=portrait(bank.userData.shapes,id,f,number,complexion,hair.color)
+ actor.userData.lip=portrait(bank.userData.shapes,id,f,ordinal,complexion,hair.color)
  group.add(actor.userData.lip.mesh)
  const glassesStart=group.children.length
  {

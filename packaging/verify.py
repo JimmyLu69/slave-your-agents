@@ -25,7 +25,7 @@ for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
             assert z.getinfo(entry).external_attr>>16 & 0o111 == 0o111
         with z.open(root+'Resources/node') as f:
             assert struct.unpack('<II',f.read(8))==(0xfeedfacf,cpu)
-        for name in ['theme.css','manage.css','projects.js','desktop.mjs','server.mjs','native-wall.mjs','exe-games.mjs','workflow.mjs','company.js','director.js','premises.js','performance.js','node_modules/ws/wrapper.mjs','portraits.js','assets/portrait-man.glb','assets/portrait-woman.glb']:
+        for name in ['theme.css','manage.css','projects.js','desktop.mjs','server.mjs','native-wall.mjs','exe-games.mjs','workflow.mjs','company.js','director.js','premises.js','performance.js','node_modules/ws/wrapper.mjs','portraits.js','assets/portrait-man.glb','assets/portrait-woman.glb','assets/office-hair.glb','assets/office-profiles.bin']:
             assert root+'Resources/'+name in z.namelist()
         assert not any(n.endswith(('/operator.glb','/.env')) or '/studio/' in n for n in z.namelist())
         print('PASS macOS package structure:',arch)

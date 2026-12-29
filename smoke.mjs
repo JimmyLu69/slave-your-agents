@@ -36,7 +36,7 @@ try{
   assert(g.w.every(k=>k>=0&&k<=255))
  }
  assert(outfits.every(g=>g.w.length>10000))
- for(const asset of ['portrait-man.glb','portrait-woman.glb','driver.jpg']){
+ for(const asset of ['portrait-man.glb','portrait-woman.glb','office-hair.glb','office-profiles.bin','driver.jpg']){
   const response=await get('/assets/'+asset)
   assert.equal(response.status,200)
   await response.body.cancel()

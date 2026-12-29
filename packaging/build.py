@@ -51,7 +51,7 @@ def payload():
         editor-links.mjs external.mjs live-claude.mjs live-opencode.mjs live.mjs local-links.mjs
         local-socket.mjs media.mjs outputs.mjs play-wall.mjs native-wall.mjs exe-games.mjs providers.mjs server.mjs sessions.mjs workflow.mjs
         shared-codex.mjs work-records.mjs work-signals.mjs'''.split()
-    assets = '''portrait-man.glb portrait-woman.glb driver.jpg
+    assets = '''portrait-man.glb portrait-woman.glb office-hair.glb office-profiles.bin driver.jpg
         herringbone_parquetDiffuse.jpg herringbone_parquetnor_gl.jpg left.glb right.glb manhattan.jpg motion.json
         office-people-CREDITS.txt office-wardrobe.bin terrazzo_tilesDiffuse.jpg terrazzo_tilesnor_gl.jpg
         view117.jpg view119.jpg view28.jpg view70.jpg view81.jpg view9.jpg webxr-LICENSE.md
