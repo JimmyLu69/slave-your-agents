@@ -141,6 +141,11 @@ function sleeves(src){
    out.p[j+2]*=1-.47*t
    out.m[out.m.length-1]=3
    out.d[out.d.length-1]*=.79-.31*t
+  }else if(src.m[k]===3&&Math.abs(src.p[3*k])<8200&&src.p[3*k+1]>70000){
+   // Feather the colour break between collar facing and shirt along the
+   // stitched neckline, rather than following the triangulated seam.
+   const t=T.MathUtils.smoothstep(src.p[3*k+1]/50,1400,1530)
+   out.d[out.d.length-1]*=1+.32*t
   }
  }
  for(let j=0;j<src.i.length;j+=3){
@@ -228,7 +233,7 @@ function armSurface(src,side,long){
  [524,36,35,-4,2],[547,34,33,-4,2],[569,31,31,-4,1],[593,27,29,-4,0],
  [615,23,27,-4,0],[636,20.7,25,-4,0],[652,19.4,24.5,-4,0],[665,18.6,24,-4,0],
  [676,18.5,24.5,-4,0],[683,18.5,24.8,-4.1,0],[689,18.7,24.9,-4.3,0]]
- const stops=[[410,elbow-1],[461,aux],[508,aux+1],[618,aux+2],[674,aux+3],[696,aux+4]]
+ const stops=[[387,elbow-1],[461,aux],[535,aux+1],[618,aux+2],[674,aux+3],[696,aux+4]]
  let previous=rim
  for(const [x,ry,rz,cy,cz] of profile.reverse()){
   if(long&&x<676)break
@@ -238,10 +243,13 @@ function armSurface(src,side,long){
    const a=angles[j],u=Math.cos(a),v=Math.sin(a),k=m.length
    const muscle=Math.exp(-(((x-524)/65)**2))*Math.cos(2*a-.75)
    const tendon=Math.exp(-(((x-659)/45)**2))*Math.max(0,u)*Math.cos(5*a)
-   const bulge=1+.042*muscle+.027*tendon
+   const bulge=1+.055*muscle+.034*tendon+.018*Math.cos(3*a+.011*x)*smooth(x,440,521)*(1-smooth(x,602,675))
    p.push(50*x*s,50*(1453+cy+ry*u*bulge),50*(cz+rz*v*bulge))
    row.push(k);m.push(0);d.push(155+4*u+2*muscle-8*Math.exp(-(((x-461)/14)**2)))
-   bind(k,l,h,smooth(x,lo,hi))
+   // Preserve the bisector across the elbow. A smoothstep on both sides
+   // of that pivot pinches the skin into a ring at deep flexion.
+   const t=T.MathUtils.clamp((x-lo)/(hi-lo),0,1)
+   bind(k,l,h,x<=535?lerp(t,smooth(t,0,1),.29):smooth(t,0,1))
   }
   for(let j=0;j<row.length;j++){
    const n=(j+1)%row.length,a=row[j],c=row[n],e=previous[j],f=previous[n]

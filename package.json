@@ -9,6 +9,7 @@
     "test:wall": "node wall-check.mjs",
     "test:live": "node live-check.mjs",
     "test:browser": "node browser-check.mjs",
+    "test:portrait": "node portrait-check.mjs",
     "test:projects": "node projects-check.mjs",
     "test:control": "node control-check.mjs",
     "test:immersion": "node immersion-check.mjs",

@@ -289,13 +289,15 @@ function skinDetail(mesh,full){
  shader.fragmentShader='varying float handWeight;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
  vec3 flesh=texture2D(bumpMap,vBumpMapUv).rgb;
  vec4 pores=skinTexture(vBumpMapUv*vec2(250.*${n}.,250.));
- diffuseColor.rgb=mix(diffuseColor.rgb,flesh*skinTint(pores),handWeight);`).replace('#include <normal_fragment_maps>',`
+ diffuseColor.rgb=mix(diffuseColor.rgb,flesh*skinTint(pores),handWeight);`).replace('#include <roughnessmap_fragment>',`
+ #include <roughnessmap_fragment>
+ roughnessFactor=clamp(roughnessFactor+handWeight*(.21*pores.z-.037),.32,.8);`).replace('#include <normal_fragment_maps>',`
  #include <normal_fragment_maps>
- normal=skinNormal(normal,-vViewPosition,vBumpMapUv,pores.xy*.54*handWeight);`)
+ normal=skinNormal(normal,-vViewPosition,vBumpMapUv,pores.xy*.68*handWeight);`)
  }
  m.needsUpdate=true
 }
-const polish=new T.MeshPhysicalMaterial({vertexColors:true,side:T.DoubleSide,roughness:.428,clearcoat:.18,clearcoatRoughness:.318})
+const polish=new T.MeshPhysicalMaterial({vertexColors:true,side:T.DoubleSide,roughness:.38,clearcoat:.205,clearcoatRoughness:.29})
 // Project a rounded nail bed onto each distal phalanx in bind pose.
 export function manicure(skin,segments,followSkin=false){
  const updates=[]
@@ -397,14 +399,14 @@ export function manicure(skin,segments,followSkin=false){
  p.setXYZ(i,out.x,out.y,out.z)
  // A faint lunula under translucent keratin, with a soft pink transition
  // to the narrow ivory tip and recessed lateral folds.
- const edge=smooth(t,.918,.996)
+ const edge=smooth(t,.937,.998)
  const moon=(1-smooth(t,(thumb?.102:.054)*(1-u*u),(thumb?.198:.127)*(1-u*u)+.018))*smooth(t,0,.045)
  const tint=.225+.143*(1-a*a)+.066*(1-t)+moon*(thumb?.34:.2)
  const color=rose.clone().lerp(pearl,tint)
  color.lerp(fold,(1-smooth(Math.min(t,1-a),0,.088))*.28)
  color.lerp(rose,.18*Math.exp(-(((t-.87)/.064)**2)))
  color.lerp(rim,edge*.19)
- color.multiplyScalar(.977+.021*(1-u*u)+.007*Math.sin(u*43+t*.54))
+ color.multiplyScalar(.977+.021*(1-u*u)+.005*Math.sin(u*69+t*.54)+.004*Math.sin(u*43+t*.33))
  colors.push(...color.toArray())
  }
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
@@ -657,7 +659,8 @@ export function closeArms(mesh,base){
   }
  }
  const index=Array.from(src.index.array),count=index.length
- const bones=mesh.skeleton.bones,point=k=>new V().fromBufferAttribute(position,k)
+ // Fit against the displaced skin, including the raised knuckles.
+ const bones=mesh.skeleton.bones,point=k=>new V().fromArray(data.position,k*3)
  const ends=new Map()
  for(let j=0;j<count;j+=3){
   const k=index[j],id=skinIndex.getX(k)
@@ -697,16 +700,24 @@ export function closeArms(mesh,base){
   if(width<.002)continue
   const base=Math.max(.001,end-width*2.9-.001)
   const rows=[]
-  for(let j=0;j<=12;j++){
-   const row=[],t=j/12
-   for(let k=0;k<=12;k++){
-    const u=k/6-1,corner=1-Math.sqrt(1-u*u)
+  const steps=18
+  const tips=Array.from({length:steps+1},(_,k)=>{
+   const u=2*k/steps-1
+   let top=end-.00078-.0018*(1-Math.sqrt(1-u*u))
+   while(top>base&&!sample(mid+u*width*.92,top))top-=.00024
+   return top-.00019
+  })
+  for(let j=0;j<=steps;j++){
+   const row=[],t=j/steps
+   for(let k=0;k<=steps;k++){
+    const u=2*k/steps-1,corner=1-Math.sqrt(1-u*u)
     const x=mid+u*width*(.92+.08*Math.sin(t*Math.PI))
-    const y=T.MathUtils.lerp(base+corner*.0024,end-.00135-.0014*corner,t)
+    // Shorten only the edge columns where the pad actually rolls away.
+    const y=T.MathUtils.lerp(base+corner*.0024,tips[k],t)
     const a=sample(x,y)
     if(!a){row.push(-1);continue}
     const pad=Math.min(t,1-t,1-Math.abs(u))
-    a.p.addScaledVector(up,.00009+.00034*T.MathUtils.smoothstep(pad,0,.18))
+    a.p.addScaledVector(up,.000085+(.00013+.00022*(1-u*u))*T.MathUtils.smoothstep(pad,0,.18))
     row.push(data.position.length/3)
     data.position.push(...a.p.toArray())
     const weights=new Map()
@@ -722,8 +733,11 @@ export function closeArms(mesh,base){
      const [key,w]=influences[l]||[0,0]
      data.skinIndex.push(key);data.skinWeight.push(w/total)
     }
-    const light=.03*(1-u*u)+.18*T.MathUtils.smoothstep(t,.89,1)+.06*Math.exp(-(((t-.12)/.08)**2))
-    data.color.push(.96+light,.67+light,.83+light)
+    const moon=Math.exp(-(((t-.095+.13*u*u)/.078)**2))
+    const edge=T.MathUtils.smoothstep(t,.91,1)
+    const shade=.07*(1-T.MathUtils.smoothstep(Math.min(t,1-Math.abs(u)),0,.14))
+    const light=.044*(1-u*u)+.09*edge+.045*moon-shade
+    data.color.push(.95+light,.74+light+.036*edge,.88+light)
     if(!j||!k)continue
     const a0=rows[j-1][k-1],b0=rows[j-1][k],c0=row[k-1],d0=row[k]
     if(Math.min(a0,b0,c0,d0)>=0)index.push(a0,b0,c0,b0,d0,c0)
@@ -816,7 +830,10 @@ export function armSkin(mat){
    vec3 r=skinRest;
    float dorsal=smoothstep(-9.,9.,r.y);
    float veins=exp(-pow(abs(r.z-6.*sin(r.x*.036)-4.)/1.2,2.))*dorsal*smoothstep(520.,610.,r.x)*(1.-smoothstep(740.,792.,r.x));
-   float fold=exp(-pow(abs(r.x-705.-.12*r.z)/1.05,2.))*.052;
+   float wrist=r.x-.12*r.z+.8*sin(.34*r.z);
+   float fold=.075*exp(-pow(abs(wrist-705.)/1.05,2.))+.044*exp(-pow(abs(wrist-710.)/1.4,2.));
+   float branch=r.z-4.-.29*(r.x-713.)+2.*sin(.11*r.x);
+   veins+=.61*exp(-pow(abs(branch)/1.48,2.))*dorsal*smoothstep(701.,718.,r.x)*(1.-smoothstep(747.,771.,r.x));
    float blush=exp(-pow(abs(r.x-808.)/14.,2.))+.75*smoothstep(830.,874.,r.x)+.65*exp(-pow(abs(r.x-461.)/27.,2.));
    float textureWeight=1.-smoothstep(.45,2.4,length(fwidth(r)));
    vec2 handUV=vec2(r.x+.37*r.y,r.z+.57*r.y);
@@ -825,26 +842,27 @@ export function armSkin(mat){
    float grain=.5+micro.z;
    float creasePhase=r.x*2.8+.23*r.z+sin(.43*r.z)+1.55*micro.z;
    float creases=pow(.5+.5*cos(creasePhase),4.)*(.58+.42*sin(r.z*.82+.13*r.x));
-   float knuckles=jointFold*(1.-nail);
+   float knuckles=jointFold*(1.-nail)*smoothstep(737.,780.,r.x);
    diffuseColor.rgb*=mix(skinTint(micro),vec3(1.),nail);
-   diffuseColor.rgb*=1.-knuckles*(vec3(.033,.127,.102)+.15*creases*textureWeight);
+   diffuseColor.rgb*=1.-knuckles*(vec3(.023,.089,.072)+.125*creases*textureWeight);
    diffuseColor.rgb*=vec3(1.,.975,.978)*(1.-.13*smoothstep(772.,814.,r.x)*(1.-dorsal));
    diffuseColor.rgb*=vec3(1.+.035*blush,1.-.095*blush,1.-.061*blush)*(1.-fold+.061*(grain-.5)*textureWeight);
    float knuckleRidge=sin((r.z+.12*r.x)*.296+.33*sin(.057*r.x));
    float back=smoothstep(695.,753.,r.x)*(1.-smoothstep(781.,808.,r.x))*dorsal;
-   diffuseColor.rgb*=1.+.072*knuckleRidge*back;
+   float cords=sin(.291*r.z*(1.+.004*(786.-r.x))+.26*sin(r.x*.046));
+   diffuseColor.rgb*=1.+(.057*knuckleRidge+.029*cords)*back;
    diffuseColor.rgb*=1.-veins*vec3(.11,.025,.015);
    diffuseColor.rgb*=1.-.12*smoothstep(333.,382.,r.x)*(1.-smoothstep(378.,417.,r.x));
   `).replace('#include <roughnessmap_fragment>',`
    #include <roughnessmap_fragment>
-   roughnessFactor=mix(.525+micro.z*.21,.328,nail);
+   roughnessFactor=mix(.55+micro.z*.25,.304+.016*sin(r.z*4.),nail);
   `).replace('#include <normal_fragment_maps>',`
    #include <normal_fragment_maps>
-   normal=skinNormal(normal,-vViewPosition,handUV,micro.xy*.74*(1.-nail));
+   normal=skinNormal(normal,-vViewPosition,handUV,(micro.xy*.84+vec2(.086*cos(creasePhase)*knuckles,.078*cords*back-.045*veins)*textureWeight)*(1.-nail));
   `).replace('#include <lights_fragment_end>',`
    #include <lights_fragment_end>
    vec3 wn=inverseTransformDirection(normal,viewMatrix);
-   reflectedLight.indirectDiffuse*=mix(vec3(.61,.54,.52),vec3(1.17),smoothstep(-.64,.97,wn.y));
+   reflectedLight.indirectDiffuse*=mix(vec3(.69,.62,.60),vec3(1.11),smoothstep(-.83,1.,wn.y));
   `)
  }
 }

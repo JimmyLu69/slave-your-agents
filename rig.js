@@ -62,11 +62,17 @@ function fingers(b,side,amount,t){
  const thumb=b[side+'HandThumb1']
  if(thumb?.userData.beforeTyping)thumb.quaternion.copy(thumb.userData.beforeTyping)
  const sign=side==='Left'?1:-1
+ const grip=smooth(amount,.18,.94)
  for(const [i,name] of ['Index','Middle','Ring','Pinky'].entries()){
  for(let k=1;k<=3;k++){
  const joint=b[side+'Hand'+name+k]
  if(!joint)continue; const rest=joint.userData.rest??=joint.quaternion.clone()
- joint.quaternion.copy(rest).multiply(new Q().setFromAxisAngle(new V(0,0,1),sign*(amount+.055*Math.sin(t+i*2))))
+ const cascade=mix(.79+.145*i,.96+.027*i,grip)
+ const relax=(1-grip)*(.022*Math.sin(1.77*t-.25*k+i*.86)+.014)
+ const bend=(amount*cascade+relax)*(k===2?1.23:k===3?.68:.93)
+ joint.quaternion.copy(rest)
+ if(k===1)joint.rotateY(sign*(i-1.32)*.031*(1-grip))
+ joint.rotateZ(-sign*clamp(bend,0,k===2?1.62:1.28))
  }}
 }
 // One normalized cycle = two steps. office clips sampled at 120 Hz have
@@ -108,7 +114,10 @@ function gait(actor,legs,takes,distance,dt,enabled=true,belt=false){
  g.belt=belt
  g.stance=mix(.60,clamp(.745/g.stride,.17,.39),g.run)
  g.lean=rad*mix(2.5,clamp(5+(v-2.4)*1.32,5,12),g.run)*g.weight
- g.sway=Math.sin(g.phase*2*Math.PI)*g.weight
+ // Hip transfer peaks above the supporting leg. Running has a shorter
+ // support phase and less side-to-side travel.
+ const support=mix(.255,.5*g.stance,g.run)
+ g.sway=Math.cos((g.phase-support)*2*Math.PI)*g.weight*(1-.38*g.run)
  g.twist=Math.cos(g.phase*2*Math.PI)*g.weight
  const step=Math.cos(4*Math.PI*(g.phase-g.stance*.5))
  // Low at double support in walking, low at mid-stance when running.
@@ -124,12 +133,12 @@ function balance(j,base,g,local,lean){
  pelvis.position.copy(center)
  pelvis.quaternion.copy(base.Hips)
  if(g.weight){
- const world=pos(pelvis).add(local(new V(.021*g.sway,0,0)))
+ const world=pos(pelvis).add(local(new V(.026*g.sway,0,.006*g.twist)))
  pelvis.position.copy(pelvis.parent.worldToLocal(world))
  pelvis.rotateY(-.078*g.twist)
  pelvis.rotateZ(-.026*g.sway)
  }
- const chest=.087*(g.weight?Math.cos(2*Math.PI*(g.phase-.045))*g.weight:0)
+ const chest=.087*(g.weight?Math.cos(2*Math.PI*(g.phase-.045-.016*g.run))*g.weight:0)
  j.Spine1.rotateY(.078*g.twist+chest)
  j.Spine1.rotateZ(.035*g.sway)
  j.Spine1.rotateX(g.lean+lean)
@@ -305,13 +314,21 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0){
  const nominal=new V(s*Math.max(.047,s*track),0,offset*Math.cos(sideAngle)).applyAxisAngle(upAxis,yaw).add(root)
  if(!planted||g.belt||!f.anchor||Math.abs(ph-f.ph)>.18||f.anchor.distanceToSquared(nominal)>.16){
  f.anchor=planted?nominal.clone():null
+ f.heading=yaw
  }
+ // A turn starts at the pelvis. Hold the shoe's heading through midstance,
+ // then release at toe-off. Limit torsion on abrupt camera reversals.
+ const delta=f.heading-yaw
+ const turn=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-.43,.43)
+ f.heading=yaw+turn
+ f.pivot=planted?turn*(1-smooth(contact,.64,1))*w:0
  f.ph=ph
  const target=(f.anchor||nominal).clone()
  target.y=floor+baseY*sy
  actor.worldToLocal(target)
  if(sideAngle)target.x=s*Math.max(.047,s*target.x)
- target.z+=changeZ
+ target.x+=changeZ*Math.sin(f.pivot)
+ target.z+=changeZ*Math.cos(f.pivot)
  const start=actor.worldToLocal(pos(hip))
  // Hip-driven FK chain in swing. Flexion remains positive on both legs.
  const thigh=clamp(Math.atan2(src(2),-src(1)),-43*rad,74*rad)
@@ -361,13 +378,13 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0){
  axis.normalize()
  const along=(A*A-B*B+reach*reach)/(2*reach)
  const h=Math.sqrt(Math.max(0,A*A-along*along))
- const knee=new V(s*.044,0,1).projectOnPlane(axis).normalize().multiplyScalar(h).addScaledVector(axis,along)
+ const knee=new V(s*.044,0,1).applyAxisAngle(upAxis,.57*f.pivot).projectOnPlane(axis).normalize().multiplyScalar(h).addScaledVector(axis,along)
  const calf=axis.multiplyScalar(reach).sub(knee)
  const fk=f.fk&&sink<.001
  direct(hip,shin,fk?f.upper:knee,actor)
  direct(shin,foot,fk?f.lower:calf,actor)
  const angle=Math.atan(legs.toe)+roll
- direct(foot,toe,new V(s*.025,Math.sin(angle),Math.cos(angle)),actor)
+ direct(foot,toe,new V(s*.025,Math.sin(angle),Math.cos(angle)).applyAxisAngle(upAxis,f.pivot),actor)
  }
 }
 
@@ -504,6 +521,12 @@ function deskPose(actor,j,stage,t,dt,cam){
  p.tension=T.MathUtils.damp(p.tension||0,actor.userData.morale?.tension||0,3,dt)
  j.Neck.rotateX(.055*p.tension)
  j.Spine1.rotateX(.047*p.tension)
+ const walk=actor.userData.gait
+ const fatigue=p.fatigue=T.MathUtils.damp(p.fatigue||0,stage?1:0,stage ? .026 : .22,dt)
+ const age=actor.userData.physics?.age
+ p.shock=age==null?0:smooth(age,0,.051)*(1-smooth(age,.11,.26))
+ const breath=Math.sin(t*(1.43+.27*fatigue)+actor.id*.31)
+ actor.userData.folds.set(.35*breath,stage?1:0,walk?.twist||0,0)
  p.stage=stage
  for(const k of poseKeys){
   const on=stage===k||(stage==='review'&&k==='image')||(stage==='terminal'&&k==='test')
@@ -515,11 +538,13 @@ function deskPose(actor,j,stage,t,dt,cam){
  p.glance=T.MathUtils.damp(p.glance||0,visiting?1:0,6,dt)
  const cycle=p.elapsed%63,rest=!visiting&&stage&&['work','code','reply','test','read'].includes(stage)
  p.stretch=T.MathUtils.damp(p.stretch||0,rest?smooth(cycle,56,57.55)*(1-smooth(cycle,59,60.7)):0,7,dt)
+ const pauseEye=rest?smooth(cycle,40,40.76)*(1-smooth(cycle,42.07,42.89)):0
+ p.rub=stage?T.MathUtils.damp(p.rub||0,pauseEye,16,dt):0
  if(!stage)p.stretch=0
  const pause=smooth(Math.sin(p.elapsed*.92+actor.id),.79,.99)
  p.clock+=dt*(.78+.62*p.code+.17*p.reply)*(1+.116*Math.sin(t*3.2+actor.id))
  p.drive=p.code+p.reply+p.work*(.5+.5*Math.sin(t*1.9))
- p.drive*= (1-pause)*(1-smooth(p.stretch,0,.1))
+ p.drive*= (1-pause)*(1-smooth(Math.max(p.stretch,p.rub),0,.1))
  const {think,image,test,error,wait,report,read}=p
  const focus=Math.max(wait+report,.74*p.glance)
  if(!stage)return p
@@ -527,7 +552,9 @@ function deskPose(actor,j,stage,t,dt,cam){
  const angle=Math.atan2(cam.position.x-a.x,cam.position.z-a.z)-actor.rotation.y
  const turn=focus*clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-1.08,1.08)
  const scan=Math.sin(1.58*t)
- j.Spine1.rotateX(-.19*p.stretch+.014*Math.sin(p.elapsed*2.2))
+ j.Spine1.rotateX(-.19*p.stretch+.014*breath+.036*fatigue+.055*p.rub)
+ j.Neck.rotateX(.054*p.rub+.021*fatigue-.009*breath)
+ j.Neck.rotateZ(-.076*p.rub)
  j.Neck.rotateX(-.087*p.stretch+.025*think*Math.sin(t*1.28))
  j.Spine1.rotateY(.36*turn+image*.13*scan)
  j.Spine1.rotateX(.146*think+.161*error-.137*image-.109*focus+.048*test)
@@ -546,9 +573,38 @@ function stretchArm(bone,p,side,local,t,rest){
  hand.quaternion.slerp(rest,smooth(a,0,.59))
  hand.rotateZ(side*a*(.118+.055*Math.sin(t*1.7)))
 }
+// Touch the outer brow with the curled index, leaving the lids and lenses free.
+function rubTemple(actor,j,bone,p,local,t){
+ const face=actor.userData.portrait,wrist=bone('Hand'),u=p.rub
+ const sweep=Math.sin(t*9)*smooth(u,.85,1)
+ const target=face.localToWorld(actor.userData.glasses?
+  new V(-.071,.133+.003*sweep,.092):new V(-.051,.109+.004*sweep,.098))
+ const old=pos(wrist),axis=pos(bone('HandMiddle1')).sub(old).normalize()
+ const rot=face.getWorldQuaternion(new Q())
+ const goal=target.clone().add(new V(-.044,-.126,.068).applyQuaternion(rot))
+ const pole=local(new V(-.75,-1,.18))
+ reachArm(bone,old.lerp(goal,u).addScaledVector(local(new V(-.092,.061,.085)),Math.sin(Math.PI*u)),pole)
+ aim(wrist,bone('HandMiddle1'),axis.lerp(new V(.23,.97,-.028).applyQuaternion(rot),u))
+ const along=pos(bone('HandMiddle1')).sub(pos(wrist)).normalize()
+ const across=pos(bone('HandIndex1')).sub(pos(bone('HandPinky1'))).projectOnPlane(along).normalize()
+ const inward=(actor.userData.glasses?new V(-.34,0,-.94):new V(-.9,0,-.44)).applyQuaternion(rot).projectOnPlane(along).normalize()
+ const roll=Math.atan2(along.dot(across.clone().cross(inward)),across.dot(inward))
+ wrist.rotateOnAxis(along.applyQuaternion(wrist.getWorldQuaternion(new Q()).invert()),roll*u)
+ fingers(j,'Right',.12+.21*u,t)
+ if(u>.7){
+  const q=wrist.getWorldQuaternion(new Q())
+  const correction=target.sub(pos(bone('HandIndex4'))).clampLength(0,.078)
+  reachArm(bone,pos(wrist).addScaledVector(correction,smooth(u,.7,1)),pole)
+  wrist.quaternion.copy(wrist.parent.getWorldQuaternion(new Q()).invert().multiply(q))
+ }
+}
 function deskGesture(actor,j,bone,p,local,t){
  const {think,error,wait,report}=p
  const raised=wait+report,weight=think+error+raised
+ if(p.rub>.001){
+  rubTemple(actor,j,bone,p,local,t)
+  return
+ }
  if(weight<.007)return
  const hand=bone('Hand'),face=actor.userData.portrait
  const goal=pos(hand).multiplyScalar(1-weight)
@@ -606,12 +662,15 @@ function keyHands(actor,bone,s,sign,desk,time,amount,withdraw,near){
  wrist.rotateOnAxis(axis.applyQuaternion(wrist.getWorldQuaternion(new Q()).invert()),roll*reach)
  if(!near)return
  for(const [i,f] of ['Index','Middle','Ring','Pinky'].entries()){
- const down=(which===i?tap:tap*.09)
+ // Small coupled ring/pinky motion, preparing the next digit on release.
+ const adjacent=Math.abs(which-i)===1
+ const down=tap*(which===i?1:adjacent?(i>=2?.16:.075):.019)
+ const ready=which===i?0:.033*Math.sin(beat*1.03+i*1.4)*drive
  for(let k=1;k<=3;k++){
  const j=bone('Hand'+f+k),next=bone('Hand'+f+(k+1))
  if(!j||!next)continue
  const curl=[0,.022,.51,.89][k]
- const offset=curl+(.29+.045*k)*down+.034*i+.034*Math.sin(time*5.2+i*1.7+s-k*.22)
+ const offset=curl+ready+(.285+.048*k)*down+.034*i+.034*Math.sin(time*5.2+i*1.7+s-k*.22)
  const target=new V(sign*s*(.153-.087*i),-Math.sin(offset),-sign*Math.cos(offset))
  const line=pos(next).sub(pos(j)).normalize()
  aim(j,next,line.lerp(target,reach))
@@ -774,7 +833,9 @@ function matchGrip(actor,wrist,bone,cup){
  }
 }
 function serveArm(actor,bone,cup,motion){
- const palm=new V(-.067,.016,-.083).applyQuaternion(cup.quaternion).add(cup.position)
+ // The standard tumbler is shown at 64% of the source mesh diameter.
+ const wrap=clamp(cup.scale.x/.64,.78,1.36)
+ const palm=new V(-.067*wrap,.016,-.083*wrap).applyQuaternion(cup.quaternion).add(cup.position)
  // Approach horizontally from the aisle. A straight diagonal from the hip crosses the tray lip.
  palm.z-=.245*motion.approach
  palm.y+=.057*motion.approach
@@ -799,7 +860,8 @@ function serveArm(actor,bone,cup,motion){
  joint.quaternion.copy(rest)
  const center=pos(joint).sub(cup.position).applyQuaternion(cup.quaternion.clone().invert())
  const theta=thumb?[0,-.049,-.023,.02][k]:[0,-.029,.008,.051][k]
- const goal=new V(theta,thumb?.026:.031-i*.022,thumb?-.073:[0,.071,.071,.053][k])
+ const taper=thumb?1:1.05-.034*i
+ const goal=new V(theta*wrap,thumb?.026:.031-i*.022,(thumb?-.073:[0,.071,.071,.053][k])*wrap*taper)
  const to=goal.sub(center).normalize().applyQuaternion(cup.quaternion)
  aim(joint,next,pos(next).sub(pos(joint)).normalize().lerp(to,close))
  }
@@ -851,14 +913,27 @@ function uniformPrints(library){
  const ink=new T.CanvasTexture(word);ink.anisotropy=4
  return ink
 }
-function printGarment(o,id,ink){
+function printGarment(o,id,ink,folds){
  const layout=new T.Vector4(.059,1.376,.083,[2,10,13].includes(id)?1:0)
  // Coordinates are taken before skinning. The print deforms with the cloth
  // and receives the garment's existing light, shadows, folds and occlusion.
  o.material.onBeforeCompile=shader=>{
- shader.uniforms.printMap={value:ink};shader.uniforms.printFit={value:layout}
- shader.vertexShader='varying vec3 cloth;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n cloth=position;')
- shader.fragmentShader='varying vec3 cloth; uniform vec4 printFit; uniform sampler2D printMap;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.uniforms.foldPose={value:folds};shader.uniforms.printMap={value:ink};shader.uniforms.printFit={value:layout}
+ shader.vertexShader='varying vec3 cloth; varying float gather; uniform vec4 foldPose;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ #include <begin_vertex>
+ cloth=position;
+ float hem=smoothstep(.9,1.04,cloth.y)*(1.-smoothstep(1.12,1.34,cloth.y));
+ float bodyMask=1.-smoothstep(.16,.26,abs(cloth.x));
+ float bias=cloth.x*sign(cloth.z);
+ float ripple=sin(69.*cloth.y+11.*bias+foldPose.x+foldPose.z*bias*9.);
+ gather=hem*bodyMask*ripple*(.32+.46*foldPose.y+.21*abs(foldPose.z));
+ // Always displace outwards. The leading thigh needs more clearance on its own side.
+ float stride=max(0.,foldPose.z*sign(cloth.x));
+ float clearHem=hem*bodyMask*smoothstep(.03,.1,cloth.z)*(.009*stride+.01*foldPose.y);
+ transformed.z+=clearHem+sign(cloth.z)*.0028*abs(gather);
+ transformed.y+=clearHem*.72;
+ `)
+ shader.fragmentShader='varying vec3 cloth; varying float gather; uniform vec4 printFit; uniform sampler2D printMap;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
  #include <color_fragment>
  bool back=cloth.z<0.;
  float span=back?.117:printFit.z;
@@ -867,6 +942,11 @@ function printGarment(o,id,ink){
  float frontMask=smoothstep(.022,.060,abs(cloth.z));
  float mask=texture2D(printMap,st).a*frontMask;
  vec3 color=mix(vec3(.76,.735,.65),vec3(.022,.025,.032),printFit.w);
+ // Fine knit in rest coordinates with distance-filtered threads.
+ vec2 weave=vec2(cloth.x+.51*cloth.z,cloth.y+.18*cloth.z)*3650.;
+ float resolved=1.-smoothstep(1.3,4.,length(fwidth(weave)));
+ float knit=sin(weave.x)*sin(weave.y)+.44*cos(weave.y*.54+weave.x*.32);
+ diffuseColor.rgb*=1.+.122*gather+.058*resolved*knit*smoothstep(.2,.5,cloth.y);
  diffuseColor.rgb=mix(diffuseColor.rgb,color,mask*.94);
  `)
  }
@@ -1215,14 +1295,14 @@ function createGaze(id){
  let seed=(id+17)*2741
  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
  const target=new V(),local=new V()
- const state={yaw:0,pitch:0,vergence:.035,blink:0,lift:0,focus:'',pupil:2.03}
+ const state={yaw:0,pitch:0,vergence:.035,blink:0,lift:0,focus:'',pupil:2.03,glintX:0,glintY:0,smile:.49,jaw:0,squint:0}
  let last=-Infinity,next=-Infinity,blinkAt=Infinity,start=-Infinity,follow=false,step=0
  let fromX=0,fromY=0,moveAt=0,duration=.06
  function update(t,pose,talking,head,camera){
   const reset=t<last||t-last>1
   const dt=reset?.1:Math.min(.1,t-last)
   last=t
-  const focus=talking||pose?.wait>.52||pose?.report>.52?'visitor':pose?.stage||'idle'
+  const focus=talking||pose?.glance>.32||pose?.wait>.52||pose?.report>.52?'visitor':pose?.stage||'idle'
   const changed=focus!==state.focus
   if(reset){
    next=t;start=-Infinity;blinkAt=t+.57+random()*2.65
@@ -1244,7 +1324,7 @@ function createGaze(id){
     // Read in short forward steps, return to the next line, then check fingers.
     const keys=(focus==='code'||focus==='reply'||focus==='work')&&step%7===4
     yaw+=keys?.02:-.15+.085*(step%5)
-    pitch=keys?-.278:-.058+.035*random()-.033*(Math.floor(step/5)%3)
+    pitch=keys?-.243:-.058+.035*random()-.033*(Math.floor(step/5)%3)
     depth=keys?.064:.038
     hold=keys?.22+random()*.19:.17+random()*.19
    }
@@ -1254,11 +1334,14 @@ function createGaze(id){
    next=t+duration+hold;step++;state.focus=focus
   }
   let x=target.x,y=target.y,depth=target.z
-  if(focus==='visitor'&&camera){
+  if(camera){
    local.copy(camera.position);head.worldToLocal(local)
    local.y+=3;local.z-=75
    const range=Math.max(230,local.length())
-   if(local.z>0){
+   // Keep the corneal reflection coupled to the observer, even while reading.
+   state.glintX=clamp(local.x/range,-.82,.82)*3.3
+   state.glintY=clamp(local.y/range,-.68,.68)*2.9
+   if(focus==='visitor'&&local.z>0){
     x+=Math.atan2(local.x,Math.max(90,local.z))
     y+=Math.asin(clamp(local.y/range,-1,1))
     depth=clamp(30.8/range,.008,.074)
@@ -1270,7 +1353,13 @@ function createGaze(id){
    blinkAt=t+(follow?.29+random()*.09:2.25+random()*4.25)
   }
   const age=t-start,phase=id*8.39+t
-  state.blink=smooth(age,0,.06)*(1-smooth(age,.079,.201))
+  const tired=pose?.fatigue||0,shock=pose?.shock||0
+  const rub=pose?.rub||0
+  state.blink=Math.max(smooth(age,0,.06)*(1-smooth(age,.079,.201+.084*tired)),smooth(rub,.56,.89),shock)
+  const syllable=.5+.5*Math.sin(23*phase+1.35*Math.sin(phase*8))
+  state.jaw=T.MathUtils.damp(state.jaw,talking?syllable*(.56+.44*Math.cos(phase*5)):shock*.66,24,dt)
+  state.smile=T.MathUtils.damp(state.smile,.57+.086*Math.sin(phase*.69)+(talking?.25:0)-.22*(pose?.tension||0)-.29*(pose?.error||0)-.12*tired-.39*shock,6,dt)
+  state.squint=T.MathUtils.damp(state.squint,.36*tired+.37*(pose?.think||0)+.19*(pose?.read||0)+.28*rub,9,dt)
   const u=smooth(t,moveAt,moveAt+duration)
   // A small fixation drift, with a limit on tracking fast camera motion.
   const rate=dt*7
@@ -1289,14 +1378,14 @@ function spectator(group,shapes,face,id,f,hair,number){
  const index=(f?3:0)+number%3,skin=face
  const width=1+.028*Math.sin(id*2.178),height=1+.021*Math.cos(id*3.193)
  const shape=new T.Vector4(.032*Math.sin(id*3.71)+(f?.029:-.048),.026*Math.cos(id*1.42),.035*Math.cos(id*2.82),.02*Math.sin(id*1.54))
- const motion=new T.Vector4(),optics=new T.Vector4(),gaze=createGaze(id),frown={value:0}
+ const expression=new T.Vector4(),motion=new T.Vector4(),optics=new T.Vector4(),gaze=createGaze(id),frown={value:0}
  const profile=new T.Vector4(...features[index],.5+.5*Math.sin(id*3.713))
  const fit=new T.Vector4(f?1:0,index===1?1:0,[16.6,15.6,17.9,18,15.8,15.8][index],.5+.5*Math.cos(id*2.27))
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.59,side:T.DoubleSide})
  mat.onBeforeCompile=shader=>{
  skinShader(shader)
- Object.assign(shader.uniforms,{frown,optics:{value:optics},fit:{value:fit},skinSample:{value:shapes.pigment},detailMap:{value:shapes.detailMap},eyeMap:{value:shapes.eyeMap},profile:{value:profile},shape:{value:shape},motion:{value:motion},skinColor:{value:skin},hairColor:{value:hair.color}})
- shader.vertexShader='attribute float part,finish; varying float glossBase; uniform float frown; uniform vec4 shape, motion, profile, fit,optics; varying vec3 restPoint; varying float region;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ Object.assign(shader.uniforms,{frown,expression:{value:expression},optics:{value:optics},fit:{value:fit},skinSample:{value:shapes.pigment},detailMap:{value:shapes.detailMap},eyeMap:{value:shapes.eyeMap},profile:{value:profile},shape:{value:shape},motion:{value:motion},skinColor:{value:skin},hairColor:{value:hair.color}})
+ shader.vertexShader='attribute float part,finish; varying float glossBase; uniform float frown; uniform vec4 shape, motion, profile, fit,optics,expression; varying vec3 restPoint; varying float region;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
  #include <begin_vertex>
  restPoint=position;region=part;glossBase=finish;
  float flank=abs(position.x),h=position.y;
@@ -1318,7 +1407,13 @@ function spectator(group,shapes,face,id,f,hair,number){
  // The upper lid leads the blink. Looking down brings it along part way.
  float upper=smoothstep(-2.,3.3,h);
  float lidFollow=motion.w*(upper*5.3+1.14)-(.39+.17*sign(position.x)*profile.w)*upper;
- transformed.y+=eye*(lidFollow*(1.-motion.x)-motion.x*(h+1.8));
+ float narrow=expression.y*(.49-upper)*2.6;
+ transformed.y+=eye*((lidFollow+narrow)*(1.-motion.x)-motion.x*(h+1.8));
+ float cheekLift=cheek*front*exp(-pow(abs(flank-38.)/18.,2.));
+ transformed.y+=cheekLift*(motion.y+expression.y)*1.38;
+ float chin=front*(1.-smoothstep(-profile.x-10.,-profile.x+2.,h));
+ transformed.y-=chin*expression.x*3.9;
+ transformed.z-=chin*expression.x*1.25;
  transformed.z+=eye*motion.x*2.45;
  float mouth=front*exp(-pow(abs(h+profile.x)/15.,2.)-pow(abs(flank-19.)/14.,2.));
  transformed.y+=motion.y*mouth*4.5;
@@ -1338,7 +1433,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  if(part<1.5)transformed.y+=arch-mid+(h-mid)*(.19-.24*fit.x);
  else transformed.y+=(profile.w-.5)*1.56-(fit.w-.5)*tail*1.95;
 
- transformed.y-=frown*(1.-tail)*3.8;
+ transformed.y-=frown*(1.-tail)*3.8-expression.z*(1.+.27*sign(position.x));
  transformed.x-=frown*sign(position.x)*(1.-tail)*1.5;
  transformed.z+=part<1.5?.57:.19;
  }else if(part<2.5){
@@ -1348,7 +1443,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  transformed.z+=.34*(1.-smoothstep(1.9,6.2,length(position.xy-center)))*smoothstep(82.,87.,position.z);
  }
  `)
- shader.fragmentShader='varying float glossBase;uniform vec3 skinColor,hairColor;uniform vec4 profile,fit,motion,optics;uniform sampler2D skinSample,detailMap,eyeMap;varying float region;varying vec3 restPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying float glossBase;uniform vec3 skinColor,hairColor;uniform vec4 profile,fit,motion,optics,expression;uniform sampler2D skinSample,detailMap,eyeMap;varying float region;varying vec3 restPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
  #include <color_fragment>
  vec3 v=restPoint;float r=abs(v.x);float lipGloss=0.;
  // Continuous coordinates across jaw, chin and neck in millimetres.
@@ -1368,10 +1463,13 @@ function spectator(group,shapes,face,id,f,hair,number){
  float rim=4.78-.029*archX*archX;
  float lid=exp(-pow(abs(archX)/12.8,6.)-pow(abs(v.y-rim)/1.04,2.))*fw;
  float crease=exp(-pow(abs(archX)/11.,4.)-pow(abs(v.y-rim-2.85)/.74,2.))*fw;
- vec2 spot=floor(v.xy*2.+profile.w*97.);
- float pore=fract(sin(dot(spot,vec2(41.13,16.71)))*1395.54);
- float clarity=1.-smoothstep(.34,1.2,fwidth(v.y));
- diffuseColor.rgb=tint*skinColor*skinTint(micro)*(1.+clarity*.054*(pore-.5))*vec3(1.+.036*flush,1.-.018*flush,1.-.01*flush);
+ // Directional creases in millimetres, faded before subpixel aliasing.
+ float clarity=1.-smoothstep(.32,1.04,length(fwidth(v)));
+ float lines=pow(.5+.5*sin(1.14*v.y+.004*r*r+micro.w),7.);
+ float browZone=exp(-pow(abs(v.y-36.)/10.,2.)-pow(r/34.,4.));
+ float fan=exp(-pow(abs(r-49.)/6.,2.)-pow(abs(v.y+2.)/6.,2.));
+ float wrinkles=browZone*lines*(.019+.052*expression.z)+fan*(.036+.093*expression.y)*pow(.5+.5*cos(v.y*2.4+.23*r),5.);
+ diffuseColor.rgb=tint*skinColor*skinTint(micro)*(1.+clarity*(.14*micro.z-fw*wrinkles))*vec3(1.+.036*flush,1.-.018*flush,1.-.01*flush);
  diffuseColor.rgb*=1.-.63*nostril-(.6+.17*fit.x)*lid-.14*crease;
  diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.02,.62,.66),lip);
  diffuseColor.rgb*=1.-lip*.34*exp(-pow(abs(seam)/1.15,2.));
@@ -1383,7 +1481,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  float underLip=exp(-pow(r/14.,4.)-pow(abs(seam+11.)/3.2,2.));
  float corner=exp(-pow(abs(r-19.)/3.5,2.)-pow(abs(seam)/2.2,2.));
  float philtrum=exp(-pow(r/2.8,2.)-pow(abs(seam-12.)/4.6,2.));
- float dim=.17*trough+.12*socketShade+.27*wing+.142*underLip+.23*corner+.085*philtrum;
+ float dim=(.093+.085*expression.w)*trough+.088*socketShade+.27*wing+.142*underLip+.23*corner+.085*philtrum;
  diffuseColor.rgb*=1.+fw*(.065*bridge-dim);
  diffuseColor.rgb*=vec3(1.+.023*flush,1.-.034*flush,1.-.015*flush);
  diffuseColor.rgb*=1.-fw*lip*.10*clarity*(.5+.5*cos(r*3.15+.28*seam));
@@ -1400,7 +1498,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  float philtrumShadow=exp(-pow(r/21.,4.)-pow(abs(seam-11.)/5.,2.));
  float laughLine=exp(-pow(abs(r-17.-.33*(-v.y-profile.z))/2.9,2.)-pow(abs(seam-15.)/16.,2.));
  diffuseColor.rgb*=1.-.13*fw*laughLine;
- diffuseColor.rgb*=1.-(beard+philtrumShadow*(1.-fit.x))*vec3(.15,.102,.067)*(.91+clarity*1.38*(pore-.4));
+ diffuseColor.rgb*=1.-(beard+philtrumShadow*(1.-fit.x))*vec3(.15,.102,.067)*(.91+clarity*1.38*micro.z);
  float browArch=15.9+1.7*fit.x-.0095*(r-33.)*(r-33.)-.109*max(0.,r-39.);
  float browShade=exp(-pow(abs(v.y-browArch)/2.62,2.))*smoothstep(10.,19.,r)*(1.-smoothstep(43.,54.,r));
  diffuseColor.rgb*=1.-.47*browShade*fw;
@@ -1438,11 +1536,13 @@ function spectator(group,shapes,face,id,f,hair,number){
  iris=mix(vec3(.004,.003,.003),iris,smoothstep(optics.y-.15,optics.y+.16,d));
  float corner=smoothstep(6.4,12.6,abs(socket.x));
  vec3 white=min(vec3(.78,.742,.706),diffuseColor.rgb*1.86+vec3(.141));
- white*=1.-corner*vec3(.19,.4,.42);
+ float vessel=pow(.5+.5*cos(socket.y*3.6+.57*socket.x+sin(socket.x*.98)),9.);
+ white*=1.-corner*(vec3(.19,.4,.42)+vec3(.01,.08,.06)*vessel);
  float waterline=exp(-pow(abs(socket.y+3.88-.016*socket.x*socket.x)/.44,2.));
  float shade=smoothstep(-1.8,4.,socket.y+.022*socket.x*socket.x);
  diffuseColor.rgb=mix(iris,white,smoothstep(5.47,5.98,d))*(1.-.6*shade);
- diffuseColor.rgb+=waterline*vec3(.094,.076,.069);
+ diffuseColor.rgb+=waterline*vec3(.207,.193,.186)*(.64+.36*cos(socket.x*.55+optics.z));
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.41,.185,.14),.64*(1.-smoothstep(-12.4,-8.6,socket.x)));
  // A broad cool window reflection and a small warm ceiling catchlight.
  vec2 light=globe.xy*15.-q*.17;
  vec2 glint=light-optics.zw;
@@ -1465,7 +1565,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  if(region>3.5)roughnessFactor=.9;
  `).replace('#include <normal_fragment_maps>',`
  #include <normal_fragment_maps>
- if(region<.5)normal=skinNormal(normal,-vViewPosition,tissueUV,micro.xy*.71);
+ if(region<.5)normal=skinNormal(normal,-vViewPosition,tissueUV,micro.xy*.91);
  // Reuse only the driver's relief map. Pigment comes from the office crowd mesh.
  if(region<.5&&restPoint.z>25.){
  vec2 skinUV=vec2(.5,.381)+vec2(restPoint.x,-restPoint.y)*vec2(.00386,.00286);
@@ -1497,7 +1597,12 @@ function spectator(group,shapes,face,id,f,hair,number){
   vec3 worldN=inverseTransformDirection(normal,viewMatrix);
   float sky=dot(worldN,normalize(vec3(.38,1.,-.26)));
   float cavity=smoothstep(-.56,.86,sky);
-  reflectedLight.indirectDiffuse*=mix(vec3(.64,.56,.54),vec3(1.24,1.23,1.23),cavity);
+  // Single-pass approximation of light wrapping around thin tissue.
+  float thin=smoothstep(57.,75.,r)+smoothstep(93.,110.,v.z)+lipGloss*.48;
+  float wrapLight=1.-smoothstep(-.57,.54,sky);
+  float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.);
+  reflectedLight.indirectDiffuse*=mix(vec3(.67,.59,.57),vec3(1.22,1.21,1.21),cavity);
+  reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.19,.078,.047)*(.35+thin+edge)*wrapLight;
  }
  `)
  }
@@ -1523,18 +1628,20 @@ function spectator(group,shapes,face,id,f,hair,number){
  head.geometry=shapes[lod===3?closeKey:index*3+lod]
  roots.geometry=shapes[index*3+18+Math.min(lod,2)]
  }
- const phase=t+id*1.751
  if(near)head.userData.sway?.(t)
  const eye=gaze.update(t,pose,talking,head,near?cam:null)
  frown.value=.27*(pose?.tension||0)+.54*(pose?.error||0)+.21*(pose?.think||0)-eye.lift*.29+.052*eye.blink
- motion.set(near?eye.blink:0,.78-.1*(pose?.tension||0)+.087*Math.sin(phase*.69)+.34*eye.lift*(talking?1:.46),eye.yaw,eye.pitch)
- optics.set(eye.vergence,eye.pupil,-1.64+eye.yaw*.93,1.18+eye.pitch*.73)
+ motion.set(near?eye.blink:0,eye.smile,eye.yaw,eye.pitch)
+ expression.set(eye.jaw,eye.squint,eye.lift,pose?.fatigue||0)
+ optics.set(eye.vergence,eye.pupil,-1.64+eye.yaw*.93+eye.glintX,1.18+eye.pitch*.73+eye.glintY)
  }
  return {mesh:head,point:lip}
 }
 function dressPortrait(actor,bank,model,profile,number){
  const id=profile.id,f=profile.gender==='女',b=bones(actor)
- printGarment(actor.getObjectByName('Office_Outfit'),model,bank.userData.ink)
+ const garment=actor.getObjectByName('Office_Outfit')
+ actor.userData.folds=new T.Vector4()
+ printGarment(garment,model,bank.userData.ink,actor.userData.folds)
  if(id>=30)number=(number*3+5)%(f?14:16)
  actor.updateMatrixWorld(true)
  const joint=b.Head,origin=pos(joint)
@@ -1601,6 +1708,12 @@ function dressPortrait(actor,bank,model,profile,number){
  strip(path,.0045+rand()*.005,.64+rand()*.66)
  // Finer flyaway strands along the outer arc share the same indexed buffer.
  if(k%3===0)strip(path.map(([xx,yy,zz],n)=>[xx+sign*.0028,yy+(n<3?.0014:-.004*rand()),zz+.002*cos(n)]),.0015,.76+rand()*.9)
+ }
+ // Short temple growth, separate from the longer combed locks.
+ for(let i=0;i<26;i++){
+  const u=i/25,z=.036+.018*u+.003*sin(i*23),x=sign*(radius-.009*u+.002*sin(i*5))
+  const tip=(f?.078:.064)+.032*u+.008*sin(i*31)
+  strip([[x*.87,.155,z-.004],[x,.127,z],[x,.105+.012*u,z+.005],[x*.975,tip,z+.003*sin(i)]],.00034+.00044*(i%3),.74+.28*cos(i*7))
  }
  // Follow the occipital curve instead of cutting the sideburns off in a straight line.
  for(let k=0;k<54;k++){
@@ -1702,10 +1815,11 @@ function dressPortrait(actor,bank,model,profile,number){
    vec3 V=normalize(vViewPosition);
    vec3 key=normalize(mat3(viewMatrix)*vec3(.36,1.,-.28));
    vec3 tangent=normalize(fiberDir);
-   float band=dot(tangent,normalize(key+V));
+   float breakup=.5+.5*sin(vMapUv.x*73.+sin(vMapUv.y*6.));
+   float band=dot(tangent,normalize(key+V))+.048*(breakup-.5);
    float reflectance=exp(-16.*(band-.09)*(band-.09))*.019+exp(-52.*(band+.12)*(band+.12))*.011;
    reflectedLight.directSpecular*=.13;
-   reflectedLight.indirectSpecular=vec3(.93,.94,1.)*reflectance*(.38+.62*vColor.r)*smoothstep(.02,.35,vMapUv.y);
+   reflectedLight.indirectSpecular=mix(vec3(.86,.91,1.),vec3(1.,.76,.61),breakup)*reflectance*(.36+.62*vColor.r+.32*breakup)*smoothstep(.02,.35,vMapUv.y);
   `)
  }
  strand.color.multiplyScalar(1.82)
@@ -1754,7 +1868,7 @@ function dressPortrait(actor,bank,model,profile,number){
   for(const o of frames)o.visible=glasses&&!far
  }
  actor.userData.style=opts=>{
-  glasses=opts.frames==='on'||(opts.frames!=='off'&&defaultFrames)
+  glasses=actor.userData.glasses=opts.frames==='on'||(opts.frames!=='off'&&defaultFrames)
   for(const o of frames)o.visible=glasses&&!far
   hair.color.copy(initialColor)
   if(opts.hair)hair.color.set(opts.hair)
@@ -3371,18 +3485,78 @@ function jacketDrape(b,p,tails,bundled=false){
  const sweep=drop*Math.sin(bend)
  const slack=Math.max(0,1.14-y)
  const height=slack*(bundled?.84:.73)*gather
- const crease=.008*Math.sin(slack*66)*smooth(slack,0,.14)
+ const crease=.008*Math.sin(slack*66+leg.front*1.35)*smooth(slack,0,.14)
  const side=flank*(drop*leg.out*(1-leg.fold)+gather*(.184-Math.abs(x))*.58*smooth(slack,0,.15))
  const forward=drop*lift*1.25*(1-gather)+gather*(crease+.013)*smooth(slack,0,.11)
  const py=y+height+drop*(1-Math.cos(bend)+.76*lift*lift)*(1-gather)
  // Gather the back of the coat on the leather seat instead of letting it
  // hang vertically through the cushion. Keep the fabric rows ordered.
  const tuck=Math.max(0,seatLine+.06-py)
- p.setXYZ(i,x+s*side,py+.86*tuck,z-sweep+forward+.071*tuck*rear)
+ // Contact envelope of the upper thigh under each coat tail. Preserve
+ // the centre vent, where vertices belong to both legs.
+ const overlap=smooth(slack,.089,.21)*smooth(Math.abs(x),.013,.062)*(1-smooth(Math.abs(x),.145,.207))
+ const guard=overlap*(.016*leg.front*smooth(z,.006,.062)-.017*leg.back*rear)
+ p.setXYZ(i,x+s*side,py+.86*tuck,z-sweep+forward+.071*tuck*rear+guard)
  }
  p.needsUpdate=true
  }
  return drape
+}
+// Grow tapered filaments across the cut edge of the player's scalp cap.
+// Weld atlas seams by position for the boundary walk only. Units here are cm.
+function featherHairline(shell){
+ const {index,attributes:{position}}=shell.geometry
+ const points=[],edges=new Map(),ids=new Map(),key=[]
+ for(let i=0;i<position.count;i++){
+  const p=new V().fromBufferAttribute(position,i)
+  const hash=p.toArray().map(x=>Math.round(x*1000)).join()
+  if(!ids.has(hash))ids.set(hash,points.length)
+  points.push(p);key.push(ids.get(hash))
+ }
+ for(let i=0;i<index.count;i++){
+  const a=key[index.getX(i)],b=key[index.getX(i%3===2?i-2:i+1)]
+  const edge=Math.min(a,b)*points.length+Math.max(a,b)
+  if(!edges.delete(edge))edges.set(edge,[a,b])
+ }
+ let seed=3827
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ const verts=[],colors=[],triangles=[]
+ for(const [a,b] of edges.values()){
+  const start=points[a],end=points[b]
+  if(Math.max(start.z,end.z)<3)continue
+  const tangent=end.clone().sub(start).normalize()
+  const count=Math.ceil(start.distanceTo(end)*46)
+  for(let i=0;i<count;i++){
+   const p=start.clone().lerp(end,(i+rand())/count)
+   const outward=p.clone().sub(new V(0,1,.4)).normalize()
+   const into=tangent.clone().cross(outward).normalize()
+   if(into.y-into.z*.46<0)into.negate()
+   const sweep=(rand()-.5)*.66+.33*Math.sign(tangent.x)
+   const length=.58+rand()*.82,tip=.13+.48*rand()
+   const width=.009+.017*rand(),tone=.62+.86*rand()
+   for(let j=0;j<5;j++){
+    const u=j*.25,k=verts.length/3
+    const c=p.clone().addScaledVector(into,length*u-tip).addScaledVector(tangent,sweep*u*u)
+     .addScaledVector(outward,.022+.065*Math.sin(Math.PI*u)-.037*(1-u))
+    // The cap intersects the rounded forehead near the part. Follow the
+    // forehead arc there so roots don't disappear behind the skin.
+    const arc=11.29-.054*c.x*c.x-.47*(c.y-7)
+    c.z+=smooth(c.y,4.8,6.6)*smooth(c.z,8,10)*Math.max(0,arc+.037-c.z)
+    for(const side of [-1,1]){
+     verts.push(...c.clone().addScaledVector(tangent,side*width*(.11+.89*Math.sin(Math.PI*u))).toArray())
+     colors.push(tone,tone,tone)
+    }
+    if(j)triangles.push(k-2,k-1,k,k-1,k+1,k)
+   }
+  }
+ }
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(verts,3))
+ geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ geo.setIndex(triangles);geo.computeVertexNormals()
+ const roots=new T.Mesh(geo,new T.MeshStandardMaterial({color:0x30251e,vertexColors:true,roughness:.81,side:T.DoubleSide}))
+ roots.name='Hairline'
+ shell.add(roots)
 }
 async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const tex=new T.TextureLoader()
@@ -3407,24 +3581,27 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  faceGeometry.computeVertexNormals()
 
  const material=opts=>new T.MeshStandardMaterial(opts)
- const eyes=material({map:eye,roughness:.26})
+ const eyes=material({map:eye,roughness:.19})
+ const irisShift=new T.Vector2()
  eyes.onBeforeCompile=shader=>{
- shader.uniforms.iris={value:iris}
- shader.fragmentShader='uniform sampler2D iris;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+ shader.uniforms.iris={value:iris};shader.uniforms.irisShift={value:irisShift}
+ shader.fragmentShader='uniform sampler2D iris; uniform vec2 irisShift;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
  #include <map_fragment>
- vec2 d=vMapUv-vec2(.5);
+ vec2 d=vMapUv-vec2(.5)-irisShift;
  float r=length(d);
  vec3 pigment=texture2D(iris,d*3.1+.5).rgb*2.5;
  pigment=mix(vec3(.004),pigment,smoothstep(.045,.058,r));
  diffuseColor.rgb=mix(pigment,diffuseColor.rgb,smoothstep(.139,.157,r));
- diffuseColor.rgb+=vec3(.68)*(1.-smoothstep(.009,.025,length(d-vec2(.045,-.06))));
+ vec2 catchlight=d+irisShift*.75-vec2(.045,-.06);
+ diffuseColor.rgb+=vec3(.65,.71,.81)*(1.-smoothstep(.008,.025,length(catchlight)));
+ diffuseColor.rgb+=vec3(.26,.22,.18)*(1.-smoothstep(.004,.014,length(catchlight-vec2(-.046,.018))));
  `)
  }
  const mats={
  MI_Face:material({map:face,normalMap:normal,normalScale:new T.Vector2(.55,-.55),roughness:.62}),
  MI_EyeL:eyes,MI_EyeR:eyes,MI_Teeth_Baked:material({color:0xb0a498}),
- M_Brow:material({color:0x34211c,alphaMap:eyebrows,side:T.DoubleSide,alphaTest:.27}),
- M_Hair:material({color:0x241916,alphaMap:hair,side:T.DoubleSide,alphaTest:.12,roughness:.76}),
+ M_Brow:material({color:0x4b342a,alphaMap:eyebrows,side:T.DoubleSide,alphaTest:.307}),
+ M_Hair:material({color:0x2a1e19,alphaMap:hair,side:T.DoubleSide,alphaTest:.18,alphaToCoverage:true,roughness:.69}),
  M_Shell:material({color:0x211916,roughness:.79})}
  // The card coverage is packed into red in both driver atlases.
  for(const mat of [mats.M_Hair,mats.M_Brow]){
@@ -3433,7 +3610,27 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  }
  }
  mats.MI_Face.color.setRGB(1.1,1.19,1.26)
+ mats.MI_Face.onBeforeCompile=shader=>{
+  skinShader(shader)
+  shader.vertexShader='varying vec3 faceBind;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n faceBind=position;')
+  shader.fragmentShader='varying vec3 faceBind;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+   #include <map_fragment>
+   float arch=abs(faceBind.x)-3.75;
+   float shade=exp(-pow(abs(arch)/2.06,4.)-pow(abs(faceBind.y-1.78+.137*arch*arch)/.42,2.));
+   diffuseColor.rgb*=1.-.42*shade*smoothstep(7.,9.,faceBind.z);
+   vec2 mm=vMapUv*vec2(242.,319.);
+   vec4 pores=skinTexture(mm);
+   diffuseColor.rgb*=skinTint(pores);
+  `).replace('#include <normal_fragment_maps>',`
+   #include <normal_fragment_maps>
+   normal=skinNormal(normal,-vViewPosition,mm,pores.xy*.59);
+  `).replace('#include <roughnessmap_fragment>',`
+   #include <roughnessmap_fragment>
+   roughnessFactor=clamp(roughnessFactor+.19*pores.z,.35,.79);
+  `)
+ }
  head.traverse(o=>{if(o.isMesh)o.material=mats[o.name]})
+ featherHairline(head.getObjectByName('M_Shell'))
  const player=clone(person),b=bones(player),neck=new T.Group()
  b.Head.add(neck);neck.quaternion.copy(b.Head.getWorldQuaternion(new Q()).invert())
  player.traverse(o=>{
@@ -3458,6 +3655,16 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const nailFit=manicure(body,nailBones,true)
  const fitHand=handContact(body)
  const drape=classic?fitClassicJacket(player,b):fitOfficeJacket(player,b)
+ const jacket=player.getObjectByName(classic?'Wolf3D_Outfit_Top':'Office_Outfit')
+ jacket.material.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 fabricPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n fabricPoint=position;')
+  shader.fragmentShader='varying vec3 fabricPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec2 twill=vec2(fabricPoint.x+.45*fabricPoint.z,fabricPoint.y)*3120.;
+   float visibleThread=1.-smoothstep(1.8,4.2,length(fwidth(twill)));
+   diffuseColor.rgb*=1.+.083*visibleThread*sin(twill.x)*sin(twill.y+.5*twill.x);
+  `)
+ }
  neck.add(head)
  player.scale.setScalar(.938)
  scene.add(player);drink.avatar=player
@@ -3498,6 +3705,8 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  let strafe=0
  return (cam,t,dt)=>{
  updateCarry(handling,cam,drink,dt)
+ const focus=drink.gear?.firearm ? .35 : 1
+ irisShift.set(focus*(.007*Math.sin(2.47*t)+.011*Math.tanh(5*Math.sin(1.29*t))),.005*Math.sin(t*3.14)-.023*cam.rotation.x)
  const a=drink.action,wash=a?.type==='wash',belt=a?.type==='run'
  const atChair=a?.type==='executive',sit=atChair?a.sit:0
  const lifting=a?.type==='lift',seated=atChair||a?.type==='toilet'||a?.type==='rest'||a?.type==='eat'
@@ -4071,6 +4280,8 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  const takeup=1-smooth(press,0,.72)
  pad.z+=.008+takeup*(rifle?.009:.007)+.018*smooth(out,0,.44)
  pad.x+=takeup*(rifle?.002:.005)
+ // Ease the index pad outwards as the finger straightens for a reload.
+ pad.x+=smooth(out,.04,.64)*(rifle?.004:.003)
  triggerFinger(joint,item,pad,out)
  }
  else if(support)curl('Index',[[.67,.11,.73],[-.05,.26,1],[-.51,.28,.88]])
