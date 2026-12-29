@@ -2,6 +2,7 @@ import {conversationImage} from './conversation.mjs'
 import {detect,diagnostics} from './providers.mjs'
 import {mkdirSync,existsSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
+import {nativeGames,nativeCover,nativeStatus,startNativeGame} from './native-wall.mjs'
 import {media} from './media.mjs'
 import {directory,projectRoot} from './activity.mjs'
 import {office} from './sessions.mjs'
@@ -137,11 +138,26 @@ http.createServer((req,r)=>{
     createReadStream(file.path).on('error',()=>r.destroy()).pipe(r)
    }).catch(()=>end(503))
   }
+  if(p.startsWith('/native-cover/')){
+   if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
+   try{
+    const image=nativeCover(p.slice('/native-cover/'.length))
+    if(!image)return end(204)
+    r.setHeader('Content-Type','image/png')
+    r.setHeader('X-Content-Type-Options','nosniff')
+    return end(200,image)
+   }catch{return end(204)}
+  }
+  if(p==='/native-status'){
+   if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
+   r.setHeader('Content-Type','application/json;charset=utf-8')
+   return end(200,JSON.stringify(nativeStatus()))
+  }
   if(p==='/build'){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
    r.setHeader('Content-Type','application/json;charset=utf-8')
    return Promise.all([...games.values()].map(async ({key,name,read})=>({key,name,...await read()})))
-    .then(list=>end(200,JSON.stringify({...list[0],games:list}))).catch(()=>end(503))
+    .then(list=>end(200,JSON.stringify({...list[0],games:[...list,...nativeGames()]}))).catch(()=>end(503))
   }
   if(p==='/reports'||p.startsWith('/reports/')){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
@@ -173,6 +189,14 @@ http.createServer((req,r)=>{
  if(req.method!=='POST'||req.headers.origin!==url||req.headers['content-type']!=='text/plain')return end(403)
  let body=''
  req.setEncoding('utf8').on('data',s=>{if(body.length<=16000)body+=s}).on('end',()=>{
+  if(p==='/native-play'){
+   if(req.headers['sec-fetch-site']!=='same-origin'||req.headers['sec-fetch-dest']!=='empty')return end(403)
+   const run=startNativeGame(body)
+   if(run===undefined)return end(404)
+   if(!run)return end(409)
+   r.setHeader('Content-Type','application/json;charset=utf-8')
+   return end(200,JSON.stringify(run))
+  }
   if(p==='/build-link'){
    if(req.headers['sec-fetch-site']!=='same-origin'||!/^[a-f0-9]{20}$/.test(body))return end(403)
    // The browser supplies only an existing session's project ID, never a path.

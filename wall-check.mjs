@@ -6,7 +6,38 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createServer} from 'node:net'
 import {createServer as httpServer} from 'node:http'
-import {once} from 'node:events'
+import {once,EventEmitter} from 'node:events'
+import {nativeGames,nativeStatus,registerNativeGame,startNativeGame} from './native-wall.mjs'
+
+// Browser requests can only select a host-provided, current build.
+{
+ let version='one',starts=0,ready,child
+ registerNativeGame({id:'race',name:'Race',title:'Racing',inspect:()=>version,launch:(v,started)=>{
+  assert.equal(v,version)
+  starts++;ready=started
+  return child=new EventEmitter()
+ }})
+ const old=nativeGames()[0].ticket
+ version='two'
+ assert.equal(startNativeGame(old),undefined)
+ assert.equal(startNativeGame('other.exe'),undefined)
+ const {ticket}=nativeGames()[0]
+ const first=startNativeGame(ticket)
+ assert.equal(first.phase,'starting')
+ ready()
+ assert.equal(nativeStatus().phase,'running')
+ assert.equal(startNativeGame(ticket).id,first.id)
+ assert.equal(starts,1)
+ child.emit('close',0)
+ assert.equal(nativeStatus().phase,'done')
+ assert.notEqual(startNativeGame(ticket).id,first.id)
+ child.emit('error',new Error('launch failed'))
+ assert.equal(nativeStatus().phase,'failed')
+ version=null
+ assert.deepEqual(nativeGames(),[])
+ assert.equal(startNativeGame(ticket),undefined)
+ console.log('PASS native game registration, stale tickets, duplicate prevention and launch failure')
+}
 
 const root=await mkdtemp(join(tmpdir(),'office-wall-'))
 const dirs=['Maple','Harbor'].map(n=>join(root,n))
@@ -118,8 +149,9 @@ try{
  await p.click('#saveBuild')
  await p.click('#playReport')
  await frame.getByText('Live server').click()
- await p.waitForSelector('#playback[open]',{state:'detached'})
+ await p.waitForFunction(()=>!document.querySelector('#playback').open&&document.activeElement.tagName==='CANVAS')
  await press('i')
+ await p.waitForSelector('#review[open]')
  await p.click('#binding summary')
  await p.fill('#buildURL','')
  await p.click('#saveBuild')

@@ -3652,6 +3652,7 @@ const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots
 })
 let yaw,pitch,drag,busy=false,state={},online=false,taskBoard,peopleUI,company,building
 const keys=new Set(),drawer=$('aside'),canvas=renderer.domElement
+canvas.tabIndex=-1
 const recordPlayer=vinylDeck({scene,mesh,box,station,keys})
 function setQuality(next){
  quality=drink.quality=next
@@ -3813,7 +3814,7 @@ onkeydown=e=>{
  if($('#vinyl').open)return
  if(e.key==='Escape'&&freeMouse){freeMouse=false;return}
  if($('#review').open)return reviews.keydown(e)
- if(projectDialog.open||$('#playback').open)return
+ if(projectDialog.open||$('#playback').open||$('#nativeGame').open)return
  if($('#projectsPanel').open)return
  if(drawer.hidden&&tour.hidden&&!drink.stationView&&!document.querySelector('dialog[open]')){
   if(exitShot){if(e.key==='Escape')exitShot=null;return}
@@ -5684,7 +5685,7 @@ function frame(ms){
  if((document.pointerLockElement===canvas||freeMouse)&&uiActive()){unlock();freeMouse=false;pressed=aimHeld=false}
  if(deskDialog.open){last=ms;previewDesk();return}
  if(transit){last=ms;transit(ms);return}
- if(projectDialog.open||$('#playback').open){last=ms;return}
+ if(projectDialog.open||$('#playback').open||$('#nativeGame').open){last=ms;return}
  const dt=Math.max(0,Math.min((ms-last)/1000,.05)),t=ms/1000;last=ms
  const a=keys.has('KeyD')-keys.has('KeyA'),b=keys.has('KeyS')-keys.has('KeyW')
  executive.slide=T.MathUtils.clamp((executive.slide||0)+dt*(executive.closed?1:-1)/1.72,0,1)
@@ -6189,6 +6190,7 @@ function createReview(){
  }
  setInterval(()=>{if(!document.hidden)discover()},4500);queueMicrotask(discover)
  function binding(key){return manual(key)||buildsByKey.get(key)?.url}
+ function playable(key){return !!(buildsByKey.get(key)?.native||binding(key))}
  function manual(key){
  try{
  const saved=localStorage.getItem('play:'+key)
@@ -6208,7 +6210,7 @@ function createReview(){
  function assignments(){
   const projects=gameProjects()
   const slots=demo.map((_,i)=>taskBoard?.get(pins.get(i))?.project||projects.get(wallSelection.get(i)))
-  const remaining=[...projects.values()].filter(p=>binding(p.key)&&!slots.some(s=>s?.key===p.key))
+  const remaining=[...projects.values()].filter(p=>playable(p.key)&&!slots.some(s=>s?.key===p.key))
   const vacant=i=>!slots[i]&&!groups.some(g=>g.zone===i&&(g.lead||g.members.length))
   for(const p of remaining){
    const g=groups.find(g=>g.project.key===p.key&&!slots[g.zone])
@@ -6263,15 +6265,15 @@ function createReview(){
  if(!state.log&&!state.image&&!state.source&&!state.answer)paintOutputs()
  const buttons=routeButtons,layout=assignments()
  for(const w of walls3D){
- const i=w.studio,p=layout[i],linked=!!binding(p.key),build=buildsByKey.get(p.key)
+ const i=w.studio,p=layout[i],linked=playable(p.key),build=buildsByKey.get(p.key)
  const pinned=taskBoard?.get(pins.get(i))
  const photo=pinned?(pinned.image||pinned.delivery?.image||pinned.messages?.findLast(m=>m.image)?.image):catalog(p.key).find(r=>r.url)
- const exported=build&&binding(p.key)===build.url
- const name=exported&&build.title&&build.title!==p.name?build.title+' · '+p.name:p.name
- const token=JSON.stringify([zones[i],p.key,name,pinned?.id,pinned?.answer,pinned?.current,photo?.url,linked,exported&&build.stamp,exported&&build.cover])
+ const exported=!!build?.url&&binding(p.key)===build.url
+ const name=(exported||build?.native)&&build.title&&build.title!==p.name?build.title+' · '+p.name:p.name
+ const token=JSON.stringify([zones[i],p.key,name,pinned?.id,pinned?.answer,pinned?.current,photo?.url,linked,build?.version,exported&&build.stamp,exported&&build.cover])
  if(w.token===token)continue
  w.token=token
- const sample=p.key.startsWith('sim:'),label=linked?'进入试玩':pinned?'查看交付':sample?'飞行试玩 · 示例':'设置试玩'
+ const sample=p.key.startsWith('sim:'),label=build?.native?'启动游戏 · EXE':linked?'进入试玩':pinned?'查看交付':sample?'飞行试玩 · 示例':'设置试玩'
  w.name=name+' · '+label+'   /   I 查验'
  buttons[24+i].textContent=(linked?'游戏墙 · ':pinned?'成果墙 · ':'')+name+(linked||pinned?'':sample?' · 试玩示例':' · 设置试玩')
  replacePanel(w.title,signPanel(name,'0'+(i+1),1536,144))
@@ -6293,7 +6295,7 @@ function createReview(){
  }else{
  const grad=g.createLinearGradient(0,20,940,460)
  grad.addColorStop(0,'#0e1921');grad.addColorStop(1,'#246d69');g.fillStyle=grad;g.fillRect(0,0,1024,576)
- g.fillStyle='#b0ebdb';g.font='600 23px Manrope';g.fillText(exported?'LIVE BUILD    /    '+new Date(build.stamp).toLocaleTimeString():linked?'PLAYTEST     /     0'+(i+1):'I    /    绑定游戏或导出 play/index.html',62,102)
+ g.fillStyle='#b0ebdb';g.font='600 23px Manrope';g.fillText(build?.native?'WINDOWS    /    EXE     ·     '+build.version:exported?'LIVE BUILD    /    '+new Date(build.stamp).toLocaleTimeString():linked?'PLAYTEST     /     0'+(i+1):'I    /    绑定游戏或导出 play/index.html',62,102)
  g.fillStyle='white';g.font='700 86px Manrope, Microsoft YaHei';g.fillText(name,58,304,915)
  }
  g.fillStyle='#0e151bf5';g.fillRect(0,507,1024,69)
@@ -6303,7 +6305,7 @@ function createReview(){
  w.mat.map.needsUpdate=true
  }
  paint()
- const poster=!pinned&&exported&&build.cover&&build.cover>=build.stamp?'/build-cover/'+p.key:photo?.url
+ const poster=build?.native&&build.poster?'/native-cover/'+build.ticket:!pinned&&exported&&build.cover&&build.cover>=build.stamp?'/build-cover/'+p.key:photo?.url
  if(poster){const img=new Image();img.onload=()=>paint(img);img.src=poster}
  }
  }
@@ -6343,7 +6345,10 @@ function createReview(){
  const external=!buildsByKey.has(current.key)&&taskBoard.all().some(t=>t.project.key===current.key&&!t.managed)
  $('#linkBuild').hidden=!external
  $('#buildSource').textContent=address?'已绑定 · '+new URL(address).host:entry?'自动发现 · '+entry:external?'读取此项目的 play、dist 和 build 目录。本次办公室服务关闭后断开。':'暂无游戏。请让 Agent 导出到 play/index.html，或绑定本机地址。'
- $('#playReport').textContent=address||entry?'进入试玩':'设置试玩'
+ const native=buildsByKey.get(current.key)?.native
+ $('#binding').hidden=!!native
+ if(native)$('#buildSource').textContent='Win64 独立游戏 · '+buildsByKey.get(current.key).version
+ $('#playReport').textContent=native?'启动游戏':address||entry?'进入试玩':'设置试玩'
  show()
  }
  function open(p,m,i){
@@ -6473,7 +6478,7 @@ function createReview(){
  let entering=false
  async function play(i,selected){
  if(entering||playback.open)return
- const previous=selected||wallProject(i),wasGame=!!binding(previous.key),fromReview=dialog.open
+ const previous=selected||wallProject(i),wasGame=playable(previous.key),fromReview=dialog.open
  entering=true
  keys.clear();unlock();freeMouse=drag=pressed=aimHeld=pending=false
  const ok=await discover()
@@ -6483,17 +6488,20 @@ function createReview(){
  if(!ok&&!manual(previous.key))return say('游戏墙连接失败，请检查办公室服务后重试')
  const p=selected||(!wasGame?wallProject(i):previous)
  const url=binding(p.key),wall=walls3D[i],frame=$('#playback iframe')
- if(!url&&(selected||!taskBoard.get(pins.get(i))&&!p.key.startsWith('sim:'))){
+ const native=buildsByKey.get(p.key)?.native&&buildsByKey.get(p.key)
+ if(previous.native&&!native)return say('该版本已下线，等待新构建通过校验')
+ if(!url&&!native&&(selected||!taskBoard.get(pins.get(i))&&!p.key.startsWith('sim:'))){
   if(!dialog.open)open(p,null,i)
   $('#binding').open=true;$('#buildURL').focus()
   return
  }
- if(selected&&url&&!pins.has(i)){
+ if(selected&&(url||native)&&!pins.has(i)){
   for(const [slot,key] of wallSelection)if(key===p.key)wallSelection.delete(slot)
   wallSelection.set(i,p.key);walls()
  }
  const launch=()=>{
   transit=null
+  if(native)return playNative(native)
   if(!url&&taskBoard.get(pins.get(i))){openPanel(true);taskBoard.select(pins.get(i));return}
   if(!url)return playBuild(i)
   playbackURL=url
@@ -6513,6 +6521,40 @@ function createReview(){
   if(u===1)launch()
  }
  }
+ const nativeDialog=$('#nativeGame')
+ let nativeVisit=0
+ $('#leaveNative').onclick=()=>nativeDialog.close()
+ nativeDialog.onclose=()=>{nativeVisit++;keys.clear();canvas.focus()}
+ async function playNative(game){
+  const visit=++nativeVisit,status=$('#nativeState')
+  $('#nativeTitle').textContent=game.title
+  status.textContent='正在校验游戏文件，完成后会打开独立窗口。'
+  nativeDialog.showModal()
+  try{
+   const response=await fetch('/native-play',{method:'POST',headers:{'Content-Type':'text/plain'},body:game.ticket})
+   if(!response.ok){
+    status.textContent=response.status===409?'已有游戏正在运行。':'构建已更换或不可用，请返回游戏墙重试。'
+    return
+   }
+   let run=await response.json()
+   const id=run.id
+   while(nativeDialog.open&&visit===nativeVisit){
+    if(run.id!==id||run.phase==='done'){
+     nativeDialog.close();say('已退出游戏，欢迎回来');return
+    }
+    if(run.phase==='failed'){
+     status.textContent='游戏未正常启动或退出。请检查项目构建、占用情况和启动日志。'
+     return
+    }
+    if(run.phase==='running')status.textContent='游戏在独立窗口运行。关闭游戏会自动返回。现在返回也不会关闭游戏。'
+    await new Promise(resolve=>setTimeout(resolve,1100))
+    if(!nativeDialog.open||visit!==nativeVisit)return
+    const update=await fetch('/native-status',{cache:'no-store'})
+    if(!update.ok)throw Error()
+    run=await update.json()
+   }
+  }catch{if(visit===nativeVisit)status.textContent='与办公室失去连接，请检查游戏窗口。'}
+ }
  function showTitle(key,name,url){
   const build=buildsByKey.get(key),local=url===build?.url
   $('#playTitle').textContent=(local&&build.title||name)+'   /   '+(local?build.entry:new URL(url).host)
@@ -6529,14 +6571,21 @@ function createReview(){
   showTitle(key,gameProjects().get(key)?.name||'本机试玩',playbackURL)
   frame.src=playbackURL
  }
- $('#exitBuild').onclick=()=>playback.close()
+ function leavePlayback(){
+  playback.close()
+  canvas.focus({preventScroll:true})
+ }
+ $('#exitBuild').onclick=leavePlayback
  $('#separateBuild').onclick=()=>window.open(playbackURL,'_blank','noopener,noreferrer')
  window.addEventListener('message',e=>{
  if(!playback.open||e.source!==$('#playback iframe').contentWindow)return
- if(e.data==='exit-play')playback.close()
+ if(e.data==='exit-play')leavePlayback()
  if(e.data==='play-error')$('#playHint').textContent='游戏脚本报错，请检查导出资源后重新加载'
  })
- playback.onclose=()=>{const f=$('#playback iframe');f.onload=null;f.removeAttribute('src');keys.clear();canvas.focus()}
+ playback.onclose=()=>{
+  const f=$('#playback iframe');f.onload=null;f.removeAttribute('src');keys.clear()
+  if(!document.querySelector('dialog[open]'))canvas.focus({preventScroll:true})
+ }
  // Only explicitly imported files and user-triggered captures persist in this browser.
  const storage=new Promise(resolve=>{
  const request=indexedDB.open('office-reviews',1)

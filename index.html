@@ -234,6 +234,11 @@
 <div class="bar"><button id="captureReport">截取现场</button><button id="importReport">导入截图 / 报告</button>
 <input hidden id="reviewFiles" type="file" multiple accept="image/jpeg,image/png,image/webp,.md,.txt,.log,.json"><small>手动归档仅保存在当前浏览器</small></div>
 </dialog>
+<dialog id="nativeGame" aria-labelledby="nativeTitle">
+<small>WINDOWS　/　独立游戏</small><h2 id="nativeTitle"></h2>
+<p id="nativeState" role="status"></p>
+<button id="leaveNative">返回办公室</button>
+</dialog>
 <dialog id="playback" aria-label="本机试玩"><div class="bar"><strong id="playTitle"></strong><small id="playHint">若项目禁止嵌入，请在新标签页打开</small><button id="reloadBuild">重新加载</button><button id="separateBuild">新标签页打开</button><button id="exitBuild">返回办公室</button></div><iframe title="项目试玩" sandbox="allow-scripts allow-pointer-lock" referrerpolicy="no-referrer"></iframe></dialog>
 <dialog id="welcome" class="studioDialog" aria-labelledby="welcomeTitle">
 <div class="studioBar"><svg class="brand" aria-hidden="true"><use href="#brand"/></svg><strong>Slave Your Agents</strong><button id="exitWelcome" aria-label="关闭引导">×</button></div>
