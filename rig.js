@@ -1122,7 +1122,9 @@ async function loadSpectators(){
  mesh.setIndex(new T.BufferAttribute(read(Uint16Array,size),1))
  if(i<18){
   if(i>=3&&i<9)relaxBridge(mesh)
-  extendThroat(mesh,i>=9,features[Math.floor(i/3)][0])
+  const model=Math.floor(i/3)
+  extendThroat(mesh,i>=9,features[model][0]+anatomy[model][3])
+  fitAnatomy(mesh,model)
  }
  mesh.computeBoundingSphere()
  shapes.push(mesh)
@@ -1130,10 +1132,78 @@ async function loadSpectators(){
  if(offset!==data.byteLength)throw Error('office crowd data length mismatch')
  return shapes
 }
+// A smooth cross-section through the folded nasal ridge. Match its height
+// to the adjacent sidewalls and differentiate it for the highlight normals.
+function bridgeDepth(x,y,model){
+ const height=smooth(-y,0,43)
+ const high=model===2||model===5
+ const bridge=(high?8.8:5.4)+(high?8.2:7.8)*height
+ const width=10.8+1.7*height
+ return 91.8+(high?9.4:7.35)*height+bridge*Math.exp(-((x/width)**2))
+}
+function bridgeWeight(x,y,z){
+ return (1-smooth(Math.abs(x),4,12))*smooth(z,85,93)*smooth(y,-41,-29)*(1-smooth(y,-4,12))
+}
+// One fit in model space for all three LODs. Distances are millimetres.
+// Move the teeth, eye globes and skin together, including their hidden rims.
+const anatomy=[
+ // jaw, chin width, chin lift, lip lift, nasal projection, chin setback
+ [-1.45,2.2,3.5,2.5, 2.5,2.3],
+ [-1.35,2.9,3.5,3.2, 1.4,1.9],
+ [-1.55,1.9,2.5,2.6,-5.6,2.8],
+ [-1.25,1.7,6,1.5,1.1,4],
+ [-.45,2.4,6,1.4,1.2,3.5],
+ [-1.85,1.7,6.8,.6,-6.5,4.2]
+]
+function fitAnatomy(mesh,model){
+ const {position:p,normal,part,color,finish}=mesh.attributes
+ const [jaw,chin,lift,lip,nose,setback]=anatomy[model]
+ // Preserve the sculpted normals. Apply only the change in surface slope.
+ const surface=new T.BufferGeometry()
+ surface.setAttribute('position',p);surface.setIndex(mesh.index);surface.computeVertexNormals()
+ const before=surface.attributes.normal.clone()
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),y=p.getY(i),z=p.getZ(i),r=Math.abs(x),s=Math.sign(x)
+  const front=smooth(z,3,74),lower=smooth(-y,40,85)*(1-smooth(-y,100,133))
+  const mandible=lower*smooth(z,-18,29)*smooth(r,17,50)
+  const mental=smooth(-y,65,110)*smooth(z,5,82)
+  const mouth=smooth(-y,38,64)*(1-smooth(-y,77,108))*front
+  const cheek=Math.exp(-(((r-44)/23)**2)-(((y+39)/28)**2))*front
+  const ridge=Math.exp(-((r/16)**2)-(((y+23)/29)**2))*front
+  const tip=Math.exp(-((r/18)**4)-(((y+36)/18)**2))*front
+  const neck=smooth(-y,88,145)*(1-smooth(-y,144,208))
+  const orbit=Math.exp(-(((r-31)/22)**4)-((y/12)**4))*front
+  const dx=jaw*mandible+chin*mental*smooth(r,0,24)*(1-smooth(r,27,52))
+   +.105*(r-31)*orbit+.36*cheek+neck*r*.033
+  const dy=lip*mouth+lift*mental-.54*cheek-.82*mandible
+  const dz=nose*(.56*tip+.44*ridge)-setback*mental+.88*cheek
+   +neck*(3+.027*z)+.65*mouth
+  const w=bridgeWeight(x,y,z)
+  const depth=w?mix(z+dz,bridgeDepth(x,y,model),w):z+dz
+  p.setXYZ(i,x+s*dx,y+dy,depth)
+ }
+ surface.computeVertexNormals()
+ const u=new V(),v=new V(),n=new V()
+ for(let i=0;i<p.count;i++){
+  if(part.getX(i)!==0)continue
+  const delta=u.fromBufferAttribute(surface.attributes.normal,i).sub(v.fromBufferAttribute(before,i))
+  n.fromBufferAttribute(normal,i).addScaledVector(delta.clampLength(0,.36),.88).normalize()
+  const x=p.getX(i),y=p.getY(i),w=bridgeWeight(x,y,p.getZ(i))
+  if(w){
+   u.set(bridgeDepth(x-.5,y,model)-bridgeDepth(x+.5,y,model),
+    bridgeDepth(x,y-.5,model)-bridgeDepth(x,y+.5,model),1)
+   n.lerp(u.normalize(),w).normalize()
+   // Remove remnants of the old ridge from the baked colour and gloss.
+   color.setXYZ(i,mix(color.getX(i),.57,w),mix(color.getY(i),.543,w),mix(color.getZ(i),.524,w))
+   finish.setX(i,mix(finish.getX(i),.51,w))
+  }
+  normal.setXYZ(i,n.x,n.y,n.z)
+ }
+}
 // Heights and nostril centers measured in millimetres on the six office meshes.
 const features=[
- [74.7,11,47.2],[75,11.6,47.4],[72.6,9,44],
- [67.6,11.5,41.4],[68.7,9,42.3],[64.6,9.5,36.5]
+ [72.2,11,46.5],[71.8,11.6,46.5],[70,9,43.65],
+ [66.1,11.5,41.35],[67.3,9,42.2],[64,9.5,36.5]
 ]
 // A close-up mesh shared by everyone with this head. Split edges at the
 // midpoint with a curvature correction from the endpoint normals.
@@ -1344,7 +1414,7 @@ function createGaze(id){
    if(focus==='visitor'&&local.z>0){
     x+=Math.atan2(local.x,Math.max(90,local.z))
     y+=Math.asin(clamp(local.y/range,-1,1))
-    depth=clamp(30.8/range,.008,.074)
+    depth=clamp(25/range,.005,.052)
    }
   }
   if(t>=blinkAt){
@@ -1377,7 +1447,7 @@ function createGaze(id){
 function spectator(group,shapes,face,id,f,hair,number){
  const index=(f?3:0)+number%3,skin=face
  const width=1+.028*Math.sin(id*2.178),height=1+.021*Math.cos(id*3.193)
- const shape=new T.Vector4(.032*Math.sin(id*3.71)+(f?.029:-.048),.026*Math.cos(id*1.42),.035*Math.cos(id*2.82),.02*Math.sin(id*1.54))
+ const shape=new T.Vector4(.031*Math.sin(id*3.71)+(f?-.021:.009),.014*Math.cos(id*1.42),.022*Math.cos(id*2.82),.02*Math.sin(id*1.54))
  const expression=new T.Vector4(),motion=new T.Vector4(),optics=new T.Vector4(),gaze=createGaze(id),frown={value:0}
  const profile=new T.Vector4(...features[index],.5+.5*Math.sin(id*3.713))
  const fit=new T.Vector4(f?1:0,index===1?1:0,[16.6,15.6,17.9,18,15.8,15.8][index],.5+.5*Math.cos(id*2.27))
@@ -1394,20 +1464,20 @@ function spectator(group,shapes,face,id,f,hair,number){
  float lower=1.-smoothstep(-98.,-38.,h);
  float eye=exp(-pow(abs(flank-31.)/21.,4.)-pow(abs(h)/11.,2.))*front;
  transformed.x*=1.+shape.x*lower+shape.y*cheek+shape.w*front;
- transformed.z+=front*((shape.z*71.-2.7)*exp(-pow(flank/19.,2.)-pow(abs(h+39.)/24.,2.)) + cheek*2.8);
+ transformed.z+=front*((shape.z*21.-.2)*exp(-pow(flank/19.,2.)-pow(abs(h+39.)/24.,2.)) + cheek*.77);
  // Move the entire orbital region together with its eyeballs and brows.
  float orbit=front*exp(-pow(abs(h-1.)/30.,4.));
- transformed.y-=orbit*(3.4+fit.x*.9);
+ transformed.y-=orbit*(1.9+fit.x*.45);
  transformed.z+=front*1.6*exp(-pow(flank/14.,2.)-pow(abs(h+20.)/20.,2.));
  transformed.y+=shape.z*36.*lower;
  transformed.y+=eye*(flank-31.)*(.061+shape.z);
- transformed.y-=eye*h*(.135-.081*fit.x);
+ transformed.y-=eye*h*(.045+.031*fit.x);
  // Keep the office crown in proportion to the jaw and the fitted groom.
  if(part<.5||part>5.5){
  // The upper lid leads the blink. Looking down brings it along part way.
  float upper=smoothstep(-2.,3.3,h);
- float lidFollow=motion.w*(upper*5.3+1.14)-(.39+.17*sign(position.x)*profile.w)*upper;
- float narrow=expression.y*(.49-upper)*2.6;
+ float lidFollow=motion.w*(upper*4.8+.85)-(.72+.19*sign(position.x)*profile.w)*upper+.19*(1.-upper);
+ float narrow=expression.y*(.49-upper)*1.95;
  transformed.y+=eye*((lidFollow+narrow)*(1.-motion.x)-motion.x*(h+1.8));
  float cheekLift=cheek*front*exp(-pow(abs(flank-38.)/18.,2.));
  transformed.y+=cheekLift*(motion.y+expression.y)*1.38;
@@ -1416,13 +1486,13 @@ function spectator(group,shapes,face,id,f,hair,number){
  transformed.z-=chin*expression.x*1.25;
  transformed.z+=eye*motion.x*2.45;
  float mouth=front*exp(-pow(abs(h+profile.x)/15.,2.)-pow(abs(flank-19.)/14.,2.));
- transformed.y+=motion.y*mouth*4.5;
+ transformed.y+=motion.y*mouth*3.9;
  transformed.y+=front*exp(-pow(flank/14.,2.)-pow(abs(h+profile.x)/6.,2.))*.4;
- transformed.x+=sign(position.x)*motion.y*mouth*4.6;
+ transformed.x+=sign(position.x)*motion.y*mouth*2.15;
  float jaw=smoothstep(-26.,45.,position.z)*exp(-pow(abs(h+79.)/32.,2.))*smoothstep(24.,55.,flank);
- transformed.x+=sign(position.x)*jaw*(shape.z*46.-4.1*fit.y-1.55);
+ transformed.x+=sign(position.x)*jaw*(shape.z*31.+.43*fit.y);
  transformed.z+=front*exp(-pow(abs(h+58.)/19.,2.)-pow(abs(flank-26.)/16.,2.))*2.4;
- transformed.x+=sign(position.x)*smoothstep(3.,25.,flank)*front*exp(-pow(abs(h+101.)/14.,2.))*fit.x*3.1;
+ transformed.x+=sign(position.x)*smoothstep(3.,25.,flank)*front*exp(-pow(abs(h+101.)/14.,2.))*fit.x*.68;
  transformed.z+=front*exp(-pow(flank/24.,2.)-pow(abs(h+100.)/17.,2.))*shape.y*58.;
  transformed.y+=eye*(profile.w-.5)*h*.125;
  }else if(part<1.5||part>4.5){
@@ -1439,7 +1509,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  }else if(part<2.5){
  transformed.z-=motion.x*4.;
  // A shallow corneal dome follows the iris without translating the globe.
- vec2 center=vec2(sign(position.x)*30.77,.08)+15.*vec2(motion.z-sign(position.x)*optics.x,motion.w);
+ vec2 center=vec2(sign(position.x)*30.77,.08)+15.*vec2(motion.z-sign(position.x)*(optics.x-.031),motion.w);
  transformed.z+=.34*(1.-smoothstep(1.9,6.2,length(position.xy-center)))*smoothstep(82.,87.,position.z);
  }
  `)
@@ -1451,18 +1521,23 @@ function spectator(group,shapes,face,id,f,hair,number){
  vec2 tissueUV=vec2(wrap*mix(78.,48.,smoothstep(105.,150.,-v.y)),v.y+.12*v.z)+profile.w*73.;
  vec4 micro=skinTexture(tissueUV);
  if(region<.5){
- vec3 tint=clamp(diffuseColor.rgb*1.73,.13,1.21);
+ vec3 tint=clamp(diffuseColor.rgb*1.69,.13,1.19);
  tint=mix(tint,vec3(.985),.18*smoothstep(.19,.75,tint.g));
  float flush=exp(-pow(abs(r-39.)/19.,2.)-pow(abs(v.y+24.)/17.,2.))*smoothstep(30.,68.,v.z);
  float fw=smoothstep(62.,86.,v.z);
  float seam=v.y+profile.x-.0035*r*r;
- float lip=exp(-pow(r/21.,4.)-pow(abs(seam)/6.9,2.))*fw;
+ float cupid=4.2+1.55*exp(-pow(abs(r-5.)/3.8,2.))-.007*r*r;
+ float lipHeight=mix(6.15-.008*r*r,cupid,smoothstep(-1.,1.,seam));
+ float lip=(1.-smoothstep(17.,24.,r))*(1.-smoothstep(lipHeight-1.6,lipHeight+1.5,abs(seam)))*fw;
  lipGloss=lip;
  float nostril=exp(-pow(abs(r-profile.y)/3.45,2.)-pow(abs(v.y+profile.z)/1.89,2.))*fw;
  float archX=r-mix(30.8,33.3,step(17.,fit.z));
- float rim=4.78-.029*archX*archX;
+ float rim=4.69-.028*archX*archX;
  float lid=exp(-pow(abs(archX)/12.8,6.)-pow(abs(v.y-rim)/1.04,2.))*fw;
  float crease=exp(-pow(abs(archX)/11.,4.)-pow(abs(v.y-rim-2.85)/.74,2.))*fw;
+ // Keep both lower lids a little warmer and lighter than the orbital rim.
+ float eyeBag=exp(-pow(abs(archX)/16.,4.)-pow(abs(v.y+7.)/5.6,2.))*fw;
+ tint=mix(tint,vec3(.96,.905,.886),.34*eyeBag);
  // Directional creases in millimetres, faded before subpixel aliasing.
  float clarity=1.-smoothstep(.32,1.04,length(fwidth(v)));
  float lines=pow(.5+.5*sin(1.14*v.y+.004*r*r+micro.w),7.);
@@ -1470,9 +1545,11 @@ function spectator(group,shapes,face,id,f,hair,number){
  float fan=exp(-pow(abs(r-49.)/6.,2.)-pow(abs(v.y+2.)/6.,2.));
  float wrinkles=browZone*lines*(.019+.052*expression.z)+fan*(.036+.093*expression.y)*pow(.5+.5*cos(v.y*2.4+.23*r),5.);
  diffuseColor.rgb=tint*skinColor*skinTint(micro)*(1.+clarity*(.14*micro.z-fw*wrinkles))*vec3(1.+.036*flush,1.-.018*flush,1.-.01*flush);
- diffuseColor.rgb*=1.-.63*nostril-(.6+.17*fit.x)*lid-.14*crease;
- diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.02,.62,.66),lip);
- diffuseColor.rgb*=1.-lip*.34*exp(-pow(abs(seam)/1.15,2.));
+ diffuseColor.rgb*=1.-.63*nostril-(.41+.13*fit.x)*lid-.098*crease;
+ diffuseColor.rgb*=mix(vec3(1.),vec3(1.012,.709,.772),lip);
+ diffuseColor.rgb*=1.-.156*lip*smoothstep(.1,3.,seam);
+ diffuseColor.rgb+=lip*vec3(.018,.016,.014)*exp(-pow(abs(seam+3.5)/1.36,2.));
+ diffuseColor.rgb*=1.-lip*.41*exp(-pow(abs(seam)/.74,2.));
  // Occlusion at the tear trough, nasal ala, philtrum and lower lip.
  float trough=exp(-pow(abs(archX)/14.,4.)-pow(abs(v.y+7.8-.017*archX*archX)/2.7,2.));
  float socketShade=exp(-pow(abs(archX)/19.,4.)-pow(abs(v.y-4.)/9.5,2.));
@@ -1481,7 +1558,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  float underLip=exp(-pow(r/14.,4.)-pow(abs(seam+11.)/3.2,2.));
  float corner=exp(-pow(abs(r-19.)/3.5,2.)-pow(abs(seam)/2.2,2.));
  float philtrum=exp(-pow(r/2.8,2.)-pow(abs(seam-12.)/4.6,2.));
- float dim=(.093+.085*expression.w)*trough+.088*socketShade+.27*wing+.142*underLip+.23*corner+.085*philtrum;
+ float dim=(.043+.047*expression.w)*trough+.049*socketShade+.13*wing+.134*underLip+.105*corner+.047*philtrum;
  diffuseColor.rgb*=1.+fw*(.065*bridge-dim);
  diffuseColor.rgb*=vec3(1.+.023*flush,1.-.034*flush,1.-.015*flush);
  diffuseColor.rgb*=1.-fw*lip*.10*clarity*(.5+.5*cos(r*3.15+.28*seam));
@@ -1493,11 +1570,18 @@ function spectator(group,shapes,face,id,f,hair,number){
  vec3 albedo=texture2D(skinSample,site).rgb;
  vec3 blur=texture2D(skinSample,site,3.1).rgb;
  vec3 pigment=clamp((albedo-blur)/(blur+.06),vec3(-.46),vec3(.28));
- diffuseColor.rgb*=1.+(cheekPatch+forehead)*fw*pigment*.79;
+ float textureMask=min(1.,cheekPatch+forehead);
+ diffuseColor.rgb*=1.+textureMask*fw*(pigment*.94+.18*clamp(blur/vec3(.42,.228,.157)-1.,vec3(-.5),vec3(.5)));
+ // Occlusion under the alae and in the labiomental fold. Use the face's
+ // own landmarks, including the differing distance from nose to mouth.
+ float baseShade=exp(-pow(r/15.,4.)-pow(abs(v.y+profile.z+1.3)/3.7,2.));
+ diffuseColor.rgb*=1.-fw*(.24*baseShade+.14*wing+.08*philtrum);
+ float sideNose=exp(-pow(abs(r-11.5+.11*v.y)/6.,2.)-pow(abs(v.y+19.)/19.,2.));
+ diffuseColor.rgb*=1.-fw*.113*sideNose;
  float beard=(1.-fit.x)*(.63+.37*profile.w)*smoothstep(45.,84.,-v.y)*(1.-smoothstep(108.,125.,-v.y))*(1.-lip);
  float philtrumShadow=exp(-pow(r/21.,4.)-pow(abs(seam-11.)/5.,2.));
  float laughLine=exp(-pow(abs(r-17.-.33*(-v.y-profile.z))/2.9,2.)-pow(abs(seam-15.)/16.,2.));
- diffuseColor.rgb*=1.-.13*fw*laughLine;
+ diffuseColor.rgb*=1.-.062*fw*laughLine;
  diffuseColor.rgb*=1.-(beard+philtrumShadow*(1.-fit.x))*vec3(.15,.102,.067)*(.91+clarity*1.38*micro.z);
  float browArch=15.9+1.7*fit.x-.0095*(r-33.)*(r-33.)-.109*max(0.,r-39.);
  float browShade=exp(-pow(abs(v.y-browArch)/2.62,2.))*smoothstep(10.,19.,r)*(1.-smoothstep(43.,54.,r));
@@ -1505,8 +1589,12 @@ function spectator(group,shapes,face,id,f,hair,number){
  float temple=smoothstep(46.,72.,r);
  diffuseColor.rgb*=1.-.32*smoothstep(23.-temple*29.,69.-temple*31.,v.y);
  diffuseColor.rgb*=1.-.14*temple;
- diffuseColor.rgb*=1.-.27*smoothstep(71.,111.,-v.y)+.065*smoothstep(127.,167.,-v.y)-.22*smoothstep(149.,190.,-v.y);
- diffuseColor.rgb=mix(diffuseColor.rgb,hairColor,smoothstep(73.,84.,v.y));
+ diffuseColor.rgb*=1.-.26*smoothstep(84.,114.,-v.y)+.089*smoothstep(127.,167.,-v.y)-.16*smoothstep(149.,190.,-v.y);
+ float hairline=61.-.0047*r*r+2.4*sin(v.x*.14+profile.w*4.)+2.7*micro.w;
+ float fiber=8.*v.x+.48*v.y+sin(v.y*.5+v.x*2.7);
+ hairline+=1.24*sin(fiber)+.8*sin(fiber*2.73);
+ float templeShade=smoothstep(hairline-3.,hairline+2.,v.y)*smoothstep(36.,56.,v.z);
+ diffuseColor.rgb=mix(diffuseColor.rgb,hairColor,max(templeShade,smoothstep(73.,84.,v.y)));
  }else if(region<1.5){
  float line=v.y*4.8-r*(4.6-.085*r)+2.8*sin(r*.36+v.y*.62)+3.4*micro.w;
  float grain=.5+.25*sin(line)+.25*sin(1.73*line+3.4*sin(v.y*1.6+r*.22));
@@ -1521,7 +1609,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  // occlusion and the tear line stay in socket coordinates during a saccade.
  vec2 socket=vec2(r-30.77,v.y-.08);
  vec3 globe=normalize(vec3(socket.x*sign(v.x),socket.y,v.z-75.12));
- float yaw=motion.z-sign(v.x)*optics.x;
+ float yaw=motion.z-sign(v.x)*(optics.x-.031);
  vec3 right=vec3(cos(yaw),0.,-sin(yaw));
  vec3 up=vec3(-sin(yaw)*sin(motion.w),cos(motion.w),-cos(yaw)*sin(motion.w));
  vec2 q=15.*vec2(dot(globe,right),dot(globe,up));
@@ -1529,19 +1617,19 @@ function spectator(group,shapes,face,id,f,hair,number){
  vec3 pigment=texture2D(eyeMap,vec2(.5)+q*vec2(.078,-.078)).rgb;
  float angle=atan(q.y,q.x);
  float fibrous=sin(47.*angle+1.5*d)*sin(89.*angle-.84*d);
- vec3 iris=pigment*vec3(1.51,1.35,1.14)*(.76+profile.w*.5)+vec3(.012,.008,.005);
+ vec3 iris=pigment*vec3(1.18,1.12,1.05)*(.73+profile.w*.31)+vec3(.009,.006,.005);
  iris*=1.+.24*fibrous+.16*cos(123.*angle+1.6*sin(d));
- iris+=vec3(.071,.033,.012)*exp(-pow(abs(d-3.02)/.85,2.));
- iris*=1.-.75*smoothstep(4.61,5.8,d);
+ iris+=vec3(.038,.021,.011)*exp(-pow(abs(d-3.02)/.85,2.));
+ iris*=1.-.65*smoothstep(4.79,6.,d);
  iris=mix(vec3(.004,.003,.003),iris,smoothstep(optics.y-.15,optics.y+.16,d));
  float corner=smoothstep(6.4,12.6,abs(socket.x));
- vec3 white=min(vec3(.78,.742,.706),diffuseColor.rgb*1.86+vec3(.141));
+ vec3 white=min(vec3(.78,.742,.706),diffuseColor.rgb*1.84+vec3(.201));
  float vessel=pow(.5+.5*cos(socket.y*3.6+.57*socket.x+sin(socket.x*.98)),9.);
  white*=1.-corner*(vec3(.19,.4,.42)+vec3(.01,.08,.06)*vessel);
  float waterline=exp(-pow(abs(socket.y+3.88-.016*socket.x*socket.x)/.44,2.));
  float shade=smoothstep(-1.8,4.,socket.y+.022*socket.x*socket.x);
- diffuseColor.rgb=mix(iris,white,smoothstep(5.47,5.98,d))*(1.-.6*shade);
- diffuseColor.rgb+=waterline*vec3(.207,.193,.186)*(.64+.36*cos(socket.x*.55+optics.z));
+ diffuseColor.rgb=mix(iris,white,smoothstep(5.72,6.2,d))*(1.-.51*shade);
+ diffuseColor.rgb+=waterline*vec3(.126,.112,.108)*(.64+.36*cos(socket.x*.55+optics.z));
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.41,.185,.14),.64*(1.-smoothstep(-12.4,-8.6,socket.x)));
  // A broad cool window reflection and a small warm ceiling catchlight.
  vec2 light=globe.xy*15.-q*.17;
@@ -1549,10 +1637,15 @@ function spectator(group,shapes,face,id,f,hair,number){
  float window=1.-smoothstep(.25,.61,max(abs(glint.x)*.63,abs(glint.y)));
  window*=.36+.64*smoothstep(.036,.16,abs(glint.x+.23));
  float key=1.-smoothstep(.09,.53,length(glint-vec2(1.32,-.48)));
- diffuseColor.rgb+=vec3(.44,.51,.65)*window+vec3(.87,.81,.74)*key;
+ diffuseColor.rgb+=vec3(.3,.37,.49)*window+vec3(.74,.77,.83)*key;
  diffuseColor.rgb+=vec3(.094,.132,.174)*exp(-dot(glint,glint)*.31);
  diffuseColor.rgb*=1.-.37*corner;
  }else if(region<3.5){
+ // Let the combed strips meet the forehead instead of drawing the cap's
+ // straight cut edge across the brow.
+ float edge=60.-.0047*r*r+2.4*sin(v.x*.14+profile.w*4.);
+ float rootNoise=sin(v.x*6.1+.27*v.y)+sin(10.2*v.x-.49*v.y)+micro.w*8.;
+ if(v.z>44.&&r<73.&&v.y<edge+rootNoise*smoothstep(43.,62.,v.z))discard;
  float fiber=atan(v.x,v.z+14.)*134.+v.y*.26+3.*micro.b;
  float strand=.7+.13*sin(fiber)+.09*sin(fiber*2.77+v.y*.19);
  diffuseColor.rgb=hairColor*strand*(1.35+.47*micro.z);
@@ -1565,7 +1658,12 @@ function spectator(group,shapes,face,id,f,hair,number){
  if(region>3.5)roughnessFactor=.9;
  `).replace('#include <normal_fragment_maps>',`
  #include <normal_fragment_maps>
- if(region<.5)normal=skinNormal(normal,-vViewPosition,tissueUV,micro.xy*.91);
+ if(region<.5){
+  // Some nasal triangles on the older heads fold underneath their
+  // neighbours. Keep their lighting on the exterior of the bridge.
+  if(!gl_FrontFacing&&r<10.&&restPoint.z>90.&&restPoint.y<6.&&restPoint.y> -36.)normal=-normal;
+  normal=skinNormal(normal,-vViewPosition,tissueUV,micro.xy*.91);
+ }
  // Reuse only the driver's relief map. Pigment comes from the office crowd mesh.
  if(region<.5&&restPoint.z>25.){
  vec2 skinUV=vec2(.5,.381)+vec2(restPoint.x,-restPoint.y)*vec2(.00386,.00286);
@@ -1574,7 +1672,7 @@ function spectator(group,shapes,face,id,f,hair,number){
  float center=1.-smoothstep(13.,30.,abs(restPoint.x));
  float noseMouth=center*(1.-smoothstep(25.,46.,abs(restPoint.y+55.)));
  float socket=1.-smoothstep(.58,1.15,length((abs(restPoint.xy)-vec2(31.,0.))/vec2(22.,19.)));
- float strength=facing*(1.-max(noseMouth,socket));
+ float strength=facing*(1.-max(noseMouth,socket))*smoothstep(2.,8.,abs(restPoint.x));
  // Follow the turning head, including in the bathroom mirror.
  vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
  vec2 du=dFdx(skinUV),dv=dFdy(skinUV);
@@ -1596,20 +1694,27 @@ function spectator(group,shapes,face,id,f,hair,number){
  if(region<.5){
   vec3 worldN=inverseTransformDirection(normal,viewMatrix);
   float sky=dot(worldN,normalize(vec3(.38,1.,-.26)));
-  float cavity=smoothstep(-.56,.86,sky);
+  float cavity=smoothstep(-.49,.86,sky);
+  float facingLight=dot(worldN,normalize(vec3(-.81,.45,.38)));
+  float modeling=.72+.41*smoothstep(-.8,.96,facingLight);
   // Single-pass approximation of light wrapping around thin tissue.
   float thin=smoothstep(57.,75.,r)+smoothstep(93.,110.,v.z)+lipGloss*.48;
   float wrapLight=1.-smoothstep(-.57,.54,sky);
   float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.);
-  reflectedLight.indirectDiffuse*=mix(vec3(.67,.59,.57),vec3(1.22,1.21,1.21),cavity);
+  // Broad window highlights pick out cheekbones and the lip roll.
+  vec3 softbox=normalize(mat3(viewMatrix)*normalize(vec3(-.54,.71,.47))+normalize(vViewPosition));
+  float gloss=pow(max(0.,dot(softbox,normal)),28.);
+  reflectedLight.indirectSpecular+=vec3(.053,.047,.044)*gloss*(.86+lipGloss);
+  reflectedLight.indirectDiffuse*=mix(vec3(.61,.54,.53),vec3(1.26,1.245,1.22),cavity)*modeling;
   reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.19,.078,.047)*(.35+thin+edge)*wrapLight;
  }
  `)
  }
  const head=new T.Mesh(shapes[index*3+2],mat)
  const roots=new T.Mesh(shapes[index*3+20],mat)
+ roots.scale.set(.982,.921,.96)
  head.name='Office / portrait '+index
- head.scale.set(.000944*width,(f?.001031:.000981)*height,.000968)
+ head.scale.set(.000967*width,(f?.000991:.000982)*height,.000968)
  head.position.set(0,.11,.004)
  head.add(roots);group.add(head)
  const lip=new V(0,-profile.x,0)
@@ -1765,6 +1870,17 @@ function dressPortrait(actor,bank,model,profile,number){
  }
  }
  }
+ // Broken, swept roots at the hairline. Use the same arc as the fitted
+ // scalp so that the front of the groom does not end in a straight band.
+ for(let i=0;i<86;i++){
+  const u=(i+rand())/86,x=(u-.5)*.131
+  const side=x<part*.06?-1:1
+  const z=.101-7.25*x*x
+  const y=.167-4.65*x*x+.003*Math.sin(144*x+id)-.007*rand()
+  const dx=side*(.009+.012*rand())
+  strip([[x,y-.004*rand(),z-.003],[x+dx*.23,y+.007,z+.001],
+   [x+dx*.69,y+.013,z-.003],[x+dx,y+.026,z-.019]],.00026+.00052*rand(),.58+.35*rand())
+ }
  // Follow the rounded crown past the part. The fine outer guides
  // take slightly different paths to break up the smooth scalp silhouette.
  for(const sign of [-1,1])for(let i=0;i<84;i++){
@@ -1817,7 +1933,7 @@ function dressPortrait(actor,bank,model,profile,number){
    vec3 tangent=normalize(fiberDir);
    float breakup=.5+.5*sin(vMapUv.x*73.+sin(vMapUv.y*6.));
    float band=dot(tangent,normalize(key+V))+.048*(breakup-.5);
-   float reflectance=exp(-16.*(band-.09)*(band-.09))*.019+exp(-52.*(band+.12)*(band+.12))*.011;
+   float reflectance=exp(-16.*(band-.09)*(band-.09))*.015+exp(-52.*(band+.12)*(band+.12))*.011;
    reflectedLight.directSpecular*=.13;
    reflectedLight.indirectSpecular=mix(vec3(.86,.91,1.),vec3(1.,.76,.61),breakup)*reflectance*(.36+.62*vColor.r+.32*breakup)*smoothstep(.02,.35,vMapUv.y);
   `)
@@ -1833,7 +1949,9 @@ function dressPortrait(actor,bank,model,profile,number){
  const nape=(f&&length>.04?.23:1)*(1-T.MathUtils.smoothstep(y,.024,.13))*(1-T.MathUtils.smoothstep(z,-.087,-.013))
  const x=locksPos.getX(i)
  const cap=(f?.034:.032)-.02*Math.min(1,(x/.079)**2)-.008*smooth(z,.04,.081)
- locksPos.setXYZ(i,x*(1-.17*nape),y+cap*T.MathUtils.smoothstep(y,.123,.201),z*(1-.44*nape))
+ const back=smooth(-z,.038,.123)*smooth(y,.036,.126)
+ const fall=smooth(y,.141,.211)
+ locksPos.setXYZ(i,x*(1-.17*nape),y+cap*smooth(y,.123,.201)-.004*fall-.011*back*fall,z*(1-.44*nape-.144*back))
  }
  locks.computeVertexNormals()
  group.add(hairCards)
@@ -1881,7 +1999,7 @@ function dressPortrait(actor,bank,model,profile,number){
  }
  actor.userData.style({})
  const bind=group.getWorldScale(new V())
- group.scale.set(size*(f?.975:1)/bind.x,size/bind.y,size/bind.z)
+ group.scale.set(size*(f?.98:1)/bind.x,size/bind.y,size/bind.z)
  // Maintain chin clearance relative to the collar, including shorter torsos.
  const collar=pos(b.LeftArm).y
  const dy=T.MathUtils.clamp((collar-origin.y+.093*size)/bind.y,-.043,-.016)-(model===9?.012:0)
@@ -3582,15 +3700,17 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
 
  const material=opts=>new T.MeshStandardMaterial(opts)
  const eyes=material({map:eye,roughness:.19})
- const irisShift=new T.Vector2()
+ const irisShift=new T.Vector2(),blink={value:0}
  eyes.onBeforeCompile=shader=>{
  shader.uniforms.iris={value:iris};shader.uniforms.irisShift={value:irisShift}
+ shader.uniforms.blink=blink
+ shader.vertexShader='uniform float blink;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.z-=.29*blink;')
  shader.fragmentShader='uniform sampler2D iris; uniform vec2 irisShift;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
  #include <map_fragment>
  vec2 d=vMapUv-vec2(.5)-irisShift;
  float r=length(d);
- vec3 pigment=texture2D(iris,d*3.1+.5).rgb*2.5;
- pigment=mix(vec3(.004),pigment,smoothstep(.045,.058,r));
+ vec3 pigment=texture2D(iris,d*3.1+.5).rgb*vec3(1.28,1.45,1.61);
+ pigment=mix(vec3(.004),pigment,smoothstep(.054,.067,r));
  diffuseColor.rgb=mix(pigment,diffuseColor.rgb,smoothstep(.139,.157,r));
  vec2 catchlight=d+irisShift*.75-vec2(.045,-.06);
  diffuseColor.rgb+=vec3(.65,.71,.81)*(1.-smoothstep(.008,.025,length(catchlight)));
@@ -3612,9 +3732,24 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  mats.MI_Face.color.setRGB(1.1,1.19,1.26)
  mats.MI_Face.onBeforeCompile=shader=>{
   skinShader(shader)
-  shader.vertexShader='varying vec3 faceBind;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n faceBind=position;')
-  shader.fragmentShader='varying vec3 faceBind;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+  shader.uniforms.blink=blink
+  shader.vertexShader='varying vec3 faceBind; varying float lidSeam; uniform float blink;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   faceBind=position;
+   float x=abs(position.x)-3.26;
+   float aperture=(1.-smoothstep(1.11,1.84,abs(x)))*(1.-smoothstep(.61,1.21,abs(position.y+.12)))*smoothstep(9.1,10.42,position.z);
+   float crease=-.345+.065*x+.047*x*x;
+   float closure=aperture*(.103+.897*blink);
+   transformed.y+=closure*(crease-position.y);
+   transformed.z+=.128*closure;
+   lidSeam=transformed.y-crease;
+  `)
+  shader.fragmentShader='varying vec3 faceBind; varying float lidSeam; uniform float blink;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
    #include <map_fragment>
+   float lidRadius=abs(abs(faceBind.x)-3.26);
+   float rim=(1.-smoothstep(1.,1.56,lidRadius))*smoothstep(9.45,10.6,faceBind.z);
+   float lashes=exp(-pow(abs(lidSeam)/.057,2.));
+   diffuseColor.rgb*=1.-.82*lashes*rim*blink;
    float arch=abs(faceBind.x)-3.75;
    float shade=exp(-pow(abs(arch)/2.06,4.)-pow(abs(faceBind.y-1.78+.137*arch*arch)/.42,2.));
    diffuseColor.rgb*=1.-.42*shade*smoothstep(7.,9.,faceBind.z);
@@ -3705,6 +3840,8 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
  let strafe=0
  return (cam,t,dt)=>{
  updateCarry(handling,cam,drink,dt)
+ const lid=T.MathUtils.euclideanModulo(t+.43*Math.sin(t*1.17)+.27,4.33)
+ blink.value=smooth(lid,0,.067)*(1-smooth(lid,.086,.221))
  const focus=drink.gear?.firearm ? .35 : 1
  irisShift.set(focus*(.007*Math.sin(2.47*t)+.011*Math.tanh(5*Math.sin(1.29*t))),.005*Math.sin(t*3.14)-.023*cam.rotation.x)
  const a=drink.action,wash=a?.type==='wash',belt=a?.type==='run'

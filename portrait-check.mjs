@@ -28,24 +28,75 @@ try{
  p.on('response',r=>{if(r.status()>=400)console.log(r.status(),r.url())})
  await p.route('**/room.js',async r=>{
   const res=await r.fetch()
-  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={T,renderer,drink,cam,drawRig,scene,pause(){cancelAnimationFrame(frameHandle)}};taskBoard=taskPanel(data=>{')})
+  await r.fulfill({response:res,body:(await res.text()).replace('taskBoard=taskPanel(data=>{','window.qa={T,pool,renderer,drink,cam,drawRig,scene,pause(){cancelAnimationFrame(frameHandle)}};taskBoard=taskPanel(data=>{')})
  })
  await p.route('**/rig.js',async r=>{
   const res=await r.fetch()
-  await r.fulfill({response:res,body:(await res.text()).replace('alex.visible=!!drink.hasLead','alex.visible=true').replace('staff.update(t,dt,cam)','if(window.qa){Object.assign(window.qa,{pose,b,legs,takes,gait,locomotion,balance,rest,desk:desks[14],serveArm,cup,poseForearms});return}')})
+  await r.fulfill({response:res,body:(await res.text()).replace('mats.MI_Face.color.setRGB','window.qaLids=blink;mats.MI_Face.color.setRGB').replace('alex.visible=!!drink.hasLead','alex.visible=true').replace('staff.update(t,dt,cam)','if(window.qa){Object.assign(window.qa,{pose,b,legs,takes,gait,locomotion,balance,rest,desk:desks[14],serveArm,cup,poseForearms});return}')})
  })
  await p.goto('http://127.0.0.1:'+port+'/')
  const ready=()=>p.waitForFunction(()=>window.qa&&document.querySelector('#workspace').options.length===2,null,{timeout:60000})
  await ready()
 
  // Run only the display rig. No connected session is needed or controlled.
- const {frames,results}=await p.evaluate(()=>{
+ const {frames,results}=await p.evaluate(gallery=>{
   const {T,renderer,scene,cam,drawRig}=qa,actor=drawRig.actor,head=actor.userData.lip.mesh
   qa.pause()
   const v=(...xyz)=>new T.Vector3(...xyz)
   const view=new T.PerspectiveCamera(31,1,.004,65),frames={}
   renderer.setPixelRatio(1)
   renderer.setSize(640,640)
+  if(gallery){
+   const cast=new Map()
+   for(const {actor:a} of qa.pool){
+    const face=a.userData.lip.mesh
+    if(!cast.has(face.name))cast.set(face.name,a)
+   }
+   if(cast.size!==6)throw Error('Expected six base heads, got '+cast.size)
+   const stage=new T.Scene()
+   stage.background=new T.Color(0x787e83)
+   scene.traverse(o=>{if(o.isDirectionalLight||o.isHemisphereLight||o.isAmbientLight)stage.add(o.clone())})
+   const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d')
+   const size=320
+   sheet.width=6*size;sheet.height=3*size
+   renderer.setSize(size,size)
+   for(const [i,[name,a]] of Array.from(cast).sort().entries()){
+    a.userData.style({frames:'off'})
+    a.userData.detail(.55,2)
+    const root=a.userData.portrait,face=a.userData.lip.mesh
+    stage.add(root)
+    root.position.set(0,0,0);root.quaternion.identity();root.scale.setScalar(1)
+    a.userData.lip.cards.visible=true
+    for(const range of [16,6,2.9,.6]){
+     face.userData.animate(-range,false,range)
+     const {position,normal}=face.geometry.attributes
+     if(!position.array.every(Number.isFinite)||normal.count!==position.count)throw Error(name+' invalid at '+range)
+     const lip=a.userData.lip.point
+     // The coarse mesh can span the entire mouth with one triangle.
+     // Measure distance to the surface rather than the closest vertex.
+     const tri=new T.Triangle(),point=v(),indices=face.geometry.index.array
+     let gap=Infinity
+     for(let k=0;k<indices.length;k+=3){
+      const a=indices[k],b=indices[k+1],c=indices[k+2]
+      if(position.getY(a)>-25||position.getZ(a)<40)continue
+      tri.a.fromBufferAttribute(position,a);tri.b.fromBufferAttribute(position,b);tri.c.fromBufferAttribute(position,c)
+      if(tri.getArea()<1e-7)continue
+      gap=Math.min(gap,tri.closestPointToPoint(lip,point).distanceTo(lip))
+     }
+     if(!Number.isFinite(gap)||gap>9)throw Error(name+' lip detached at '+range+' by '+gap+' mm')
+    }
+    for(let n=0;n<32;n++)face.userData.animate(n/60,true,.6,{}, {position:v(0,.112,.7)})
+    for(const [j,yaw] of [0,.79,1.54].entries()){
+     view.position.set(.601*Math.sin(yaw),.106,.601*Math.cos(yaw))
+     view.lookAt(0,.102,0)
+     renderer.render(stage,view)
+     ctx.drawImage(renderer.domElement,i*size,j*size)
+    }
+    stage.remove(root)
+   }
+   frames[gallery]=sheet.toDataURL('image/jpeg',.97).split(',')[1]
+   return {frames,results:{heads:cast.size}}
+  }
   const frame=t=>{
    drawRig.render(renderer,cam,t,1/30,false,false,true)
    actor.visible=true
@@ -158,15 +209,20 @@ try{
   boss.rotation.y=0
   boss.updateMatrixWorld(true)
   const target=skin.getWorldPosition(v())
+  window.qaLids.value=0
   snap('boss',target.clone().add(v(.16,.02,.65)),target)
+  window.qaLids.value=1
+  snap('blink',target.clone().add(v(.16,.02,.65)),target)
   return {frames,results:{strokes,planted,slip}}
- })
+ },process.argv.includes('--gallery')?'gallery':null)
  if(process.env.SYA_TEST_SHOTS)for(const [name,data] of Object.entries(frames)){
   await writeFile(join(process.env.SYA_TEST_SHOTS,'ui-'+name+'.jpg'),Buffer.from(data,'base64'))
  }
  console.log(results)
- assert(results.planted>20&&results.slip<.005)
- assert(results.strokes>0)
+ if(!results.heads){
+  assert(results.planted>20&&results.slip<.005)
+  assert(results.strokes>0)
+ }
  assert.equal(errors.length,0,errors.join('\n'))
  console.log('PASS: '+Object.keys(frames).join(', '))
 }finally{
