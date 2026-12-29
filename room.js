@@ -6172,33 +6172,61 @@ function createReview(){
  let current,member,zone,position=0,items=[],archives=[],reports=new Map(),revision=new Map(),waiting=null
  let playbackURL,db
  const message=text=>$('#reviewMessage').textContent=text
- let build={}
- async function discover(){
-  if(document.hidden)return
-  try{
-   const next=await (await fetch('/build')).json()
-   if(build.url===next.url&&build.stamp===next.stamp&&build.cover===next.cover)return
-   build=next;walls()
-   if(dialog.open)refresh()
-  }catch{}
+ let buildsByKey=new Map(),signature='',reading
+ function discover(){
+  if(reading)return reading
+  reading=fetch('/build',{cache:'no-store',signal:AbortSignal.timeout(3500)}).then(async response=>{
+   if(!response.ok)throw Error()
+   const {games}=await response.json(),next=JSON.stringify(games)
+   if(signature!==next){
+    buildsByKey=new Map(games.map(g=>[g.key,g]))
+    signature=next;walls()
+    if(dialog.open)refresh()
+   }
+   return true
+  }).catch(()=>false).finally(()=>{reading=null})
+  return reading
  }
- setInterval(discover,4500);queueMicrotask(discover)
- function binding(key){return manual(key)||(key===localProject.key?build.url:undefined)}
+ setInterval(()=>{if(!document.hidden)discover()},4500);queueMicrotask(discover)
+ function binding(key){return manual(key)||buildsByKey.get(key)?.url}
  function manual(key){
  try{
- const u=new URL(localStorage.getItem('play:'+key))
+ const saved=localStorage.getItem('play:'+key)
+ if(!saved)return
+ const u=new URL(saved)
  if(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)&&!u.username&&!u.password&&u.origin!==location.origin)return u.href
  }catch{}
  }
  function catalog(key){
  return [...archives.filter(x=>x.key===key),...(reports.get(key)||[])].sort((a,b)=>b.stamp-a.stamp)
  }
- function wallProject(i){
- const pin=taskBoard?.get(pins.get(i))
- if(pin)return pin.project
- const list=groups.filter(g=>g.zone===i)
- return (list.find(g=>g.project.key===wallSelection.get(i))||list.find(g=>binding(g.project.key))||list.find(g=>g.lead)||list[0])?.project||demo[i]
+ // Keep pinned results and explicit choices. A finished project still gets a
+ // wall when its last agent has left, even if it never had a desk here.
+ function gameProjects(){
+  return new Map([...buildsByKey.values(),...projectList(),...(taskBoard?.all()||[]).map(t=>t.project)].map(p=>[p.key,p]))
  }
+ function assignments(){
+  const projects=gameProjects()
+  const slots=demo.map((_,i)=>taskBoard?.get(pins.get(i))?.project||projects.get(wallSelection.get(i)))
+  const remaining=[...projects.values()].filter(p=>binding(p.key)&&!slots.some(s=>s?.key===p.key))
+  const vacant=i=>!slots[i]&&!groups.some(g=>g.zone===i&&(g.lead||g.members.length))
+  for(const p of remaining){
+   const g=groups.find(g=>g.project.key===p.key&&!slots[g.zone])
+   if(g)slots[g.zone]=p
+  }
+  for(const p of remaining){
+   if(slots.some(s=>s?.key===p.key))continue
+   const free=slots.findIndex((_,i)=>vacant(i))
+   const i=free<0?slots.findIndex(s=>!s):free
+   if(i<0)break
+   slots[i]=p
+  }
+  return slots.map((p,i)=>{
+   const list=groups.filter(g=>g.zone===i&&!binding(g.project.key))
+   return p||(list.find(g=>g.lead)||list[0])?.project||demo[i]
+  })
+ }
+ function wallProject(i){return assignments()[i]}
  const covers=new Map()
  function updateScreens(){
  // Decode only a shared thumbnail per active project. Desks change owners at runtime.
@@ -6233,19 +6261,20 @@ function createReview(){
  updateScreens()
  archiveScreen(catalog(fixed.projectKey))
  if(!state.log&&!state.image&&!state.source&&!state.answer)paintOutputs()
- const buttons=routeButtons
+ const buttons=routeButtons,layout=assignments()
  for(const w of walls3D){
- const i=w.studio,p=wallProject(i),linked=!!binding(p.key)
+ const i=w.studio,p=layout[i],linked=!!binding(p.key),build=buildsByKey.get(p.key)
  const pinned=taskBoard?.get(pins.get(i))
  const photo=pinned?(pinned.image||pinned.delivery?.image||pinned.messages?.findLast(m=>m.image)?.image):catalog(p.key).find(r=>r.url)
- const exported=linked&&binding(p.key)===build.url
- const token=JSON.stringify([zones[i],p.key,p.name,pinned?.id,pinned?.answer,pinned?.current,photo?.url,linked,exported&&build.stamp,exported&&build.cover])
+ const exported=build&&binding(p.key)===build.url
+ const name=exported&&build.title&&build.title!==p.name?build.title+' · '+p.name:p.name
+ const token=JSON.stringify([zones[i],p.key,name,pinned?.id,pinned?.answer,pinned?.current,photo?.url,linked,exported&&build.stamp,exported&&build.cover])
  if(w.token===token)continue
  w.token=token
- const label=linked?'本机试玩':pinned?'查看交付':'飞行试玩 · 示例'
- w.name=p.name+' · '+label+'   /   I 查验'
- buttons[24+i].textContent=(linked?'游戏墙 · ':pinned?'成果墙 · ':'')+p.name+(linked||pinned?'':' · 试玩示例')
- replacePanel(w.title,signPanel(p.name,'0'+(i+1),1536,144))
+ const sample=p.key.startsWith('sim:'),label=linked?'进入试玩':pinned?'查看交付':sample?'飞行试玩 · 示例':'设置试玩'
+ w.name=name+' · '+label+'   /   I 查验'
+ buttons[24+i].textContent=(linked?'游戏墙 · ':pinned?'成果墙 · ':'')+name+(linked||pinned?'':sample?' · 试玩示例':' · 设置试玩')
+ replacePanel(w.title,signPanel(name,'0'+(i+1),1536,144))
  function paint(img){
  if(w.token!==token)return
  const g=w.mat.map.image.getContext('2d')
@@ -6259,13 +6288,13 @@ function createReview(){
  g.fillStyle='#fff';g.font='28px Manrope, Microsoft YaHei'
  const lines=(pinned.answer||pinned.current||pinned.title||'等待交付').match(/.{1,31}/gu)||[]
  lines.slice(0,7).forEach((line,j)=>g.fillText(line,52,165+46*j,916))
- }else if(!linked){
+ }else if(!linked&&sample){
  renderBuild(g,i,0,0,0,false)
  }else{
  const grad=g.createLinearGradient(0,20,940,460)
  grad.addColorStop(0,'#0e1921');grad.addColorStop(1,'#246d69');g.fillStyle=grad;g.fillRect(0,0,1024,576)
- g.fillStyle='#b0ebdb';g.font='600 23px Manrope';g.fillText(exported?'LIVE BUILD    /    '+new Date(build.stamp).toLocaleTimeString():'PLAYTEST     /     0'+(i+1),62,102)
- g.fillStyle='white';g.font='700 86px Manrope, Microsoft YaHei';g.fillText(p.name,58,304,915)
+ g.fillStyle='#b0ebdb';g.font='600 23px Manrope';g.fillText(exported?'LIVE BUILD    /    '+new Date(build.stamp).toLocaleTimeString():linked?'PLAYTEST     /     0'+(i+1):'I    /    绑定游戏或导出 play/index.html',62,102)
+ g.fillStyle='white';g.font='700 86px Manrope, Microsoft YaHei';g.fillText(name,58,304,915)
  }
  g.fillStyle='#0e151bf5';g.fillRect(0,507,1024,69)
  g.fillStyle='#e1f7ef';g.font='600 24px Manrope, Microsoft YaHei'
@@ -6274,7 +6303,7 @@ function createReview(){
  w.mat.map.needsUpdate=true
  }
  paint()
- const poster=!pinned&&exported&&build.cover&&build.cover>=build.stamp?'/build-cover':photo?.url
+ const poster=!pinned&&exported&&build.cover&&build.cover>=build.stamp?'/build-cover/'+p.key:photo?.url
  if(poster){const img=new Image();img.onload=()=>paint(img);img.src=poster}
  }
  }
@@ -6310,13 +6339,18 @@ function createReview(){
  $('#privacy').textContent=local?'自动记录最近 24 项，服务重启后清空。文本显示前 6000 字。':'项目共享档案。按 Tab 查看各会话的消息和图片。'
  $('#talkReport').hidden=!member&&!local
  $('#talkReport').textContent=member?.live?'打开会话':'对话与派单'
- $('#playReport').textContent=binding(current.key)?'▶　进入本机试玩':'▶　飞行试玩 · 示例'
+ const address=manual(current.key),entry=buildsByKey.get(current.key)?.entry
+ const external=!buildsByKey.has(current.key)&&taskBoard.all().some(t=>t.project.key===current.key&&!t.managed)
+ $('#linkBuild').hidden=!external
+ $('#buildSource').textContent=address?'已绑定 · '+new URL(address).host:entry?'自动发现 · '+entry:external?'读取此项目的 play、dist 和 build 目录。本次办公室服务关闭后断开。':'暂无游戏。请让 Agent 导出到 play/index.html，或绑定本机地址。'
+ $('#playReport').textContent=address||entry?'进入试玩':'设置试玩'
  show()
  }
  function open(p,m,i){
  keys.clear();drag=pressed=false
  current=p;member=m;zone=i
- $('#reviewProjects').replaceChildren(...projectList().map(x=>new Option(x.name,x.key)))
+ discover()
+ $('#reviewProjects').replaceChildren(...[...gameProjects().values()].map(x=>new Option(x.name,x.key)))
  $('#reviewProjects').value=p.key
  $('#buildURL').value=manual(p.key)||''
  $('#binding').open=false;message('')
@@ -6332,10 +6366,9 @@ function createReview(){
  open({name:fixed.project,key:fixed.projectKey},null,2)
  }
  $('#reviewProjects').onchange=e=>{
- const p=projectList().find(p=>p.key===e.target.value)
+ const p=gameProjects().get(e.target.value)
  if(!p)return
- const i=groups.find(g=>g.project.key===p.key)?.zone??demo.findIndex(x=>x.key===p.key)
- open(p,null,i<0?2:i)
+ open(p,null,zone)
  }
  $('#inspect').onclick=()=>{tour.hidden=true;inspect(target?.desk)}
  $('#inspectAlex').onclick=()=>{
@@ -6413,29 +6446,60 @@ function createReview(){
  if(['ArrowRight','KeyD'].includes(e.code))step(1)
  if(['ArrowLeft','KeyA'].includes(e.code))step(-1)
  }
+ $('#linkBuild').onclick=async ()=>{
+  const key=current.key,button=$('#linkBuild')
+  button.disabled=true
+  try{
+   const result=await fetch('/build-link',{method:'POST',headers:{'Content-Type':'text/plain'},body:key})
+   if(!result.ok)throw Error()
+   await reading
+   if(!await discover())throw Error()
+   if(current.key===key)message(binding(key)?'已找到游戏，可以进入试玩。':'项目已连接，等待 Agent 输出游戏。')
+  }catch{if(current.key===key)message('会话已离线或没有本地目录，请绑定本机地址。')}
+  finally{button.disabled=false}
+ }
  $('#saveBuild').onclick=()=>{
  const text=$('#buildURL').value.trim(),key='play:'+current.key
  try{
  if(text){
  const u=new URL(text)
  if(!['localhost','127.0.0.1'].includes(u.hostname)||u.protocol!=='http:'||u.username||u.password||u.origin===location.origin)throw Error()
- localStorage.setItem(key,u.href);wallSelection.set(zone,current.key)
+ localStorage.setItem(key,u.href);pins.delete(zone);wallSelection.set(zone,current.key)
  }else{localStorage.removeItem(key);wallSelection.delete(zone)}
  }catch{return message('请输入其他本机服务的 http://localhost 或 http://127.0.0.1 地址。')}
  $('#binding').open=false;$('#leaveReview').focus();message(text?'已绑定到项目墙':'已解除绑定')
  refresh();walls()
  }
- function play(i,p=wallProject(i)){
- const url=binding(p.key),wall=walls3D[i],frame=$('#playback iframe')
+ let entering=false
+ async function play(i,selected){
+ if(entering||playback.open)return
+ const previous=selected||wallProject(i),wasGame=!!binding(previous.key),fromReview=dialog.open
+ entering=true
  keys.clear();unlock();freeMouse=drag=pressed=aimHeld=pending=false
+ const ok=await discover()
+ entering=false
+ if(fromReview&&(!dialog.open||current.key!==previous.key))return
+ if(!fromReview&&document.querySelector('dialog[open]'))return
+ if(!ok&&!manual(previous.key))return say('游戏墙连接失败，请检查办公室服务后重试')
+ const p=selected||(!wasGame?wallProject(i):previous)
+ const url=binding(p.key),wall=walls3D[i],frame=$('#playback iframe')
+ if(!url&&(selected||!taskBoard.get(pins.get(i))&&!p.key.startsWith('sim:'))){
+  if(!dialog.open)open(p,null,i)
+  $('#binding').open=true;$('#buildURL').focus()
+  return
+ }
+ if(selected&&url&&!pins.has(i)){
+  for(const [slot,key] of wallSelection)if(key===p.key)wallSelection.delete(slot)
+  wallSelection.set(i,p.key);walls()
+ }
  const launch=()=>{
   transit=null
   if(!url&&taskBoard.get(pins.get(i))){openPanel(true);taskBoard.select(pins.get(i));return}
   if(!url)return playBuild(i)
   playbackURL=url
-  $('#playTitle').textContent=p.name+'   /   '+(url===build.url?'play/index.html':new URL(url).host)
+  showTitle(p.key,p.name,url)
   frame.onload=()=>{if(playback.open){frame.focus();frame.contentWindow.focus()}}
-  frame.src=url;playback.showModal();frame.focus()
+  frame.dataset.project=p.key;frame.src=url;playback.showModal();frame.focus()
  }
  if(dialog.open){dialog.close();return launch()}
  if(!wall||matchMedia('(prefers-reduced-motion: reduce)').matches)return launch()
@@ -6449,11 +6513,28 @@ function createReview(){
   if(u===1)launch()
  }
  }
+ function showTitle(key,name,url){
+  const build=buildsByKey.get(key),local=url===build?.url
+  $('#playTitle').textContent=(local&&build.title||name)+'   /   '+(local?build.entry:new URL(url).host)
+  $('#playHint').textContent=local?'Esc 返回办公室':'若项目禁止嵌入，请在新标签页打开'
+ }
  $('#playReport').onclick=()=>play(zone,current)
+ $('#reloadBuild').onclick=async ()=>{
+  const original=playbackURL,ok=await discover()
+  if(!playback.open||original!==playbackURL)return
+  if(!ok){$('#playHint').textContent='无法连接办公室，请稍后重试';return}
+  const frame=$('#playback iframe'),key=frame.dataset.project
+  if(!binding(key)){$('#playHint').textContent='未找到游戏，等构建完成后再试';return}
+  playbackURL=binding(key)
+  showTitle(key,gameProjects().get(key)?.name||'本机试玩',playbackURL)
+  frame.src=playbackURL
+ }
  $('#exitBuild').onclick=()=>playback.close()
  $('#separateBuild').onclick=()=>window.open(playbackURL,'_blank','noopener,noreferrer')
  window.addEventListener('message',e=>{
- if(playback.open&&e.source===$('#playback iframe').contentWindow&&e.data==='exit-play')playback.close()
+ if(!playback.open||e.source!==$('#playback iframe').contentWindow)return
+ if(e.data==='exit-play')playback.close()
+ if(e.data==='play-error')$('#playHint').textContent='游戏脚本报错，请检查导出资源后重新加载'
  })
  playback.onclose=()=>{const f=$('#playback iframe');f.onload=null;f.removeAttribute('src');keys.clear();canvas.focus()}
  // Only explicitly imported files and user-triggered captures persist in this browser.

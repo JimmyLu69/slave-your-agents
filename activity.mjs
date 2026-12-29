@@ -4,9 +4,14 @@ import {join,basename} from 'node:path'
 import {homedir} from 'node:os'
 import {createHash} from 'node:crypto'
 export const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,20)
+// Retain the local path only on the server, for explicitly requested game exports.
+const roots=new WeakMap()
+export const projectRoot=project=>roots.get(project)
 export async function directory(path){
  const cwd=await realpath(path).catch(()=>path)
- return {key:hash(process.platform==='win32'?cwd.toLowerCase():cwd),name:basename(cwd)||cwd}
+ const project={key:hash(process.platform==='win32'?cwd.toLowerCase():cwd),name:basename(cwd)||cwd}
+ roots.set(project,cwd)
+ return project
 }
 async function files(path,depth,ext,found=[]){
  for(const entry of await readdir(path,{withFileTypes:true}).catch(()=>[])){

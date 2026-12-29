@@ -225,16 +225,16 @@
 <div id="fileMeta"><strong id="fileTitle"></strong><span id="reportTime"></span><button id="verifyReport" hidden>标记验收</button><button id="forgetReport" hidden>移除</button></div></section>
 <section id="reviewInfo"><small id="reviewLabel"></small><h2 id="reviewName"></h2><select id="reviewProjects" aria-label="选择项目"></select><p id="reviewStatus"></p>
 <button id="talkReport">对话与派单</button>
-<button id="playReport" class="accent"></button>
+<small id="buildSource"></small><button id="linkBuild" hidden>读取此会话的游戏</button><button id="playReport" class="accent"></button>
 <details id="binding"><summary>绑定本机试玩</summary>
-<small>Alex 的游戏墙自动读取当前项目的 play/index.html。可用本机网页地址覆盖，清空后恢复自动读取。</small>
+<small>自动读取已挂载项目中最新的 play、dist 或 build 目录下的 index.html。也可填入已启动的本机游戏地址，清空后恢复自动读取。</small>
 <input id="buildURL" type="url" placeholder="http://localhost:5173/" aria-label="本机试玩地址"><button id="saveBuild">保存</button></details>
 <small id="privacy"></small><p id="reviewMessage" role="status"></p></section>
 </main>
 <div class="bar"><button id="captureReport">截取现场</button><button id="importReport">导入截图 / 报告</button>
 <input hidden id="reviewFiles" type="file" multiple accept="image/jpeg,image/png,image/webp,.md,.txt,.log,.json"><small>手动归档仅保存在当前浏览器</small></div>
 </dialog>
-<dialog id="playback" aria-label="本机试玩"><div class="bar"><strong id="playTitle"></strong><small>若项目禁止嵌入，请在新标签页打开</small><button id="separateBuild">新标签页打开</button><button id="exitBuild">返回办公室</button></div><iframe title="项目试玩" sandbox="allow-scripts allow-pointer-lock" referrerpolicy="no-referrer"></iframe></dialog>
+<dialog id="playback" aria-label="本机试玩"><div class="bar"><strong id="playTitle"></strong><small id="playHint">若项目禁止嵌入，请在新标签页打开</small><button id="reloadBuild">重新加载</button><button id="separateBuild">新标签页打开</button><button id="exitBuild">返回办公室</button></div><iframe title="项目试玩" sandbox="allow-scripts allow-pointer-lock" referrerpolicy="no-referrer"></iframe></dialog>
 <dialog id="welcome" class="studioDialog" aria-labelledby="welcomeTitle">
 <div class="studioBar"><svg class="brand" aria-hidden="true"><use href="#brand"/></svg><strong>Slave Your Agents</strong><button id="exitWelcome" aria-label="关闭引导">×</button></div>
 <section>

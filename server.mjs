@@ -3,7 +3,7 @@ import {detect,diagnostics} from './providers.mjs'
 import {mkdirSync,existsSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
 import {media} from './media.mjs'
-import {directory} from './activity.mjs'
+import {directory,projectRoot} from './activity.mjs'
 import {office} from './sessions.mjs'
 import {workflows} from './workflow.mjs'
 import {externalSessions} from './external.mjs'
@@ -12,13 +12,12 @@ import {operations} from './operations.mjs'
 import {controls} from './control.mjs'
 import {spawn} from 'node:child_process'
 import {readFileSync,realpathSync,createReadStream} from 'node:fs'
-import {resolve} from 'node:path'
+import {resolve,isAbsolute} from 'node:path'
 import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 const port=Number(process.env.SYA_PORT||4322), host='127.0.0.1:'+port, url='http://'+host
 if(!process.argv.some(a=>a.startsWith('--project=')))mkdirSync('studio',{recursive:true})
 const cwd=realpathSync(resolve(process.argv.find(a=>a.startsWith('--project='))?.slice(10)||'studio'))
-const game=playWall(cwd,url)
 const files={'/':'index.html','/office.css':'office.css','/room.js':'room.js','/three.module.js':'node_modules/three/build/three.module.js','/three.core.js':'node_modules/three/build/three.core.js'}
 const modules={'/Reflector.js':'objects/Reflector.js','/GLTFLoader.js':'loaders/GLTFLoader.js','/utils/BufferGeometryUtils.js':'utils/BufferGeometryUtils.js','/SkeletonUtils.js':'utils/SkeletonUtils.js'}
 const types={css:'text/css;charset=utf-8',wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
@@ -60,6 +59,7 @@ for(const path of [cwd,...process.argv.filter(a=>a.startsWith('--project=')).map
  const project=await directory(path)
  if(!projects.some(p=>p.key===project.key))projects.push({...project,cwd:path})
 }
+const games=new Map(projects.map(p=>[p.key,{key:p.key,name:p.name,read:playWall(p.cwd,url)}]))
 const ops=operations({projects,available,fixture})
 const manager=office(projects,available,publish,ops)
 const flows=workflows(manager,flow=>publish({flow}))
@@ -127,17 +127,21 @@ http.createServer((req,r)=>{
    r.setHeader('Content-Type',item.type);r.setHeader('X-Content-Type-Options','nosniff')
    r.setHeader('Cross-Origin-Resource-Policy','same-origin');return end(200,item.bytes)
   }
-  if(p==='/build-cover'){
+  if(p==='/build-cover'||p.startsWith('/build-cover/')){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
-   const file=game(true)
-   if(!file)return end(404)
-   r.setHeader('Content-Type','image/png');r.setHeader('X-Content-Type-Options','nosniff')
-   return createReadStream(file.path).on('error',()=>r.destroy()).pipe(r)
+   const game=games.get(p.split('/')[2]||projects[0].key)
+   if(!game)return end(404)
+   return game.read(true).then(file=>{
+    if(!file)return end(404)
+    r.setHeader('Content-Type','image/png');r.setHeader('X-Content-Type-Options','nosniff')
+    createReadStream(file.path).on('error',()=>r.destroy()).pipe(r)
+   }).catch(()=>end(503))
   }
   if(p==='/build'){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
    r.setHeader('Content-Type','application/json;charset=utf-8')
-   return end(200,JSON.stringify(game()))
+   return Promise.all([...games.values()].map(async ({key,name,read})=>({key,name,...await read()})))
+    .then(list=>end(200,JSON.stringify({...list[0],games:list}))).catch(()=>end(503))
   }
   if(p==='/reports'||p.startsWith('/reports/')){
    if(req.headers['sec-fetch-site']!=='same-origin')return end(403)
@@ -169,6 +173,17 @@ http.createServer((req,r)=>{
  if(req.method!=='POST'||req.headers.origin!==url||req.headers['content-type']!=='text/plain')return end(403)
  let body=''
  req.setEncoding('utf8').on('data',s=>{if(body.length<=16000)body+=s}).on('end',()=>{
+  if(p==='/build-link'){
+   if(req.headers['sec-fetch-site']!=='same-origin'||!/^[a-f0-9]{20}$/.test(body))return end(403)
+   // The browser supplies only an existing session's project ID, never a path.
+   return discover().then(({agents})=>{
+    const project=agents.find(a=>a.project?.key===body)?.project
+    const path=projectRoot(project)
+    if(!path||!isAbsolute(path)||/^[\\/]{2}/.test(path))return end(404)
+    if(!games.has(body))games.set(body,{key:body,name:project.name,read:playWall(path,url)})
+    end(200)
+   }).catch(()=>end(503))
+  }
   if(p==='/rescan'){
    if(!fixture){
     const next=detect()
