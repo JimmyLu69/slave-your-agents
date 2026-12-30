@@ -100,15 +100,25 @@ try{
      actor.userData.detail(distance,2)
      const {finish,position}=shirt.geometry.attributes
      if(distance===4&&!joined(shirt.geometry))throw Error('Detached sleeve '+model)
-     if(female&&distance===4){
-      const targets=shirt.geometry.morphAttributes
-      if(shirt.morphTargetInfluences?.length!==2||targets.position?.length!==2||targets.normal?.length!==2)throw Error('Missing targets '+model)
-      for(const a of [...targets.position,...targets.normal]){
-       if(a.count!==position.count||!a.array.every(Number.isFinite))throw Error('Invalid deformation '+model)
+     if(!finish||finish.count!==position.count)throw Error('Missing fabric '+model)
+     const sleeve=[.357,.706,.431][cut]
+     for(const sign of [-1,1]){
+      let cuff=0,heel=false,toe=false
+      const heights=[.17,.36,.52,.74,.93,1.07,1.16,1.25,1.33],covered=heights.map(()=>false)
+      for(let i=0;i<position.count;i++){
+       const x=position.getX(i)*sign,y=position.getY(i),z=position.getZ(i),mat=finish.getX(i)
+       if(x<=0)continue
+       if(mat===1||mat>4||mat===4&&y<1.39)throw Error('Unexpected clothing material '+[model,cut,y,mat])
+       if(y<.008){
+        heel||=z<-.012
+        toe||=z>.145
+       }
+       if(mat!==0)continue
+       cuff=Math.max(cuff,x)
+       for(let j=0;j<heights.length;j++)if(Math.abs(y-heights[j])<.04)covered[j]=true
       }
+      if(!heel||!toe||Math.abs(cuff-sleeve)>.015||!covered.every(Boolean))throw Error('Missing office wear '+[model,cut,distance,sign,cuff,heel,toe,covered])
      }
-     if(!finish||finish.count!==position.count||finish.array.includes(1)!==female)throw Error('Missing fabric '+model)
-     if(female&&!finish.array.some((v,i)=>v===4&&position.getY(i)>1.05&&position.getY(i)<1.15))throw Error('Missing torso '+model)
      for(const {geometry,skeleton} of [shirt,arms]){
       const {position,skinIndex,skinWeight}=geometry.attributes
       if(!position.array.every(Number.isFinite)||!geometry.index.array.every(k=>k<position.count))throw Error('Invalid mesh '+model)
@@ -127,11 +137,18 @@ try{
    }
    actor.userData.style({})
    if(shirt.geometry!==original)throw Error('Outfit not restored '+model)
+   if(female){
+    // Settings from earlier installs must not change the new default or foot placement.
+    const before=actor.userData.gait
+    actor.userData.style({shoe:'court',shoeColor:'wine'})
+    if(shirt.geometry!==original||actor.userData.gait!==before)throw Error('Legacy style changed outfit '+model)
+    actor.userData.style({})
+   }
   }
   return checked
  })
  assert.equal(outfits,11*3*2)
- console.log('PASS: staff fits, all three cuts, hosiery, sleeve changes and distant models')
+ console.log('PASS: staff office wear, all three cuts, flat shoes, sleeves, distant meshes and legacy preferences')
  const focusTest=await p.evaluate(()=>{
   const head=qa.drawRig.actor.userData.lip.mesh
   const {animate,gaze}=head.userData
@@ -651,6 +668,44 @@ try{
  assert(await p.isHidden('#openDesktop'))
  assert(!errors.length)
  console.log('PASS: Tab x3, grouping, controls, refresh, seat dialogue, close and Desktop control states')
+ // Exercise both leg chains continuously through the speed transition,
+ // then turn, stop, and return to the desk without inheriting the run.
+ await p.evaluate(()=>{
+  const m=qa.pool.find(a=>a.female&&!qa.staff.team.includes(a)),actor=m.actor
+  const camera=qa.cam.clone(),dt=1/30
+  const legs=['Left','Right'].map(side=>({
+   hip:m.joints[side+'UpLeg'],knee:m.joints[side+'Leg'],shoe:m.joints[side+'Foot'],
+   flexed:false,landed:false
+  }))
+  const a=actor.position.clone(),b=a.clone(),c=a.clone()
+  let z=0
+  for(let n=0;n<720;n++){
+   const travel=(n<180?1.23:3.25)*dt
+   z+=travel
+   camera.position.set(0,1.16,z-3)
+   qa.drawRig.roam(m,{x:0,y:0,z,yaw:0,kind:'walk',travel},n*dt,dt,camera)
+   actor.updateMatrixWorld(true)
+   for(const leg of legs){
+    leg.hip.getWorldPosition(a)
+    leg.knee.getWorldPosition(b)
+    leg.shoe.getWorldPosition(c)
+    const bend=a.sub(b).angleTo(b.sub(c))
+    if(!(bend>=0&&bend<2.55)||c.y<.05)throw Error('Invalid knee or foot '+[n,bend,c.y])
+    leg.flexed||=bend>1.4
+    leg.landed||=c.y<.1
+   }
+  }
+  if(legs.some(k=>!k.flexed||!k.landed)||actor.userData.gait.run<.98)throw Error('Incomplete run cycle')
+  for(let n=0;n<64;n++){
+   const yaw=Math.min(1,n/10)
+   qa.drawRig.roam(m,{x:0,y:0,z,yaw,kind:'walk',travel:0},24+n*dt,dt,camera)
+  }
+  qa.drawRig.roam(m,{x:0,y:0,z,yaw:1,kind:'walk',travel:.1},26.2,dt,camera)
+  qa.drawRig.roam(m,{x:0,y:0,z,yaw:1,kind:'work',travel:0},26.2+dt,dt,camera)
+  if(actor.userData.gait.weight!==0||actor.userData.gait.run!==0)throw Error('Running pose persisted at desk')
+  actor.visible=false
+ })
+ console.log('PASS: 720 frames of walking and running, both knees, foot contact, turn and desk return')
 }finally{
  server.kill()
  await browser?.close()

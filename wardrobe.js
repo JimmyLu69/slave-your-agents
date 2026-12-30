@@ -13,7 +13,7 @@ export async function loadWardrobe(){
 function surface(parts,palette){
  const xyz=[],index=[],bones=[],weights=[],rgb=[],finishes=parts.some(q=>q.finish)?[]:null
  const tints=palette.map(c=>new T.Color(c))
- for(const {p,i,b,w,m,d,finish,third} of parts){
+ for(const {p,i,b,w,m,d,finish} of parts){
   const offset=xyz.length/3
   for(const v of i)index.push(v+offset)
   for(const x of p)xyz.push(x/50000)
@@ -21,8 +21,7 @@ function surface(parts,palette){
    const c=tints[m[k]],shade=d[k]/175
    rgb.push(c.r*shade,c.g*shade,c.b*shade)
    bones.push(b[2*k],b[2*k+1],0,0)
-   const hips=third?.[k]||0
-   weights.push(Math.max(0,1-w[k]/255-hips),w[k]/255,hips,0)
+   weights.push(1-w[k]/255,w[k]/255,0,0)
    finishes?.push(finish?.[k]||0)
   }
  }
@@ -34,7 +33,6 @@ function surface(parts,palette){
  geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(bones,4))
  geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
  geo.computeVertexNormals()
- if(parts[0].flex)fitTargets(geo,parts[0].m.length)
  return geo
 }
 const shirts=[0xe7e2d7,0xf1ede5,0x29405b,0x773e47,0x83a69b,0x495869,0xabc3d8,0xe4e4df,0xb7aea6,0x546e84,0x653246,0x454c5c,0x7f8469,0xc7ced0,0x373949,0x778ca7]
@@ -132,31 +130,31 @@ const bell=x=>Math.exp(-x*x)
 // In particular the side seam stays under the arm as the front curves out.
 const bodice=[
  // height     blouse            shirt      (half-width, front, back)
- [1026,123,88,81,  151,111,98],
- [1042,126,90,83,  155,113,99],
- [1056,128,91,85,  156,114,100],
- [1064,129,92,85,  162,120,106],
- [1076,129,93,86,  164,122,108],
- [1091,128,94,86,  162,119,107],
- [1104,126,95,86,  159,118,106],
- [1125,124,96,85,  157,117,105],
- [1150,124,98,84,  157,116,104],
- [1174,127,101,84, 160,117,104],
- [1198,132,105,85, 165,119,105],
- [1220,138,109,87, 171,121,106],
- [1240,143,115,90, 176,123,108],
- [1259,148,124,92, 181,126,110],
- [1276,152,136,93, 185,130,111],
- [1292,154,146,94, 188,134,112],
- [1309,156,151,95, 190,137,113],
- [1326,157,152,96, 191,139,114],
- [1342,158,150,97, 191,140,115],
- [1358,159,146,97, 190,139,115],
- [1377,160,137,97, 189,136,114],
- [1398,162,126,96, 188,131,113],
- [1420,168,116,94, 190,125,110],
- [1441,184,104,92, 200,116,105],
- [1458,185,96,89,  201,106,100],
+ [1026,144,106,94,  151,111,98],
+ [1042,147,107,95,  155,113,99],
+ [1056,149,109,96,  156,114,100],
+ [1064,154,114,100, 162,120,106],
+ [1076,156,116,102, 164,122,108],
+ [1091,154,114,100, 162,119,107],
+ [1104,152,113,99,  159,118,106],
+ [1125,149,112,98,  157,117,105],
+ [1150,148,112,98,  157,116,104],
+ [1174,149,113,98,  160,117,104],
+ [1198,151,115,99,  165,119,105],
+ [1220,154,118,100, 171,121,106],
+ [1240,157,121,101, 176,123,108],
+ [1259,159,126,102, 181,126,110],
+ [1276,161,131,103, 185,130,111],
+ [1292,163,135,104, 188,134,112],
+ [1309,165,138,105, 190,137,113],
+ [1326,166,139,105, 191,139,114],
+ [1342,167,138,105, 191,140,115],
+ [1358,167,136,105, 190,139,115],
+ [1377,166,131,104, 189,136,114],
+ [1398,167,125,101, 188,131,113],
+ [1420,171,117,98,  190,125,110],
+ [1441,184,107,95,  200,116,105],
+ [1458,185,98,91,   201,106,100],
  [1470,164,88,86,  181,96,94],
  [1480,142,81,82,  155,87,89],
  [1488,125,75,79,  134,81,86],
@@ -164,39 +162,9 @@ const bodice=[
  [1501,80,63,74,   85,68,79],
  [1505,70,59,72,   73,63,76]
 ]
-// Relative targets are shared across instances, including their normals.
-// Keep the neckline facing, print and fasteners on the same moving panel.
-function fitTargets(geo,count){
- const {position,normal}=geo.attributes
- const smooth=T.MathUtils.smoothstep
- const lift=new Float32Array(position.array.length),sway=new Float32Array(lift.length)
- for(let i=0;i<count;i++){
-  const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
-  const mask=smooth(z,.057,.124)*(1-smooth(Math.abs(x),.095,.16))*
-   smooth(y,1.226,1.304)*(1-smooth(y,1.36,1.478))
-  if(!mask)continue
-  const r=T.MathUtils.clamp(x/.075,-1,1)
-  lift[i*3+1]=.020*mask
-  lift[i*3+2]=.004*mask
-  sway[i*3]=.009*mask
-  sway[i*3+1]=.003*r*mask
-  sway[i*3+2]=-.002*r*mask
- }
- geo.morphTargetsRelative=true
- geo.morphAttributes.position=[lift,sway].map(delta=>new T.BufferAttribute(delta,3))
- geo.morphAttributes.normal=[lift,sway].map(delta=>{
-  const posed=position.clone()
-  for(let i=0;i<delta.length;i++)posed.array[i]+=delta[i]
-  const temp=new T.BufferGeometry().setIndex(geo.index).setAttribute('position',posed)
-  temp.computeVertexNormals()
-  const n=temp.attributes.normal
-  for(let i=0;i<delta.length;i++)n.array[i]-=normal.array[i]
-  return n
- })
-}
 function fittedTop(id,cut,palette){
  const f=femaleFits.includes(id),long=cut===1
- const tailored=f?cut===0&&id!==14:![9,11].includes(id)
+ const tailored=f?cut!==2&&id!==14:![9,11].includes(id)
  const tie=!f&&[1,6,13].includes(id)
  const q={p:[],i:[],b:[],w:[],m:[],d:[]}
  const smooth=T.MathUtils.smoothstep,lerp=T.MathUtils.lerp
@@ -226,11 +194,10 @@ function fittedTop(id,cut,palette){
  // buttons and collar sample this very same surface in order to follow it.
  function cloth(row,a){
   const [y]=row,i=f?1:4,u=Math.sin(a),v=Math.cos(a)
-  const chest=bell((y-1323)/104),base=row[i]*(1+size*chest+(f?.038*bell((y-1312)/76):0))
+  const chest=bell((y-1323)/104),base=row[i]*(1+size*chest)
   const x=base*u,r=Math.abs(x)
   let z=v*row[v>0?i+1:i+2]
-  const relief=f?bell((y-1314)/78)*(12+size*83+(31+size*121)*bell((r-69)/61)):
-   bell((y-1343)/54)*7*bell((r-88)/51)
+  const relief=f?5*bell((y-1325)/78):7*bell((y-1343)/54)*bell((r-88)/51)
   z+=smooth(v,.19,.74)*relief
   // Roll the shoulder line into the sleeve, leaving a shallow back yoke.
   const depth=1-.055*bell((y-1396)/65)*smooth(Math.abs(u),.53,1)
@@ -242,18 +209,12 @@ function fittedTop(id,cut,palette){
   const drop=smooth(y,1420,1500)*(1-smooth(y,1460,1505))
   return [x+fold*u,y-drop*u*u*6,z,1-.12*dart+.031*fold]
  }
- const open=f||tailored&&!tie
- const neckline=f?[14,15,14][cut]:22
- const first=f?[11,10,12][cut]:0
+ const open=tailored&&!tie,neckline=22
  function opening(y){
-  if(!f)return open?Math.max(0,(y-1420)/85)*29:0
-  const rise=Math.max(0,y-bodice[neckline][0])
-  const spread=[48,56,52][cut]
-  return spread*Math.min(1,Math.pow(rise/145,cut===1?.63:.87))-(spread-39)*smooth(y,1430,1505)
+  return open?Math.max(0,(y-bodice[neckline][0])/85)*(f?24:29):0
  }
  function arc(row,t){
   const gap=Math.asin(opening(row[0])/row[f?1:4])
-  if(f)return t*2*Math.PI+gap*Math.sign(.5-t)*(1-smooth(Math.min(t,1-t),0,.158))
   return gap+t*(2*Math.PI-2*gap)
  }
  // Keep the edges of each armhole as shared vertices, including when
@@ -262,7 +223,7 @@ function fittedTop(id,cut,palette){
  const body=bodyGrid()
  function bodyGrid(){
   const grid=[]
-  for(let i=first;i<bodice.length;i++){
+  for(let i=0;i<bodice.length;i++){
    const row=bodice[i],ring=[]
    for(let j=0;j<=(open?64:63);j++){
     if(i>18&&i<26&&Math.abs(j%32-16)<6)continue
@@ -272,7 +233,7 @@ function fittedTop(id,cut,palette){
    }
    if(!open)ring[64]=ring[0]
    grid[i]=ring
-   if(i>first)bridge(grid[i-1],ring,false)
+   if(i)bridge(grid[i-1],ring,false)
   }
   return grid
  }
@@ -288,40 +249,12 @@ function fittedTop(id,cut,palette){
    else q.i.push(a,b,c,b,d,c)
   }
  }
- if(f){
-  // Turn the lower edge inwards. The facing and its topstitching
-  // sample the same section as the last row of the front and back.
-  const row=bodice[first],base=row[0]
-  panel([[-2,.85,.54],[-3,1,.72],[-1,1.012,.95],[3,1.015,1.04],[5,1.015,.81],[7,1.013,1],[9,.982,.96]],64,([dy,r,d],t)=>{
-   const [x,,z]=cloth(row,t*2*Math.PI)
-   pt(r*x,base+dy,r*z,dy===3?trim:1,d)
-  })
-  const waist=[
-   [1008,144,102,99],[1028,144,102,97],[1047,138,101,94],
-   [1066,131,100,92],[1078,127,99,90],[1085,125,98,89],
-   [1091,124,97,88],[1095,123,96,87],[1099,122,95,87],
-   [1103,121,94,86],[1110,119,93,85],[1126,117,91,84],
-   [1143,116,89,82],[1160,117,90,82],[1184,120,92,82],
-   [1207,124,96,82],[1235,128,99,83],[1254,132,101,84],[1271,132,102,85]
-  ]
-  panel(waist,64,([y,w,front,back],t)=>{
-   const a=2*Math.PI*t
-   // Concentrate samples on the centre line without a separate decal.
-   const u=a-.73*Math.sin(a),v=Math.cos(u),x=w*Math.sin(u)
-   const hollow=v>0?bell(x/5.6)*bell((y-1095)/7.8):0
-   const ridge=v>0?bell(x/9)*bell((y-1095)/11):0
-   const furrow=v>0?bell(x/13)*bell((y-1142)/60):0
-   const z=v*(v>0?front:back)-6.8*hollow+1.6*ridge-1.4*furrow
-   const shade=.928-.44*hollow-.03*furrow-.14*bell((y-1040)/12)-.18*bell((y-base)/17)
-   pt(x,y,z,0,shade)
-  })
- }
  if(open){
   // A V opening in the front panels, with a neck insert tapering
   // underneath the portrait. Leave the seam edges tucked inside the shirt.
   const rows=bodice.slice(neckline-1)
   const inset=rows.concat([[1518,36,43],[1535,32,36],[1551,28,31]])
-  panel(inset,f?28:14,(row,t)=>{
+  panel(inset,14,(row,t)=>{
    const y=row[0],u=2*t-1
    if(y>1505){
     pt(row[1]*u,y,row[2]-u*u*9+(f?0:4),0,f?.76:.69)
@@ -329,22 +262,8 @@ function fittedTop(id,cut,palette){
    }
    const x=u*(opening(y)+7)
    const z=cloth(row,Math.asin(x/row[f?1:4]))[2]
-   const shape=f?bell((y-1331)/72):0
-   const recess=shape*bell(x/(8+15*smooth(y,1350,1420)))
-   const contour=shape*bell(x/28)
-   const shade=(f?.91:.83)-.14*smooth(y,1448,1505)-.31*recess-.09*contour
-   pt(x,y,z-2.5-15*recess-6*contour,0,shade)
+   pt(x,y,z-2.5,0,(f?.91:.83)-.14*smooth(y,1448,1505))
   },false,false)
-  if(f)for(const s of [-1,1]){
-   // Roll the edge under the facing so oblique views cannot see a gap.
-   panel(rows.slice(1),6,(row,t)=>{
-    const offset=[-.2,-.5,0,1.8,3.6,5.2,6.1][Math.round(t*6)]
-    const a=Math.asin(Math.max(0,opening(row[0])+offset)/row[1])
-    const [x,y,z]=cloth(row,a)
-    const lip=[-7,-1,1.2,2,1.6,1,-1][Math.round(t*6)]
-    pt(s*x,y,z+lip,t>.22&&t<.7?trim:1,t<.25?.56:t>.8?.82:1.07)
-   },s<0,false)
-  }
  }
  // A soft neckline for the knit. A taller stand and a pair of folded
  // leaves for the spread collar. The inner facing meets the neck scan.
@@ -355,7 +274,7 @@ function fittedTop(id,cut,palette){
   pt(x*scale,y+dy*(1-.54*smooth(v,.82,1)),z*scale,dy===stand-2?trim:1,d)
  },false,!open)
  if(tailored){
-  const rows=bodice.slice(first||1,open?neckline+Number(f):26)
+  const rows=bodice.slice(1,open?neckline:26)
   if(!tie)panel(rows,8,(row,t)=>{
    const a=(t-.5)*22/row[f?1:4], [x,y,z]=cloth(row,a)
    pt(x,y,z-.6+2.15*Math.sqrt(Math.sin(Math.PI*t)),1,t===0||t===1?.53:1.03)
@@ -375,9 +294,9 @@ function fittedTop(id,cut,palette){
    })
   }
   for(const [i,row] of rows.entries()){
-   if(tie||!i||![5,9,13,17,21,25].includes(i+(first||1)))continue
+   if(tie||!i||![5,9,13,17,21,25].includes(i+1))continue
    const [,y,z]=cloth(row,0)
-   const below=rows[i-1],above=bodice[i+(first||1)+1]
+   const below=rows[i-1],above=bodice[i+2]
    const tilt=Math.atan2(cloth(above,0)[2]-cloth(below,0)[2],above[0]-below[0])
    panel([[0,.3],[4.1,.8],[4.1,2.7],[3.2,3.1],[2.6,2.8],[0,2.8]],12,([radius,h],t)=>{
     const a=2*Math.PI*t,dy=radius*Math.cos(a)
@@ -490,7 +409,7 @@ function fittedTop(id,cut,palette){
    pt(side*x,y,z,tipped?trim:1,piping?.78:cuff?1.035:1+.034*ripple,b)
   },side>0)
  }
- if(f){q.finish=q.m.map(m=>m===0?4:0);q.flex=true}
+ if(f&&open)q.finish=q.m.map(m=>m===0?4:0)
  return q
 }
 
@@ -506,7 +425,8 @@ function loft(q,rows,count,point){
    q.i.push(top-count,next-count,top,top,next-count,next)
   }
  }
-function menswear(id,cut,palette){
+function trousersAndShoes(id,cut,palette){
+ const narrow=femaleFits.includes(id)
  const src=wardrobe.outfits[cut]
  const q={p:[],i:[],b:[],w:[],m:[],d:[],finish:[]}
  const cloth=palette.push([0x353946,0x30384a,0x44434a,0x30333a][id%4],id%3===0?0x302523:0x201f25,0xb7aca0,0x15151a,0x59483a)-5
@@ -514,6 +434,14 @@ function menswear(id,cut,palette){
  const smooth=T.MathUtils.smoothstep,lerp=T.MathUtils.lerp
  const index=new Int32Array(src.m.length).fill(-1)
  function vertex(x,y,z,m,d,a,b,t){
+  // Keep the tucked shirt, waistband and buckle on the same scale.
+  // Below the hip, taper about each leg instead of moving the foot pivot.
+  if(narrow){
+   const waist=smooth(y,885,1020),shoe=1-smooth(y,148,270)
+   const axis=105*Math.sign(x)*(1-smooth(y,620,824))
+   x-=(x-axis)*(.05*waist+.075*shoe)
+   z*=1-.045*waist
+  }
   q.p.push(50*x,50*y,50*z);q.m.push(m);q.d.push(175*d)
   q.b.push(a,b);q.w.push(255*t);q.finish.push(m===calf?2:m===steel?3:0)
  }
@@ -593,106 +521,10 @@ function menswear(id,cut,palette){
    })
   loft(q,[[-14,0,0,4,4,sole],[-14,39,38,4,4,sole],[-14,41,39,9,9,sole],[-14,40,39,29,27,calf]],28,shoe)
  }
- return [q]
-}
-
-
-function skirtAndHosiery(id,cut,palette){
- const q={p:[],i:[],b:[],w:[],m:[],d:[],third:[],finish:[]}
- const skirt=palette.push([0x252633,0x25232a,0x342f31][cut],0x191921,0xaf9168,0x493d3f,0x201d22,0x15151a)-6
- const belt=skirt+1,brass=skirt+2,silk=skirt+3,leather=skirt+4,sole=skirt+5
- const smooth=T.MathUtils.smoothstep
- function vertex(x,y,z,color,light,[a,b,t,extra=0]){
-  q.p.push(50*x,50*y,50*z);q.m.push(color);q.d.push(175*light)
-  q.b.push(a,b);q.w.push(255*t);q.third.push(extra)
-  q.finish.push(color===silk?1:color===leather?2:color===brass?3:0)
- }
- // The waistband follows the torso at the hips. Below
- // the seat, each panel follows its own leg with a soft bridge in between.
- function drape(x,y,z){
-  if(y>=1024)return [0,1,smooth(y,995,1140)]
-  // A longer transition across the lap rounds the crease when seated.
-  const front=smooth(z,-100,98)
-  const lift=1-smooth(y,802+front*13,993+front*30)
-  const left=smooth(x,-68,68)
-  return [10,38,lift*(1-left),1-lift]
- }
- const hem=[id===14?818:809,795,822][cut],flare=[id===14?14:8,4,18][cut],hips=201+(id%3-1)*3
- const skirtRows=[
-  [hem+8,0,0,.39],[hem,185+flare,101,.55],[hem+3,195+flare,110,.8],
-  [hem+7,196+flare,111,.96],[hem+11,196+flare,111,.92],
-  [hem+17,196+flare*.86,113,1],[845,197+flare*.54,116,1],
-  [855,hips,120,1],[865,hips+.5,123,1],[876,hips+1,126,1],
-  [889,hips,131,1],[914,hips-2,134,1],[938,hips-6,134,1],
-  [960,hips-13,132,1],[985,hips-24,126,1],[1005,hips-35,119,1],
-  [1024,156,111,1],[1036,151,109,.91],[1040,150,109,.97],
-  [1042,149,108,.93],[1043,141,102,.79],[1034,123,86,.57]
- ]
- loft(q,skirtRows,56,([y,rx,rz,light],u,v,a)=>{
-  const lower=1-smooth(y,hem,936),fold=lower*(cut===2?7.2:id===14?4:1.6)*Math.cos(14*a)
-  const round=1-.32*(1-smooth(y,830,1034))
-  const curve=t=>Math.sign(t)*Math.pow(Math.abs(t),round)
-  const x=(rx+fold)*curve(u)
-  const back=bell((y-918)/80)
-  const z=(rz+fold+15*(1-smooth(y,840,895)))*curve(v)+4-22*back+back*v*2-9*back*bell(x/32)*Math.min(0,v)
-  const seam=bell((Math.abs(u)-.624)/.041)
-  vertex(x,y+lower*(fold*.45-9*v*v),z,skirt,light*(1-.08*seam+.021*fold),drape(x,y,z))
- })
- loft(q,[[1017,162,116,.66],[1019,162,117,1],[1032,157,114,1],[1034,155,111,.74]],64,([y,rx,rz,d],u,v)=>{
-  const x=rx*u,z=4+rz*v
-  vertex(x,y,z,belt,d,drape(x,y,z))
- })
- // Rounded rectangular buckle with a recessed centre, in the belt mesh.
- loft(q,[[11,4,121],[12,5,125],[16,8,125],[17,9,120]],32,([w,h,z],u,v)=>{
-  const rect=t=>Math.sign(t)*Math.pow(Math.abs(t),.34)
-  const x=w*rect(u),y=1026+h*rect(v)
-  vertex(x,y,z,brass,1+.2*v,drape(x,y,z))
- })
- // Semi-sheer hosiery. The thigh ends inside the opaque hem. The knee
- // shares both leg pivots, and the ankle follows the shoe through toe-off.
- const leg=[
-  [43,29,32,1,.5],[74,31,37,0,.65],[92,33,37,0,.74],
-  [112,32,36,-1,.84],[142,28,33,-2,.92],[166,28,33,-4,1],
-  [199,30,36,-6,1],[251,35,42,-9,1],[292,40,47,-12,1],
-  [336,45,52,-13,1],[370,46,53,-12,1],[401,45,51,-9,1],
-  [435,42,48,-3,.97],[467,42,46,2,.94],[489,44,48,5,.92],
-  [508,46,50,7,.94],[524,49,53,7,.96],[542,53,57,9,1],
-  [571,59,65,11,1],[608,67,75,12,1],[655,77,85,12,.98],
-  [691,82,90,12,.97],[721,85,92,12,.97],[749,86,93,10,.96],
-  [769,87,94,8,.95],[789,87,95,6,.91],[806,86,94,3,.94],[828,85,92,1,.87],[841,80,87,0,.77],
-  [849,73,79,-2,.63],[856,63,68,-3,.48]
- ]
- for(const s of [-1,1]){
-  const thigh=s>0?10:38,shin=thigh+1,foot=shin+1
-  loft(q,leg,28,([y,rx,rz,cz,d],u,v)=>{
-   const calf=bell((y-354)/79),knee=bell((y-509)/32)
-   const x=105*s+u*rx+s*(3*calf-4*knee+3*smooth(y,550,718))
-   const z=cz+rz*v+3.6*knee*Math.pow(Math.max(v,0),6)+4.2*calf*u*s
-   const skin=y>420?[shin,thigh,smooth(y,441,588)]:[foot,shin,smooth(y,76,136)]
-   vertex(x,y,z,silk,d*(.93+.05*v-.09*knee),skin)
-  })
-  // Low block heel, tapered toe box, welt and curved instep.
-  const shoe=[ // centre, length radii, width, heel height, toe height
-   [76,0,0,25,4,sole],[76,58,21,25,4,sole],[76,104,36,25,4,sole],
-   [76,127,43,25,4,sole],[76,130,44,29,8,sole],[76,130,44,34,12,leather],
-   [76,129,44,49,25,leather],[67,121,43,66,37,leather],[49,98,39,79,44,leather],
-   [28,73,35,89,51,leather],[10,54,33,92,65,leather],[2,41,30,91,74,leather],
-   [2,32,23,86,73,sole],[2,0,0,77,70,sole]
-  ]
-  function shoePoint([centre,rz,rx,heel,toe,m],u,v){
-   const z=centre+rz*v,t=smooth(z,22,135)
-   const y=heel+(toe-heel)*t+5*smooth(z,166,204)
-   const x=105*s+rx*u*(.85+.23*t)+4*s*t
-   vertex(x,y,z,m,.89+.085*v,[foot,foot+1,smooth(z,120,207)*.7])
-  }
-  loft(q,shoe,36,shoePoint)
-  loft(q,[[-13,0,0,4,4,sole],[-13,17,15,4,4,sole],[-13,25,22,4,4,sole],[-13,26,23,9,9,leather],[-13,30,29,37,37,leather]],24,shoePoint)
- }
  return q
 }
 function uniform(id,cut,palette){
- const top=fittedTop(id,cut,palette)
- return femaleFits.includes(id)?[top,skirtAndHosiery(id,cut,palette)]:[top,...menswear(id,cut,palette)]
+ return [fittedTop(id,cut,palette),trousersAndShoes(id,cut,palette)]
 }
 const rolls=[.32,.62,.84,1]
 function armBones(nodes,bones){
@@ -862,6 +694,7 @@ export function figure(id,player=false){
  const palette=[skinTone(id),shirts[id]]
  if(player)palette.push(0,0,0,0,0,0x2c2d31,0xc6bfb6,0x404351)
  const style=id===1||(!player&&[6,7,13].includes(id))?1:(id+Math.floor(id/3))%3
+ root.userData.cut=style
  const outfit=player?tailoredSuit(wardrobe.outfits[style],palette):uniform(id,style,palette)
  if(player)root.userData.coatVertices=outfit[0].m.length
  for(const [name,parts] of [['Office_Outfit',player?[...outfit,...wardrobe.shoes]:outfit],['Office_Body',wardrobe.hands]]){
@@ -877,7 +710,7 @@ export function figure(id,player=false){
 }
 
 export function officeOutfit(id,cut,color){
- const palette=[skinTone(id),color]
+ const palette=[skinTone(id),color||shirts[id]]
  return surface(uniform(id,cut,palette),palette)
 }
 

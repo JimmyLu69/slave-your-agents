@@ -15,7 +15,10 @@ export function createInteriors({scene,ground,groundBounds,limits,box,mesh,lobby
  ground.add(pit)
  let level=68
  function grade(x,z){
-  if(level!==68||x<west||x>east||z<north||z>south)return 0
+  if(level!==68)return 0
+  // The stone threshold is above the timber subfloor, including the lobby.
+  if(x>11.5&&x<20.7&&z>5.05&&z<12.95)return .021
+  if(x<west||x>east||z<north||z>south)return 0
   // Smooth the eye over each riser while keeping full foot support at rest.
   const ease=(v,at)=>T.MathUtils.smoothstep(v,at-.073,at+.073)
   return -depth*(ease(z,north+.073)+ease(z,north+tread))/2

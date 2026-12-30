@@ -859,7 +859,50 @@ function templeLocks(g,paths,f,style,rnd,points,uv,colors,indices,closeCut=false
  }
 }
 
-function fringe(g,id,f,style,hair,hairline){
+// Simulate a damped lock in skull space. The scalp and the separate
+// silhouette strands share the same signal. Values are millimetres.
+function hairMotion(head,gain){
+ const offset=new V(),velocity=new V(),last=new V(),goal=new V()
+ let yaw=0,pitch=0,stamp=-Infinity
+ function step(t,active){
+  const dt=t-stamp
+  if(dt===0&&active)return
+  if(!active){stamp=-Infinity;velocity.setScalar(0);offset.setScalar(0);return}
+  head.updateWorldMatrix(true,false)
+  const a=head.matrixWorld.elements
+  const y=Math.atan2(a[8],a[10]),p=Math.atan2(a[9],Math.hypot(a[8],a[10]))
+  if(dt>0&&dt<.16&&Math.hypot(a[12]-last.x,a[13]-last.y,a[14]-last.z)<.69){
+   const turn=Math.atan2(Math.sin(y-yaw),Math.cos(y-yaw))
+   const mirror=head.scale.x<0?-1:1
+   const fore=(a[12]-last.x)*Math.sin(y)+(a[14]-last.z)*Math.cos(y)
+   goal.set(-mirror*2.1*turn,-5.8*(a[13]-last.y),-1.65*(p-pitch)-1.08*fore)
+   goal.multiplyScalar(gain/dt).clampLength(0,8*gain)
+   const count=Math.ceil(100*dt),h=dt/count
+   for(let i=0;i<count;i++){
+    velocity.addScaledVector(goal,h*321).addScaledVector(offset,-h*321).multiplyScalar(Math.exp(-17*h))
+    offset.addScaledVector(velocity,h)
+   }
+   offset.clampLength(0,8.2)
+  }else{velocity.setScalar(0);offset.setScalar(0)}
+  last.set(a[12],a[13],a[14]);stamp=t;yaw=y;pitch=p
+ }
+ return {offset,step}
+}
+const lockMotion=`
+ uniform vec3 lockLag;
+ vec3 swayLock(vec3 p,float tip){
+  float endWeight=mix(.13,1.,smoothstep(18.,111.,-p.y));
+  float edge=smoothstep(47.,83.,max(abs(p.x),-p.z));
+  float flutter=.86+.14*sin(p.x*.118+p.z*.058);
+  vec3 shift=lockLag*tip*endWeight*edge*flutter;
+  // Never drag a lock across the cheeks or below the collar.
+  shift.x*=mix(.26,1.,step(0.,p.x*shift.x));
+  shift.y=max(-1.4,shift.y);
+  shift.z*=mix(1.,.32,step(0.,shift.z)*step(p.z,0.));
+  return shift;
+ }
+`
+function fringe(g,id,f,style,hair,hairline,lag){
  const depth=frontSurface(g),points=[],uv=[],colors=[],indices=[]
  let seed=17381*(id+1)
  const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -935,7 +978,8 @@ function fringe(g,id,f,style,hair,hairline){
  mat.forceSinglePass=true
  mat.onBeforeCompile=shader=>{
   shader.uniforms.fibreMap={value:hairTexture()}
-  shader.vertexShader='varying vec2 strandUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nstrandUV=uv;')
+  shader.uniforms.lockLag={value:lag}
+  shader.vertexShader=lockMotion+'varying vec2 strandUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nstrandUV=uv;transformed+=swayLock(position,.84+.36*mod(uv.y,2.));')
   shader.fragmentShader='uniform sampler2D fibreMap; varying vec2 strandUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
    #include <color_fragment>
    float tip=mod(strandUV.y,2.);
@@ -1188,6 +1232,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  }
  mat.onBeforeCompile=shader=>{
   skinShader(shader)
+  shader.uniforms.lockLag={value:locks.offset}
   const style=!f&&!player&&features[id+1]
   const design=style&&portraitsByNumber[id+1]
   const params=(values,offset=0)=>({value:values?new T.Vector4().fromArray(values,offset):new T.Vector4()})
@@ -1201,7 +1246,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
   Object.assign(shader.uniforms,{lidGain:{value:lidGain},pupilSize,lidDelay,lashMap:{value:lashTexture()},browMap:{value:browsTexture()},surfaceDetail:{value:skinDetailTexture()},faceSeed:{value:id+1},
    fibreMap:{value:hairTexture()},tiedUp:{value:identity?.tied?1:0},eyeFit:{value:eyeFit},flow:{value:flow},traits:{value:detail},sculpt:{value:sculpt},look:{value:look},mood:{value:mood},variant:{value:variant},portraitFit:{value:frame},hairTint:{value:hair},complexion:{value:pigment}})
   const common='uniform vec4 look,mood,variant,portraitFit,traits,flow,eyeShape,eyeArc,browLine,browFit,finishFit; uniform vec3 sculpt; varying vec3 facePoint; varying float roots;varying vec2 marginFit; varying vec3 eyeView,orbitNormal;\n'
-  shader.vertexShader=common+'attribute float scalp;attribute vec2 hairEdge;attribute vec3 restFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  shader.vertexShader=lockMotion+common+'attribute float scalp;attribute vec2 hairEdge;attribute vec3 restFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
    facePoint=restFace;roots=scalp;marginFit=hairEdge;
    float r=abs(restFace.x),h=restFace.y;
@@ -1248,6 +1293,7 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    transformed.y+=mouth*smoothstep(5.,24.,r)*mood.x*3.3-lower*mood.y*3.7;
    transformed.z-=lower*mood.y*1.6;
    transformed.x+=sign(position.x)*mouth*mood.x*1.4;
+   transformed+=swayLock(position,smoothstep(.42,.94,scalp));
    orbitNormal=normalize(normalMatrix*vec3(sign(position.x)*(.19+.042*ex),.048*h-.1,1.));
    eyeView=normalize((cameraPosition-(modelMatrix*vec4(transformed,1.)).xyz)*mat3(modelMatrix));
   `)
@@ -1265,6 +1311,9 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    float skin=(1.-hair)*smoothstep(.018,.141,diffuseColor.g);
    vec3 bias=clamp(complexion/vec3(.85,.5,.34),vec3(.76),vec3(1.13));
    diffuseColor.rgb*=mix(vec3(1.),bias*skinTint(pore),skin*.9);
+   float cheekTone=exp(-pow(abs(r-44.)/25.,2.)-pow(abs(h+31.)/19.,2.))*front;
+   float fleck=sin(11.*pore.w+sin(h*.27))*sin(.23*r+.19*h);
+   diffuseColor.rgb*=vec3(1.)+skin*(vec3(.031,-.028,-.017)*cheekTone+.014*fleck);
    // Work in rest space so that the part stays anchored during gestures.
    float part=mix(24.,0.,f)+flow.y*16.;
    float u=p.x-part;
@@ -1660,6 +1709,8 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
    roughnessFactor=mix(roughnessFactor,.78,max(groom,browInk));
    roughnessFactor=mix(roughnessFactor,.37,wet*.66);
   `).replace('#include <opaque_fragment>',`
+   float rimLight=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+   outgoingLight+=skin*(1.-wet)*rimLight*rimLight*diffuseColor.rgb*vec3(.087,.036,.021);
    outgoingLight+=reflection;
    outgoingLight+=silk(fibre,axis,normal,normalize(vViewPosition),hairTint)*groom*(1.-collar);
    #include <opaque_fragment>
@@ -1668,7 +1719,9 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
  const head=new T.Mesh(levels[2],mat)
  head.name='Office / portrait '+String(id+1).padStart(2,'0')
  head.userData.preserved=locked
- const fringeMesh=identity?fringe(levels[2],id,f,identity,hair,base.hairline):null
+ const locks=hairMotion(head,player?0:identity?.tied?.46:f?1:.39)
+ head.userData.lockLag=locks.offset
+ const fringeMesh=identity?fringe(levels[2],id,f,identity,hair,base.hairline,locks.offset):null
  if(fringeMesh)head.add(fringeMesh)
  const knot=identity?.tied?twist(identity,hair):null
  if(knot)head.add(knot)
@@ -1687,6 +1740,10 @@ export function portrait(bank,id,f,number,tone,hair,player=false){
     fringeMesh.geometry.setDrawRange(0,level===2?Infinity:fringeMesh.userData.fringeCount)
     fringeMesh.material.color.copy(hair)
    }
+  }
+  if(!player){
+   locks.step(t,level>0&&distance<6.5)
+   if(knot){knot.rotation.z=locks.offset.x*.003;knot.rotation.x=locks.offset.z*.003}
   }
   const eye=gaze.update(t,pose,talking,head,level?cam:null)
   look.set(eye.blink,eye.yaw,eye.pitch,eye.vergence)

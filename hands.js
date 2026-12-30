@@ -814,6 +814,10 @@ export function skinShader(shader){
  vec3 skinTint(vec4 micro){
   return vec3(1.)+micro.z*.348+vec3(.078,-.126,-.081)*micro.w;
  }
+ vec3 armLight(vec3 indirect,vec3 color,float up,float rim){
+  return indirect*mix(vec3(.69,.62,.60),vec3(1.11),smoothstep(-.83,1.,up))+
+   color*vec3(.061,.028,.016)*rim;
+ }
  vec3 skinNormal(vec3 n,vec3 viewPos,vec2 uv,vec2 slope){
   vec3 x=dFdx(viewPos),y=dFdy(viewPos);
   vec3 t=cross(y,n),b=cross(n,x);
@@ -824,10 +828,20 @@ export function skinShader(shader){
  }
  `+shader.fragmentShader
 }
-export function armSkin(mat){
+export function armSkin(mat,load){
  mat.onBeforeCompile=shader=>{
   skinShader(shader)
-  shader.vertexShader='attribute float knuckle; varying float jointFold; varying vec3 skinRest;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n jointFold=knuckle;skinRest=vec3(abs(position.x),position.y-1.453,position.z)*1000.;')
+  shader.uniforms.armLoad={value:load}
+  shader.vertexShader='uniform vec3 armLoad; attribute float knuckle; varying float jointFold; varying vec3 skinRest;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   jointFold=knuckle;skinRest=vec3(abs(position.x),position.y-1.453,position.z)*1000.;
+   float flex=position.x>0.?armLoad.x:armLoad.y;
+   float upper=smoothstep(335.,369.,skinRest.x)*(1.-smoothstep(372.,452.,skinRest.x));
+   float lower=smoothstep(467.,514.,skinRest.x)*(1.-smoothstep(530.,645.,skinRest.x));
+   float ridge=smoothstep(-28.,29.,skinRest.y);
+   transformed.yz+=vec2(skinRest.y+4.,skinRest.z)*(.000092*upper*ridge+.000045*lower)*flex;
+   transformed.y+=.0016*(upper+.37*lower)*armLoad.z;
+  `)
   shader.fragmentShader='varying float jointFold; varying vec3 skinRest;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
    #include <color_fragment>
    vec3 r=skinRest;
@@ -843,6 +857,10 @@ export function armSkin(mat){
    vec4 micro=skinTexture(handUV);
    float nail=step(.13,vColor.r-vColor.g);
    float grain=.5+micro.z;
+   float elbow=exp(-pow(abs(r.x-462.+.29*r.z)/8.,2.))*(1.-dorsal);
+   float mottling=.62*sin(r.x*.097+r.z*.17)+.38*sin(r.z*.31-r.x*.067);
+   diffuseColor.rgb*=vec3(1.+.024*mottling,.998-.009*mottling,.996-.013*mottling)*(1.-.095*elbow);
+   diffuseColor.rgb*=1.-.073*elbow*pow(.5+.5*cos(r.x*1.6+.27*r.z),4.)*textureWeight;
    float creasePhase=r.x*2.8+.23*r.z+sin(.43*r.z)+1.55*micro.z;
    float creases=pow(.5+.5*cos(creasePhase),4.)*(.58+.42*sin(r.z*.82+.13*r.x));
    float knuckles=jointFold*(1.-nail)*smoothstep(737.,780.,r.x);
@@ -865,7 +883,8 @@ export function armSkin(mat){
   `).replace('#include <lights_fragment_end>',`
    #include <lights_fragment_end>
    vec3 wn=inverseTransformDirection(normal,viewMatrix);
-   reflectedLight.indirectDiffuse*=mix(vec3(.69,.62,.60),vec3(1.11),smoothstep(-.83,1.,wn.y));
+   float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+   reflectedLight.indirectDiffuse=armLight(reflectedLight.indirectDiffuse,diffuseColor.rgb,wn.y,rim*rim*(1.-nail));
   `)
  }
 }
