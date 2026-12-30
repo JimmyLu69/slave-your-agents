@@ -1,7 +1,7 @@
 {
   "name": "slave-your-agents",
-  "version": "1.5.0",
-  "description": "A 3D office for your local Codex, Claude Code, Antigravity and DeepSeek sessions. Assign tasks, chain agents, review results and play the games they build. Includes a lightweight dashboard and 13 languages.",
+  "version": "1.6.0",
+  "description": "Run local Codex, Claude Code, Antigravity and DeepSeek sessions in a 3D office. Give agents separate Git worktrees, watch live progress, mark up screenshots and play their games. 13 languages and a lightweight dashboard.",
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",

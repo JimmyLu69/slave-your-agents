@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process'
 import {createServer} from 'node:net'
 import {createInterface} from 'node:readline'
 import {once} from 'node:events'
-import {existsSync} from 'node:fs'
+import {existsSync,readFileSync} from 'node:fs'
 
 assert(!existsSync('studio/play/index.html'),'Use a clean clone without an exported game')
 const occupied=createServer()
@@ -41,6 +41,16 @@ async function stop(){
 try{
  const address=await launch()
  assert(existsSync('studio'))
+ const lock=readFileSync('package-lock.json','utf8')
+ const version=JSON.parse(readFileSync('package.json','utf8')).version
+ assert.equal(JSON.parse(lock).version,version)
+ assert.equal(JSON.parse(lock).packages[''].version,version)
+ assert.equal(readFileSync('node_modules/.office-dependencies','utf8'),lock)
+ const info=await fetch(address+'/diagnostics',{headers:{'Sec-Fetch-Site':'same-origin',Origin:address}}).then(r=>r.json())
+ assert.equal(info.app,'slave-your-agents')
+ assert.equal(info.projects,1)
+ assert.equal(info.activity,false)
+ console.log('PASS cold start, locked dependencies and isolated studio on v'+version)
  await stop()
  await launch(new URL(address).port)
  const {chromium}=await import('playwright-core')
@@ -63,6 +73,9 @@ try{
  await page.waitForSelector('#deskAgent')
  assert.deepEqual(await page.locator('#deskAgent option').evaluateAll(opts=>opts.slice(0,4).map(o=>o.value)),['Codex','Claude','Antigravity','DeepSeek'])
  await page.click('#close')
+ await page.waitForSelector('html.simpleHud #quickTask:enabled')
+ const buttons=await page.locator('#guide>button:visible').evaluateAll(items=>items.map(item=>item.id))
+ assert.deepEqual(buttons,['quickTask','pendingEntry','state','openProjects'])
  await page.keyboard.press('g')
  await page.waitForSelector('body.gathered')
  await page.keyboard.press('g')
