@@ -4,18 +4,19 @@
 
 支持 Codex、Claude Code、Antigravity 和 DeepSeek，提供 13 种界面语言。只想看进度、处理审批时，可以切到[纯管理模式](#纯管理与手机遥控)，完全关闭 3D。已有会话可用的操作取决于[原客户端权限](#自动发现与控制权限)。
 
-[下载 v1.7.0 · Windows / macOS](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.7.0) · [复制一键安装提示词](#给安装-agent-的提示词) · [从源码启动](#启动) · [把游戏放上墙](#让-agent-发布-windows-游戏)
+[下载 v1.7.1 · Windows / macOS](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.7.1) · [复制一键安装提示词](#给安装-agent-的提示词) · [从源码启动](#启动) · [把游戏放上墙](#让-agent-发布-windows-游戏)
 
-![空手右键点员工，查看当前任务、工位屏幕和可用操作](office-employee.jpg)
+![工牌显示当前任务，空手右键点员工查看屏幕和可用操作](office-employee.jpg)
 
-### v1.7.0 · 从派单到验收
+### v1.7.1 · 工牌显示分工，右键就能派单
 
+- **在工位上看分工。** 工牌显示工具、项目、状态和最近一条有效任务的摘要。单独发送「继续干活」会保留原任务。录屏模式会隐藏真实项目名和任务内容。
 - **按 Tab 打开双栏工作台。** 左边按项目找人，右边发指令。派单按钮写明项目，切换项目或会话时分别保留当前页面的草稿和附件。
 - **拖文件或粘贴截图。** 给单个 Agent 派单时，点文件名预览，确认收件人再发。[查看附件支持范围](#agent-工作台)
 - **连续处理审批和交付。** 每条授权单独确认，交付可前后翻看。按 Esc 回到原列表和滚动位置。
 - **查进度和历史。** 打开「上班简报」看谁在等你，展开「协作中心」看接力卡在哪一步。按 Ctrl + K 查近期消息、待办或交付文件名。
 
-[查看全部更新](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.7.0) · [派单设置与断点恢复](#派单设置与断点恢复) · [交付和录屏说明](#交付和录屏说明)
+[查看全部更新](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.7.1) · [派单设置与断点恢复](#派单设置与断点恢复) · [交付和录屏说明](#交付和录屏说明)
 
 ### 操作速览
 
@@ -451,6 +452,7 @@ Claude 通过 `claude agents --json --all` 识别有唯一后台 ID 和会话 UU
 
 ## 测试与许可
 
+- `npm run test:nameplate` 验证主工位和其他工位的任务更新、协作分工、催办、换人和录屏隐私。
 - `npm run test:focus` 验证离开摘要、录屏隐私、四入口导航和小屏布局。
 - `npm run test:feedback` 验证截图批注、游戏画布反馈、重新加载和三块工位屏幕的输出。
 - `npm run test:rhythm` 验证平板交付、跨层开会和本机时间氛围。

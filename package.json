@@ -1,10 +1,11 @@
 {
   "name": "slave-your-agents",
-  "version": "1.7.0",
-  "description": "Manage local Codex, Claude Code, Antigravity and DeepSeek sessions in a 3D office or a lightweight dashboard. Right-click an agent to assign work, send screenshots, review changes and play their games. Windows, macOS and 13 languages.",
+  "version": "1.7.1",
+  "description": "Manage local Codex, Claude Code, Antigravity and DeepSeek sessions in a 3D office or a lightweight dashboard. See live tasks above each desk, assign work, attach screenshots, review changes and play agent-built games. Windows, macOS and 13 languages.",
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",
+    "test:nameplate": "node nameplate-check.mjs",
     "test:flow": "node workbench-flow-check.mjs && node manage-flow-check.mjs && node desk-tools-check.mjs && node interactions-check.mjs",
     "test:dispatch": "node dispatch-check.mjs",
     "test:focus": "node focus-check.mjs",

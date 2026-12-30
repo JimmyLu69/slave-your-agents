@@ -1967,7 +1967,7 @@ function syncConversationDesk(m,t){
  redraw()
 }
 function desk(x,profile,i,reverse){
- const {name,major,field}=profile
+ const {name}=profile
  const first=scene.children.length,main=profile.id===14
  const d=desks.at(-1),monitor=panel(512,288,()=>{})
  d.name=name;d.profile=profile;d.real=main;d.index=desks.length-1
@@ -2005,14 +2005,14 @@ function desk(x,profile,i,reverse){
  mat.map.needsUpdate=true
  }
 
- const {name,major,field,id}=d.profile
+ const {name,id}=d.profile
  const g=monitor.map.image.getContext('2d')
  if(d.occupant?.live&&paintConversation(g,d.occupant)){monitor.map.needsUpdate=true;return}
  g.fillStyle='#1c1c1e';g.fillRect(0,0,512,288)
  if(task){
  g.fillStyle='#cdb48e';g.font='600 24px '+canvasSans();g.fillText(name+'   /   '+d.provider+'   ·   '+d.project,22,46,464)
  g.fillStyle='#e6eded';g.font='21px '+canvasSans();g.fillText(task.slice(0,21),22,92,468)
- g.fillStyle='#9dcaff';g.font='18px '+canvasSans();g.fillText(tr(d.occupant?.linked?'工作会话  /  E 管理':d.occupant?.live?'本机会话  /  只读':major+'  /  '+field),22,133,455)
+ g.fillStyle='#9dcaff';g.font='18px '+canvasSans();g.fillText(tr(d.occupant?.linked?'工作会话  /  E 管理':d.occupant?.live?'本机会话  /  只读':'空席'),22,133,455)
  if(d.cover&&!d.occupant?.live){
  const {image,name}=d.cover
  g.fillStyle='#0c1012';g.fillRect(0,0,512,288)
@@ -2488,7 +2488,7 @@ for(const bay of [0,1])for(let i=0;i<5;i++){
  const side=reverse?-1:1,tagStart=scene.children.length
  box(u,1.942,-2.9+side*.034,1.07,.192,.06,0x51483f,.012)
  box(u,1.337,-2.9+side*.021,.038,1.047,.028,brass,.007)
- d.tag=signPanel(profile.field,'',512,96)
+ d.tag=panel(768,132,()=>{})
  display(u,1.942,-2.9+side*.067,1.05,.18,d.tag).rotation.y=reverse?Math.PI:0
  pod.objects.push(...scene.children.slice(tagStart))
  }
@@ -4406,15 +4406,80 @@ function replacePanel(mat,fresh){
  dst.getContext('2d').drawImage(fresh.map.image,0,0,dst.width,dst.height)
  mat.map.needsUpdate=true;fresh.map.dispose();fresh.dispose()
 }
+// The physical sign belongs to the seat's current conversation, never the
+// avatar model. Ignore transport instructions and a bare "continue" nudge.
+function deskDuty(t){
+ if(!t||maskDisplays)return ''
+ const messages=t.messages||[]
+ function subject(value){
+  if(typeof value!=='string')return ''
+  let s=value.slice(0,4096).trim()
+  if(s.startsWith('# Files mentioned by the user:'))s=s.split('## My request:')[1]?.trim()||''
+  if(/^(?:<[\w:-]+[ >]|# AGENTS\.md|# Instructions for|This is a summary of the conversation)/i.test(s))return ''
+  const role=s.match(/^你的职责是([^。\n]{1,22})。目标[：:]\s*(.+)/)
+  if(role)s=role[1]+' · '+role[2]
+  else{
+   // Preserve the specific subtask when a coordinator sends a shared goal.
+   const sub=s.match(/^已授权目标：[\s\S]+?\n仅在目标范围内执行下列分工：\s*([^\n]+)/)
+   if(sub)s=sub[1]
+   else s=s.replace(/^(?:你是主管。仅做计划，不操作文件。目标如下：|仅审核以下交付，[^\n]*\n目标：|只读分析，[^\n]*原任务如下|只读复核，[^\n]*\n原任务|只执行原任务，[^\n]*\n原任务|请在原任务范围内返工。验收意见|\[office-feedback\][^\n]*)\s*/,'')
+  }
+  s=s.split(/[\r\n]/,1)[0].replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ').trim()
+  if(/^(?:继续(?:干活|工作|执行)?|你需要加快进度.*|continue|resume|keep going)[!！。.\s]*$/i.test(s))return ''
+  if(/(?:data:image\/|https?:\/\/|[A-Z]:[\\/]|\/(?:Users|home)\/|\bBearer\s|(?:sk-|gh[pousr]_|github_pat_)[\w-]{8}|(?:密码|token|secret|api[_-]?key|password)\s*[:=：])/i.test(s))return ''
+  return s.replace(/^#{1,6}\s+/,'').replace(/\s+/g,' ').slice(0,160)
+ }
+ const latest=messages.findLast(m=>m.role==='user')?.text
+ // Local current is a shortened first line. Prefer its full source if available.
+ const active=t.current&&latest?.startsWith(t.current)?latest:t.current
+ let task=subject(active)
+ for(let i=messages.length-1;!task&&i>=0;i--)if(messages[i].role==='user')task=subject(messages[i].text)
+ return task||subject(t.title)
+}
+function paintSeatTag(d,t){
+ const project=t?.project?.name||'',provider=t?.provider||'',duty=deskDuty(t)
+ const status=tr(!t?'空席':!online?'离线':t.status||'待命')
+ const heading=duty||project||status
+ const stamp=JSON.stringify([typographyKey(),t?.id,project,provider,status,duty])
+ if(d.badgeStamp===stamp)return
+ d.badgeStamp=stamp
+ d.duty=duty
+ const map=d.tag.map,g=map.image.getContext('2d')
+ const w=map.image.width,h=map.image.height,pad=28
+ g.fillStyle='#292b2c';g.fillRect(0,0,w,h)
+ g.textBaseline='middle'
+ const text=(s,x,y,max,size,color,align='left')=>{
+  g.font='560 '+size+'px '+canvasSans()
+  g.textAlign=align;g.fillStyle=color
+  if(g.measureText(s).width>max){
+   const chars=Array.from(s)
+   let lo=0,hi=chars.length
+   while(lo<hi){
+    const mid=Math.ceil((lo+hi)/2)
+    if(g.measureText(chars.slice(0,mid).join('')+'…').width<=max)lo=mid
+    else hi=mid-1
+   }
+   s=chars.slice(0,lo).join('').trimEnd()+'…'
+  }
+  g.fillText(s,x,y)
+ }
+ if(!t)text(status,w/2,h/2,w-pad*2,41,'#bdbbb6','center')
+ else{
+  text([provider,duty&&project].filter(Boolean).join('  /  '),pad,34,485,34,'#dec9a9')
+  text(status,w-pad,34,200,31,'#c6c9c7','right')
+  text(heading,pad,91,w-2*pad,48,'#fffaf1')
+ }
+ map.needsUpdate=true
+}
 function markDesk(d,m,project){
  const provider=m?.provider||state.provider||'Codex',profile=m?.profile||d.profile
  const vacant=!m&&(!d.real||!drink.hasLead)
- const label=vacant?'AVAILABLE':profile.field+'   /   '+provider+' · LIVE'
- const signature=[currentLanguage(),profile.id,project.key,project.name,label,m?.name||drink.leadName].join('|')
+ const id=m?.live||(!vacant&&state.conversation)
+ paintSeatTag(d,vacant?null:m?taskBoard?.get(id):state)
+ const signature=[currentLanguage(),profile.id,project.key,project.name,id,provider,m?.name||drink.leadName].join('|')
  if(d.signature===signature)return
  if(d.projectKey!==project.key)d.cover=null
  d.chief='';d.signature=signature;d.projectKey=project.key;d.project=project.name;d.provider=provider;d.profile=profile;d.name=m?.name||(d.real&&drink.leadName)||profile.name;d.occupant=m
- replacePanel(d.tag,signPanel(label,'',512,96))
  replacePanel(d.nameplate,printSign(vacant?tr('空席'):m?.name||drink.leadName||'陈致远 · Alex',.279,.084,true))
  if(!d.real)d.paint('')
  if(m)m.lit=null
@@ -4679,8 +4744,7 @@ function employeeLabels(){
  const occupying=visitTask||taskBoard?.get(m?m.live:taskBoard.lead())
  if(maskDisplays)put(r.id,/^staff-\d+$/.test(occupying?.id)?'#'+occupying.id.slice(6):'')
  const status=occupying?taskBoard.label(occupying):m?m.liveStatus:phaseName(state)
- const task=visitTask?visitTask.title||status:m?(working?(m.live?(m.liveTitle||(m.linked?'本机任务 · 联动':'本机任务 · 只读')):m.task||m.profile.problem):status):
- busy?state.current||state.title||status:status
+ const task=working?(visitTask?.title||(m?m.liveTitle:drink.leadTitle)||status):status
  put(r.provider,label)
  if(tag.dataset.provider!==label)tag.dataset.provider=label
  const model=(visitTask?visitTask.model:m?m.liveModel:state.model)||''
@@ -6536,14 +6600,15 @@ taskBoard=taskPanel(data=>{
  if(last.conversation!==state.conversation)drawRig.resetSeat()
  drink.hasLead=!!state.conversation
  drink.leadId=state.conversation
- drink.leadTitle=state.title||state.current||''
+ drink.leadTitle=deskDuty(state)
  drink.workPhase=state.behavior||'idle'
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=!drink.hasLead||!!meeting
  busy=state.busy??['工作中','停止中'].includes(state.status)
  if(data.local)applyActivity({local:data.local,agents:data.agents})
  sessionArrivals(data)
  updateExecutive()
- if(fixed.provider!==(state.provider||'Codex'))markDesk(fixed,null,state.project||localProject)
+ // Appending a task need not change the seating plan or the active provider.
+ if(drink.hasLead)paintSeatTag(fixed,state)
  const tally=$('#tally'),count=data.count+' / '+data.total
  if(tally.dataset.count!==count)tally.dataset.count=count
  tally.textContent=online?count+' 工作中':'连接中断'
@@ -6553,6 +6618,10 @@ taskBoard=taskPanel(data=>{
   if(!task)continue
   m.behavior=task.behavior
   m.liveStatus=taskBoard.label(task)
+  if(m.reserved?.occupant===m){
+   paintSeatTag(m.reserved,task)
+   m.liveTitle=m.reserved.duty
+  }
   syncConversationDesk(m,task)
  }
  if(meeting)tickMeeting(performance.now())
@@ -6624,7 +6693,7 @@ function patrolDesk(d,ms){
   inspected={screen,original:screen.material,until:ms+2550}
   screen.material=patrolScreen
  }
- const work=t.current||t.title||t.messages?.findLast(m=>m.role==='user')?.text||'等待任务'
+ const work=deskDuty(t)||taskBoard.label(t)
  const latest=t.stream||t.answer||t.messages?.at(-1)?.text||t.log||''
  const name=(taskBoard.who(t)||t.provider)+'  /  '+t.project.name
  const status=[t.number?'#'+t.number:t.ref,t.provider,online?taskBoard.label(t):'离线',t.usage?.total!=null?t.usage.total.toLocaleString(currentLanguage())+' Token':''].filter(Boolean).join('   ·   ')
@@ -6717,6 +6786,7 @@ world=officeWorld({
 })
 // Canvas textures retain the old glyphs until redrawn, even when no task is running.
 window.addEventListener('office-typography',()=>{
+ for(const d of desks)paintSeatTag(d,d.real&&drink.hasLead?state:taskBoard?.get(d.occupant?.live))
  updateExecutive()
  for(const m of staff.team)if(m.live)syncConversationDesk(m,taskBoard.get(m.live))
  reviews.walls()
@@ -7038,7 +7108,8 @@ function createReview(){
  $('#reviewTitle').textContent=current.name
  $('#reviewName').textContent=member?.name||(local&&drink.hasLead?drink.leadName||'陈致远 · Alex':current.name)
  const seats=desks.filter(d=>d.projectKey===current.key&&(d.occupant||d.real&&drink.hasLead))
- $('#reviewLabel').textContent=member?member.provider+'   /   '+member.profile.field:local?(state.provider||'Codex').toUpperCase()+'   /   LOCAL':'STUDIO  0'+(zone+1)+'   /   PROJECT'
+ const owner=member?taskBoard.get(member.live):local&&drink.hasLead?state:null
+ $('#reviewLabel').textContent=owner?[owner.provider,deskDuty(owner)||tr(owner.status||'待命')].join('   /   '):'STUDIO  0'+(zone+1)+'   /   PROJECT'
  $('#reviewStatus').textContent=member?(member.live?(member.linked?'工作会话 · 可控制':'本机任务 · 只读'):'空席')+'\n'+(member.activity||states[member.phase])+'\n'+(member.live?'':(member.task||'').slice(0,200)):local?(state.provider||'Codex')+' · '+(state.status||'连接中'):seats.length+' 个席位　'+seats.filter(d=>d.occupant?.lit).length+' 人在岗'
  $('#privacy').textContent=local?'自动记录最近 24 项，服务重启后清空。文本显示前 6000 字。':'项目共享档案。按 Tab 查看各会话的消息和图片。'
  $('#talkReport').hidden=!member&&!local
