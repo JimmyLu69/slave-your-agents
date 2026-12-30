@@ -13,7 +13,7 @@ function status(){
   }
  }
  summary.textContent=parts.join('  ·  ')
- $('goBoard').disabled=!office
+ $('goBoard').disabled=$('viewResults').disabled=!office
 }
 function render(){
  const list=$('availableTools'),other=$('notFound').querySelector('div')
@@ -56,9 +56,19 @@ function show(){
  if(dialog.open)return
  if(document.pointerLockElement)document.exitPointerLock()
  $('officeMore').open=false
- $('welcomeTitle').textContent=localStorage.officeTour?'接入诊断':'欢迎来到办公室'
- $('connectDetails').open=!!localStorage.officeTour
- $('goBoard').disabled=!office
+ const first=!localStorage.officeTour&&!document.documentElement.classList.contains('recording')&&localStorage.officeRecording!=='1'
+ const paths=dialog.querySelector('.choosePath'),steps=$('startSteps')
+ dialog.classList.toggle('firstVisit',first)
+ if(first){
+  steps.insertBefore($('goBoard'),$('viewResults'))
+  paths.before(steps)
+ }else{
+  paths.append($('goBoard'))
+  paths.after(steps)
+ }
+ $('welcomeTitle').textContent=first?'欢迎来到办公室':'接入诊断'
+ $('connectDetails').open=!first
+ $('goBoard').disabled=$('viewResults').disabled=!office
  dialog.showModal();check()
 }
 // Only the initial focus target uses the legacy shortcut. Once a user
@@ -77,13 +87,18 @@ dialog.addEventListener('keydown',e=>{
 })
 dialog.onclose=()=>{pendingTab=false;localStorage.officeTour='1'}
 $('exitWelcome').onclick=$('enterOffice').onclick=()=>dialog.close()
-$('goBoard').onclick=()=>{dialog.close();office.open()}
+$('goBoard').onclick=()=>{
+ if(dialog.classList.contains('firstVisit'))return firstTask()
+ dialog.close();office.open()
+}
+$('viewResults').onclick=()=>{dialog.close();office.results()}
 $('welcomeLite').onclick=()=>{dialog.close();location.replace('/manage')}
 $('recheck').onclick=()=>check(true)
 $('connectionHelp').onclick=show
 window.addEventListener('office-ready',e=>{
  office=e.detail
  if(pendingTab&&dialog.open)firstTask()
+ $('goBoard').disabled=$('viewResults').disabled=false
  if(data)render()
  else status()
 })

@@ -267,7 +267,7 @@ export function office(projects,available,emit,hooks={}){
    const result=await rpc.call('turn/start',{threadId:thread,input:feedbackInput(id,text)})
    if(running&&state.round===round){turn=result.turn.id;publish()}
   }
-  function start(text,auto=false){
+  function start(text,auto=false,source='start'){
    automatic=auto
    checkpointText=!state.round&&hire.checkpointText||text
    if(running||disposed)throw Error('此会话正在运行或已关闭')
@@ -278,6 +278,7 @@ export function office(projects,available,emit,hooks={}){
    Object.assign(state,{stage:'work',adjustments:0,changed:[],stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now(),
     patch:'',terminal:'',display:'',problem:'',endedAt:null,startRevision:ws.revision})
    hooks.begin?.(state,text)
+   hooks.tools?.record(state.round===1?'run':source,state,text)
    if(worktree)home.running++
    if(!worktree)ws.shared++
    if(worktree||ws.shared===1)ws.files.start()
@@ -336,7 +337,9 @@ export function office(projects,available,emit,hooks={}){
    }
    if(action==='decision'){
     if(worktree&&JSON.parse(text)?.action==='allow')dispatchDesk.verify(worktree)
-    return review.decide(text)
+    const approved=review.decide(text)
+    hooks.tools?.record(approved.action,state,approved.title)
+    return
    }
    if(state.status==='等待确认'&&action!=='stop')throw Error('请先处理审批请求')
    if(action==='close'){
@@ -368,7 +371,7 @@ export function office(projects,available,emit,hooks={}){
     text='继续干活'
    }else if(action!=='steer'||!text)throw Error('请填写追加指令')
    const nudge=()=>{if(action==='continue')state.metrics.nudges=(state.metrics.nudges||0)+1}
-   if(!running){nudge();start(text,auto);return}
+   if(!running){nudge();start(text,auto,action);return}
    if(provider!=='Codex'){
     if(queue.length>=12)throw Error('待执行指令已满')
     nudge();queue.push(text);checkpoint();publish('\n已排队 · '+text+'\n');return
@@ -395,7 +398,13 @@ export function office(projects,available,emit,hooks={}){
   control(id,action,text,round,auto=false){
    const task=tasks.get(id)
    if(!task)throw Error('会话已关闭')
-   return task.control(action,text,round,auto)
+   return task.control(action,text,round,auto).then(result=>{
+    // A turn that just started is already recorded at start(). Retain
+    // in-flight steering, including an instruction added to a queue.
+    if(['stop','dismiss','close'].includes(action)||['steer','continue'].includes(action)&&task.state.round===round)
+     hooks.tools?.record(action,task.state,text)
+    return result
+   })
   },
   // Publish a review only against the delivery it actually belongs to.
   review({id,round,accepted,rolled,reworked}){

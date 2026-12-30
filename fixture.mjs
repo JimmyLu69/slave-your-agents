@@ -57,7 +57,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
   send({method:'item/completed',params:{item:{type:'commandExecution',id:'verify1',command:'node --test',aggregatedOutput:'1 test passed',exitCode:0}}})
  }
  if(s==='error-check')return complete('failed')
- if(s.includes('[office-feedback]')&&params.input[1]?.type==='localImage'){
+ if((s.includes('[office-feedback]')||s.includes('[office-files]'))&&params.input[1]?.type==='localImage'){
   const content=require('node:fs').readFileSync(params.input[1].path)
   if(content.readUInt16BE(0)!==0xffd8)throw Error('invalid annotated jpeg')
   send({method:'item/completed',params:{item:{type:'agentMessage',text:'verified attachment '+content.length+' '+s}}})

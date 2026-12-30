@@ -29,7 +29,7 @@ export function commandMenu(read,scene){
  if(!$('commandButton'))return
  const dialog=popup('commandMenu','快速查找')
  const q=el('input'),list=el('div')
- q.type='search';q.autocomplete='off';q.placeholder=scene?'搜索员工、项目、功能或地点':'搜索员工、项目或功能'
+ q.type='search';q.autocomplete='off';q.placeholder='搜索员工、项目、历史消息或交付文件'
  q.setAttribute('role','combobox');q.setAttribute('aria-label','快速查找')
  q.setAttribute('aria-controls','commandList');q.setAttribute('aria-autocomplete','list')
  list.id='commandList';list.setAttribute('role','listbox')
@@ -37,7 +37,28 @@ export function commandMenu(read,scene){
  close.setAttribute('aria-label','关闭')
  const bar=el('div',null,'findLine')
  bar.append(q,close);dialog.append(bar,list)
- let available=[],matches=[],cursor=0
+ let available=[],matches=[],cursor=0,timer,query
+ function cancel(){
+  clearTimeout(timer)
+  query?.abort();query=null
+ }
+ async function history(value){
+  const request=query=new AbortController()
+  try{
+   const r=await fetch('/desk/find',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({q:value}),signal:request.signal})
+   if(!r.ok)throw Error()
+   const {visibleSeats}=await import('./projects.js')
+   const rows=visibleSeats(await r.json())
+   if(query!==request||!dialog.open||q.value!==value)return
+   const result=rows.map(({id,key,ref,snippet,kind,project,name})=>({
+    title:snippet,type:kind,hint:[tr(({message:'历史消息',delivery:'历史交付',file:'交付文件'})[kind]),project,name].filter(Boolean).join(' / '),
+    run:()=>ref?showProject({key,ref,tab:3}):window.dispatchEvent(new CustomEvent('office-session',{detail:id}))
+   }))
+   draw([...matches,...result],cursor)
+  }catch{
+   if(query===request&&!matches.length)list.replaceChildren(el('p','连接中断 · 重试中'))
+  }
+ }
  function choose(i){
   const item=matches[i]
   if(!item)return
@@ -54,13 +75,22 @@ export function commandMenu(read,scene){
   row.scrollIntoView({block:'nearest'})
  }
  function filter(){
+  cancel()
   const words=fold(q.value).trim().split(/\s+/)
-  matches=available.filter(r=>words.every(w=>r.search.includes(w)))
+  matches=available.filter(r=>(r.type!=='ticket'||q.value.trim())&&words.every(w=>r.search.includes(w)))
   if(q.value.trim()){
    const needle=fold(q.value.trim())
    const rank=r=>r.label===needle?0:r.label.startsWith(needle)?1:r.label.includes(needle)?2:3
    matches.sort((a,b)=>rank(a)-rank(b))
   }
+  draw(matches,0)
+  if(q.value.trim()){
+   const value=q.value
+   timer=setTimeout(()=>history(value),210)
+  }
+ }
+ function draw(rows,selected){
+  matches=rows
   list.replaceChildren(...matches.map((r,i)=>{
    const row=button('',()=>choose(i))
    row.tabIndex=-1;row.id='cmdOption'+i;row.setAttribute('role','option')
@@ -71,7 +101,7 @@ export function commandMenu(read,scene){
   if(!matches.length){
    q.removeAttribute('aria-activedescendant')
    list.append(el('p','没有匹配项'))
-  }else highlight(0)
+  }else highlight(selected)
  }
  function open(){
   if(dialog.open||document.querySelector('dialog[open]'))return
@@ -100,6 +130,14 @@ export function commandMenu(read,scene){
   for(const [key,name] of projects){
    add('project',name,tr('项目'),()=>showProject({key}),key.slice(0,6))
   }
+  // A saved, unassigned ticket exists only on this device.
+  try{
+   const cards=JSON.parse(localStorage.getItem('office-tickets-v1')||'[]')
+   for(const c of cards)if(c?.id&&!c.lane&&projects.has(c.project)&&typeof c.text==='string'){
+    add('ticket',c.text.slice(0,96),tr('待办')+' / '+projects.get(c.project),
+     ()=>showProject({key:c.project,ticket:c.id}),c.text)
+   }
+  }catch{}
   for(const [tab,label] of [[9,'项目时间线'],[10,'任务依赖'],[3,'代码验收'],[2,'自动招聘'],[4,'项目设置']]){
    add('action',tr(label),tr('项目'),()=>showProject({key:$('openProjects').dataset.key,tab}),label)
   }
@@ -112,6 +150,8 @@ export function commandMenu(read,scene){
    ])control(id,text,hotkey)
    for(const {name,go,hint} of scene.destinations())add('place',tr(name),hint||tr('地点'),go,name)
   }
+  for(const [event,title] of [['office-brief','上班简报'],['office-journal','操作记录']])
+   add('action',tr(title),'',()=>window.dispatchEvent(new Event(event)),title)
   control('systemMenu','性能与系统')
   q.value='';q.setAttribute('aria-expanded','true')
   dialog.showModal();filter();q.focus()
@@ -123,7 +163,7 @@ export function commandMenu(read,scene){
   if(e.key==='Enter'){e.preventDefault();choose(cursor)}
   if(e.key==='Escape'){e.preventDefault();dialog.close()}
  }
- dialog.onclose=()=>{q.setAttribute('aria-expanded','false');available=[];matches=[];list.replaceChildren();q.value=''}
+ dialog.onclose=()=>{cancel();q.setAttribute('aria-expanded','false');available=[];matches=[];list.replaceChildren();q.value=''}
  $('commandButton').disabled=false
  $('commandButton').onclick=open
  window.addEventListener('keydown',e=>{
@@ -134,7 +174,7 @@ export function commandMenu(read,scene){
  },true)
 }
 
-export function employeeMenu(board,prepare,show){
+export function employeeMenu(board,prepare,show,scene){
  const dialog=popup('employeeMenu','员工')
  const name=original('h2',''),context=original('p',''),brief=original('p',''),actions=el('div',null,'employeeActions')
  const close=button('×',()=>dialog.close())
@@ -153,37 +193,52 @@ export function employeeMenu(board,prepare,show){
   actions.hidden=true;form.hidden=false;message.focus()
  })
  const stop=button('中断工作',()=>dispatch('stop'))
+ const screen=button('查看屏幕',()=>jump(screen,scene.screen))
+ const assign=button('派单',()=>jump(assign,scene.assign))
+ const recall=button('召回',()=>dispatch('recall'))
+ recall.title='向此会话发送「继续干活」'
+ function jump(control,go){
+  sync()
+  if(control.disabled||!dialog.open)return
+  dialog.close();go(id)
+ }
  view.className='mainAction'
- actions.append(view,more,stop)
  dialog.append(close,context,name,brief,actions,form,note)
  function sync(){
   if(!dialog.open)return
   const t=board.get(id)
+  close.disabled=abort.disabled=sending
   if(!t||stamp(t)!==turn){
    note.textContent='会话已变化，请重新选择。'
-   more.disabled=stop.disabled=send.disabled=true;view.disabled=!t
+   screen.disabled=assign.disabled=recall.disabled=more.disabled=stop.disabled=send.disabled=true;view.disabled=!t||sending
    return
   }
   context.textContent=[t.project.name,t.provider,t.number?'#'+t.number:null,tr(board.label(t))].filter(Boolean).join('  ·  ')
   brief.textContent=(t.current||t.title||t.messages?.findLast(m=>m.role==='user')?.text||'').slice(0,180)
-  more.disabled=!board.canSteer(t)||sending
+  more.disabled=recall.disabled=!board.canSteer(t)||sending
+  screen.disabled=sending
+  assign.disabled=sending||!board.canAssign?.(id)
   stop.disabled=!board.canStop(t)||sending
   send.disabled=more.disabled||!message.value.trim()
-  view.disabled=close.disabled=abort.disabled=sending
+  view.disabled=sending
  }
  function valid(action){
   sync()
-  return !sending&&dialog.open&&!(action==='steer'?more:stop).disabled
+  return !sending&&dialog.open&&!(action==='steer'?more:action==='recall'?recall:stop).disabled
  }
  async function dispatch(action){
   if(!valid(action))return
-  if(action==='steer'){
-   if(!message.value.trim())return message.focus()
+  if(action!=='stop'){
+   if(action==='steer'&&!message.value.trim())return message.focus()
+   if(action==='recall'&&!ask(owner+' · '+tr('向此会话发送「继续干活」')+'?'))return
    if(board.get(id).mode==='background'&&!ask('接续此后台会话？'))return
   }else if(!ask(tr('中断工作')+' · '+owner+'?'))return
   sending=true;sync()
   try{
-   await board.send(action,id,action==='stop'?'':message.value.trim())
+   if(action==='recall'){
+    await board.send('steer',id,'继续干活')
+    scene.recalled(id)
+   }else await board.send(action,id,action==='stop'?'':message.value.trim())
    dialog.close()
   }catch(e){note.textContent=e.message}
   finally{sending=false;sync()}
@@ -192,13 +247,36 @@ export function employeeMenu(board,prepare,show){
  message.oninput=sync
  dialog.oncancel=e=>{if(sending)e.preventDefault()}
  dialog.onclose=()=>{message.value='';brief.textContent='';note.textContent=''}
- return {sync,open(next){
+ // Keep the popover in reach after text wraps, editing, zoom or resizing.
+ let anchor
+ function place(){
+  if(!dialog.open||!anchor)return
+  const {width,height}=dialog.getBoundingClientRect()
+  const left=anchor.x+12+width>innerWidth-10?anchor.x-12-width:anchor.x+12
+  dialog.style.left=Math.max(10,Math.min(left,innerWidth-width-10))+'px'
+  dialog.style.top=Math.max(10,Math.min(anchor.y-20,innerHeight-height-10))+'px'
+ }
+ new ResizeObserver(place).observe(dialog)
+ window.addEventListener('resize',place)
+ dialog.addEventListener('click',e=>{
+  if(!anchor||sending||dialog!==e.target)return
+  const b=dialog.getBoundingClientRect()
+  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dialog.close()
+ })
+ return {sync,open(next,point){
   const t=board.get(next)
   if(!t||dialog.open)return
   if(prepare()===false)return
   id=next;turn=stamp(t);owner=board.who(t)||t.hireName||t.provider
   name.textContent=owner;form.hidden=true;actions.hidden=false;note.textContent=''
-  dialog.showModal();sync();view.focus()
+  anchor=scene&&point
+  dialog.classList.toggle('employeeContext',!!anchor)
+  if(anchor)actions.replaceChildren(view,screen,assign,more,recall,stop)
+  else{
+   dialog.style.left=dialog.style.top=''
+   actions.replaceChildren(view,more,stop)
+  }
+  dialog.showModal();sync();place();view.focus()
  }}
 }
 

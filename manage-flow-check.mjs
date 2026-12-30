@@ -1,0 +1,228 @@
+// Isolated sessions exercise the actual mobile workspace without touching local agents.
+import {identity} from './company.js'
+import assert from 'node:assert/strict'
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {mkdtemp,mkdir,rm} from 'node:fs/promises'
+import {createServer} from 'node:net'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {chromium} from 'playwright-core'
+
+const root=await mkdtemp(join(tmpdir(),'office-manage-flow-'))
+const dirs=['Atlas','Harbor','Motion Studio','Ventura'].map(name=>join(root,name))
+for(const path of dirs)await mkdir(path)
+const free=createServer().listen(0,'127.0.0.1')
+await once(free,'listening')
+const port=free.address().port
+free.close()
+const base='http://127.0.0.1:'+port
+const server=spawn(process.execPath,['fixture.mjs',...dirs.map(p=>'--project='+p)],{
+ env:{...process.env,SYA_PORT:port,SYA_ACTIVITY:'off',SYA_PREVIEWS:'off'},windowsHide:true,stdio:['ignore','pipe','inherit']
+})
+async function api(path,data={}){
+ const res=await fetch(base+(path.startsWith('workflow/')?'/':'/desk/')+path,{method:'POST',headers:{Origin:base,'Content-Type':'text/plain'},body:JSON.stringify(data)})
+ const result=await res.json()
+ assert(res.ok,result.error)
+ return result
+}
+let browser
+try{
+ await once(server.stdout,'data')
+ const [{key:a},{key:b},{key:c},{key:d}]=(await api('snapshot')).projects
+ browser=await chromium.launch({channel:process.env.SYA_BROWSER||'msedge'})
+ const p=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'reduce'})
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ p.setDefaultTimeout(12000)
+ const shot=async name=>{
+  if(process.env.SYA_TEST_SHOTS)await p.screenshot({path:join(process.env.SYA_TEST_SHOTS,'flows-'+name+'.png')})
+ }
+ const box=selector=>p.locator(selector).boundingBox()
+ const fit=async()=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ await p.goto(base+'/manage')
+ await p.waitForSelector('#workspace.firstTask #task')
+
+ const snap=()=>api('snapshot')
+ const run=async(project,text)=>(await api('command',{action:'run',project,text,provider:'Codex'})).id
+ const until=async test=>{
+  for(let i=0;i<180;i++){
+   const data=await snap()
+   if(test(data))return data
+   await new Promise(resolve=>setTimeout(resolve,70))
+  }
+  throw Error('Timed out: '+test)
+ }
+ const check=async id=>{
+  await p.waitForFunction(id=>document.getElementById('view').dataset.current===id,id)
+ }
+ assert.equal(await p.locator('#dispatch textarea:visible').count(),1)
+ assert(!await p.isVisible('#send'))
+ await p.fill('#task','检查移动端的布局')
+ const chooser=p.waitForEvent('filechooser')
+ await p.click('#dispatch .attachPick')
+ await (await chooser).setFiles({name:'scope.md',mimeType:'text/markdown',buffer:Buffer.from('Atlas only')})
+ await p.waitForSelector('#dispatch .fileStrip button')
+ await p.click('#makeTeam')
+ assert.match(await p.innerText('#info'),/单个 Agent/)
+ await p.selectOption('#project',b)
+ assert.equal(await p.inputValue('#task'),'')
+ assert.equal(await p.innerText('#startJob bdi'),'Harbor')
+ assert(!await p.isVisible('#dispatch .fileStrip'))
+ await p.fill('#task','检查注册流程')
+ await p.selectOption('#project',a)
+ assert.equal(await p.inputValue('#task'),'检查移动端的布局')
+ assert.match(await p.innerText('#dispatch .fileStrip'),/scope\.md/)
+ assert.match(await p.innerText('#dispatchTo'),/Atlas · Codex/)
+ assert.equal(await p.innerText('#startJob bdi'),'Atlas')
+ await shot('dispatch')
+ await p.selectOption('#project',b)
+ assert.equal(await p.inputValue('#task'),'检查注册流程')
+ await p.click('#startJob')
+ await p.waitForSelector('#view[data-kind=review]')
+ const harbor=await p.getAttribute('#view','data-current')
+ assert.equal((await snap()).tasks.find(t=>t.id===harbor).key,b)
+ console.log('PASS 01 / 04 one composer, manual project drafts and attachment isolation, explicit dispatch destination')
+ const worker=await run(a,'long')
+ await p.waitForSelector('#people [data-id="'+worker+'"]')
+ await p.click('#extraFilters')
+ await p.click('[data-status=work]')
+ await check(worker)
+ await p.fill('#more','保留这个收件人')
+ await api('command',{action:'stop',id:worker,ref:1})
+ await p.waitForSelector('#view[data-kind=issue]')
+ await p.fill('#find','Harbor')
+ await p.waitForSelector('#lockedRecipient')
+ assert.equal(await p.inputValue('#more'),'保留这个收件人')
+ assert.match(await p.innerText('#receiver'),/Atlas/)
+ await shot('locked')
+ await p.click('#filters [data-status=all]')
+ await p.click('#people [data-id="'+harbor+'"]')
+ await check(harbor)
+ assert.equal(await p.inputValue('#more'),'')
+ await p.fill('#find','')
+ await p.click('#people [data-id="'+worker+'"]')
+ await check(worker)
+ assert.equal(await p.inputValue('#more'),'保留这个收件人')
+ await p.click('#send .ink')
+ await p.waitForSelector('#view[data-kind=review]')
+ assert.match((await snap()).tasks.find(t=>t.id===worker).text,/保留这个收件人/)
+ console.log('PASS 02 / 09 recipient survives status, search and filter changes until an explicit switch')
+ const old=await run(c,'approval-check')
+ await until(s=>s.tasks.find(t=>t.id===old)?.approvals?.length===1)
+ const second=await run(a,'修复登录页的移动端布局')
+ await until(s=>s.tasks.find(t=>t.id===second)?.approvals?.length===1)
+ await p.reload()
+ await p.click('#filters [data-status=pending]')
+ await check(old)
+ assert.match(await p.innerText('#approvalProgress'),/2/)
+ await p.click('#approvalProgress button')
+ await check(second)
+ await shot('remaining')
+ p.once('dialog',d=>d.dismiss())
+ await p.click('.review button.ink')
+ assert.equal((await snap()).tasks.find(t=>t.id===second).approvals.length,1)
+ p.once('dialog',d=>d.accept())
+ await p.click('.review button.ink')
+ await check(old)
+ assert.match(await p.innerText('#approvalProgress'),/1/)
+ p.once('dialog',d=>d.accept())
+ await p.click('.review button:not(.ink)')
+ await p.waitForSelector('#approvalProgress',{state:'hidden'})
+ const decisions=await until(s=>s.tasks.filter(t=>[old,second].includes(t.id)).every(t=>!t.busy))
+ assert.equal(decisions.tasks.find(t=>t.id===second).text,'decision accept')
+ assert.equal(decisions.tasks.find(t=>t.id===old).text,'decision decline')
+ console.log('PASS 05 confirmed decisions, manual next, automatic advance and remaining count')
+ const seats=[]
+ for(const project of [a,b,c,d])seats.push([project,await Promise.all([run(project,'整理变更记录'),run(project,'核对交付标准')])])
+ for(const text of ['对照设计稿','收集前端测试结果','分析构建日志','补充交互说明','检查多人协作','归档验收记录'])await run(a,text)
+ const ready=await until(s=>s.tasks.every(t=>t.status==='已完成'))
+ await p.setViewportSize({width:1280,height:810})
+ await p.reload()
+ await p.selectOption('#scope',a)
+ await p.click('#openProjects')
+ const panel=p.locator('#prCenter')
+ const reviews=panel.locator('article[data-report]')
+ await reviews.last().waitFor()
+ const last=reviews.filter({hasText:'保留这个收件人'}).first()
+ const ref=await last.getAttribute('data-report')
+ await last.getByText('查看交付',{exact:true}).scrollIntoViewIfNeeded()
+ const top=()=>p.evaluate(()=>document.querySelector('#prCenter>section').scrollTop)
+ const y=await top()
+ await shot('board')
+ assert(y>0)
+ await last.getByText('查看交付',{exact:true}).click()
+ await panel.locator('#prRevision').waitFor()
+ assert.equal(await p.inputValue('#prReview'),ref)
+ await p.fill('#prRevision','保留返工意见')
+ const prev=panel.getByRole('button',{name:'上一份',exact:true})
+ const next=panel.getByRole('button',{name:'下一份',exact:true})
+ assert(await next.isEnabled())
+ await prev.click()
+ await p.waitForFunction(ref=>document.querySelector('#prRevision')&&document.querySelector('#prReview').value!==ref,ref)
+ assert.equal(await p.inputValue('#prRevision'),'')
+ await next.click()
+ await p.waitForFunction(ref=>document.querySelector('#prRevision')&&document.querySelector('#prReview').value===ref,ref)
+ assert.equal(await p.inputValue('#prRevision'),'保留返工意见')
+ for(const width of [1280,390,320]){
+  await p.setViewportSize({width,height:730})
+  await fit()
+  const bar=await box('#prCenter .prReviewActions')
+  await panel.locator('#prRevision').scrollIntoViewIfNeeded()
+  assert.equal((await box('#prCenter .prReviewActions')).y,bar.y)
+  assert(await panel.evaluate(n=>n.scrollWidth<=n.clientWidth+1))
+  await shot('review-'+width)
+ }
+ await p.setViewportSize({width:1280,height:810})
+ await panel.getByRole('button',{name:'打开会话',exact:true}).click()
+ await p.waitForSelector('#returnToProject')
+ await p.keyboard.press('Escape')
+ await panel.locator('#prRevision').waitFor()
+ assert.equal(await p.inputValue('#prRevision'),'保留返工意见')
+ await p.keyboard.press('Escape')
+ await reviews.last().waitFor()
+ assert(Math.abs(await top()-y)<3)
+ await p.keyboard.press('Escape')
+ await panel.waitFor({state:'hidden'})
+ console.log('PASS 03 / 06 / 11 back to board position, review round navigation, pinned actions and revision draft isolation')
+ const goals=['打包发布说明','更新设计说明','复核提交记录','核对问题清单']
+ const jobs=await Promise.all(seats.map(([key,ids],i)=>api('workflow/start',{mode:'chain',goal:goals[i]+' OFFLINE_PIPELINE_OK',refs:ids.map(id=>{
+  const t=ready.tasks.find(t=>t.id===id)
+  return identity({...t,round:t.ref,project:{key}})
+ })})))
+ assert(jobs.every(j=>j.running))
+ const dispatch=async action=>{
+  const {stamp}=(await api('projects',{key:a,view:'dispatch'})).dispatch
+  return api('dispatch',{key:a,action,stamp})
+ }
+ await dispatch('pause')
+ await until(s=>s.flows.every(f=>f.paused&&f.lines[0].state==='已完成'))
+ await p.reload()
+ await p.click('#queue>details>summary')
+ await p.waitForFunction(()=>document.querySelectorAll('#queue details details').length===4)
+ assert.match(await p.innerText('#queue'),/全公司已暂停派单/)
+ await shot('paused')
+ await dispatch('resume')
+ await until(s=>s.flows.filter(f=>f.running&&f.lines.length===2).length===4)
+ await p.reload()
+ await p.click('#queue>details>summary')
+ const rows=p.locator('#queue details details')
+ assert.equal(await rows.count(),4)
+ await rows.first().locator('summary').click()
+ const name=await rows.first().getAttribute('data-flow')
+ const active=jobs.find(j=>j.id===name)
+ await shot('collaboration')
+ await p.selectOption('#scope',active.key)
+ assert.equal(await rows.count(),1)
+ assert(await rows.first().evaluate(n=>n.open))
+ const source=(await snap()).flows.find(f=>f.id===name).lines[1].id
+ await rows.first().getByRole('button').last().click()
+ await check(source)
+ assert(!await p.locator('#queue>details').evaluate(n=>n.open))
+ assert.deepEqual(errors,[])
+ console.log('PASS 16 four concurrent workflow summaries, paused handoffs, live stages, project filter and owner handoff')
+}finally{
+ await browser?.close()
+ server.kill()
+ await rm(root,{recursive:true,force:true,maxRetries:5})
+}

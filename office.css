@@ -1430,3 +1430,52 @@ html:not(.simpleHud) :is(.brief,#pendingEntry),.simpleHud #guide #attention:not(
 #safeTeam>div{padding:9px 0;font-size:14px}
 #safeTeam small{margin-inline-start:auto;color:#64646b}
 #safeTeam b{font-weight:500}
+
+/* Fade the chrome only. Context, pending approvals and feedback stay legible. */
+body.hudQuiet :is(#identity,#place,#staffCount,#employeeLabels .far,#keysHelp):not(:focus-within),
+body.hudQuiet #guide:not(:focus-within,:has(#attention:not([hidden]),#returnMeeting:not([hidden]))),
+body.hudQuiet #statusTools #state:not(:focus-within){opacity:0;visibility:hidden}
+@media(prefers-reduced-motion:no-preference){
+ body.hudQuiet :is(#identity,#place,#staffCount,#employeeLabels .far,#keysHelp,#guide,#state){transition:opacity .65s ease-out,visibility 0s .65s}
+}
+@media(pointer:fine) and (min-width:850px){
+ #prompt[data-menu]:after{content:attr(data-menu);margin-inline-start:16px;color:#ffffffcb}
+}
+dialog.actionPanel#employeeMenu.employeeContext{
+ inset:auto;margin:0;padding:20px;width:min(344px,100vw - 24px);max-height:min(86dvh,100dvh - 24px);border-radius:18px
+}
+dialog.actionPanel#employeeMenu.employeeContext::backdrop{background:#18181c26;backdrop-filter:none}
+#employeeMenu.employeeContext h2{font-size:21px;margin:4px 0}
+#employeeMenu.employeeContext .employeeClose{top:12px;inset-inline-end:12px}
+#employeeMenu.employeeContext p:nth-of-type(2){display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;color:var(--muted)}
+#employeeMenu.employeeContext .employeeActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:16px}
+#employeeMenu.employeeContext .employeeActions button{padding:9px 7px;overflow-wrap:anywhere;min-height:40px}
+#employeeMenu.employeeContext .employeeActions button:last-child{color:var(--red,#a34233)}
+/* Reuse the live diagnostics and workspace paths after the first visit. */
+#welcome:not(.firstVisit) .firstOnly,#welcome.firstVisit #goBoard>:not(.firstOnly,:last-child){display:none}
+#welcome.firstVisit #startSteps{margin:14px 0 0;counter-reset:welcome-step}
+#welcome.firstVisit #startSteps>button,
+#welcome.firstVisit #connectDetails>summary{
+ display:grid;grid-template-columns:25px minmax(0,1fr) auto;align-items:center;gap:0 10px;min-height:54px;padding:8px 6px;
+ width:100%;counter-increment:welcome-step;border:none;background:none;text-align:start;color:var(--ink);font:400 13px/1.45 var(--sans);cursor:pointer
+}
+#welcome.firstVisit #startSteps button:disabled{cursor:default}
+#welcome.firstVisit #startSteps>button:enabled:hover,#welcome.firstVisit #connectDetails>summary:hover{background:var(--mist);border-radius:12px}
+#welcome.firstVisit #startSteps>button:before,#welcome.firstVisit #connectDetails>summary:before{
+ content:counter(welcome-step);display:grid;place-items:center;grid-area:1/1/3/2;background:var(--mist);border-radius:50%;width:24px;height:24px;color:var(--ink);font-weight:600
+}
+#welcome.firstVisit #startSteps b{grid-area:1/2;font-size:15px;font-weight:580}
+#welcome.firstVisit #startSteps #goBoard>span.firstOnly,
+#welcome.firstVisit #startSteps #viewResults>span,#welcome.firstVisit #systemCheck{grid-area:2/2;color:var(--muted);overflow-wrap:anywhere}
+#welcome.firstVisit #startSteps .ico:last-child,#welcome.firstVisit #connectDetails>summary span:last-child{grid-area:1/3/3/4;width:18px;max-width:none;color:var(--muted)}
+#welcome.firstVisit #connectDetails>summary span:last-child{font-size:0}
+#welcome.firstVisit #connectDetails>summary span:last-child:after{display:block;margin:0 auto}
+:root[dir=rtl] #welcome.firstVisit #startSteps .ico:last-child{transform:scaleX(-1)}
+#welcome.firstVisit .choosePath{margin:15px 0 0}
+#welcome.firstVisit #enterOffice{min-height:60px;padding-block:11px}
+#welcome.firstVisit .liveTip{margin:10px 0 0}
+@media(max-height:660px){
+ #welcome.firstVisit section{padding-top:8px}
+ #welcome.firstVisit #startSteps,#welcome.firstVisit .choosePath{margin-top:8px}
+ #welcome.firstVisit #startSteps>button,#welcome.firstVisit #startSteps #connectDetails>summary{padding-block:5px}
+}

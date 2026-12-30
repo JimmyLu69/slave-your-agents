@@ -3707,7 +3707,12 @@ $('#frameRate').onclick=()=>{
  localStorage.officeFrameRate=frameMode
  updateRate()
 }
-const wakeScene=()=>pacer.wake(performance.now())
+let lastInput=performance.now(),hudQuiet=false
+const wakeScene=()=>{
+ lastInput=performance.now()
+ if(hudQuiet){hudQuiet=false;document.body.classList.remove('hudQuiet')}
+ pacer.wake(lastInput)
+}
 for(const name of ['pointerdown','pointermove','wheel','keydown','keyup','focus']){
  window.addEventListener(name,wakeScene,{capture:true,passive:true})
 }
@@ -3873,6 +3878,12 @@ onkeydown=e=>{
  if($('#review').open)return reviews.keydown(e)
  if(projectDialog.open||$('#playback').open||$('#nativeGame').open)return
  if($('#projectsPanel').open)return
+ if(e.key==='Escape'&&!drawer.hidden&&!document.querySelector('dialog[open]')){
+  if(e.isComposing)return
+  e.preventDefault()
+  if(!e.repeat){openPanel(false);taskBoard?.back?.()}
+  return
+ }
  if(drawer.hidden&&tour.hidden&&!drink.stationView&&!document.querySelector('dialog[open]')){
   if(exitShot?.started&&!staff.exits.some(e=>e.id===exitShot.id))exitShot=null
   if(exitShot){if(e.key==='Escape')exitShot=null;return}
@@ -4011,7 +4022,9 @@ onkeydown=e=>{
  keys.add(e.code)
 }
 onkeyup=e=>{keys.delete(e.code);if(e.code==="Space")pressed=false}
+let employeePress=null
 function releaseControls(){
+ employeePress=null
  if(attack?.id===4&&!attack.done)stow()
  finishLook();pressed=pending=false;keys.clear();orbitDrag=drag=aimHeld=false
 }
@@ -4034,7 +4047,15 @@ function capturePointer(e){
  try{canvas.setPointerCapture(e.pointerId)}catch(err){if(!['InvalidStateError','NotFoundError'].includes(err.name))throw err}
 }
 canvas.onpointerdown=e=>{
+ employeePress=null
  if(transit||exitShot)return
+ // Wait for release so dragging to look around still works over an employee.
+ if(e.button===2&&!maskDisplays&&!uiActive()&&!drink.gear&&!drink.look&&!drink.kind&&!props.carried){
+  const locked=document.pointerLockElement===canvas||freeMouse
+  const x=locked?innerWidth/2:e.clientX,y=locked?innerHeight/2:e.clientY
+  const id=badges.pick(x,y)
+  if(id)employeePress={x,y,id,pointer:e.pointerId,travel:0}
+ }
  if(e.button===0&&!uiActive()&&!drink.gear&&target?.desk&&target.screenId){
   const d=target.desk,r=canvas.getBoundingClientRect(),ray=new T.Raycaster()
   ray.setFromCamera(document.pointerLockElement===canvas?{x:0,y:0}:{x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},cam)
@@ -4081,8 +4102,14 @@ canvas.onpointerdown=e=>{
  attackStart();pressed=true;return
  }
  orbitDrag=drink.third&&(e.button===1||!drink.gear&&(e.button===2||!!drink.action||!!drink.kind));capturePointer(e);drag=true}
-canvas.onpointerup=canvas.onpointercancel=()=>{drag=false;pressed=false;aimHeld=false}
+canvas.onpointerup=canvas.onpointercancel=e=>{
+ drag=false;pressed=false;aimHeld=false
+ const p=employeePress
+ employeePress=null
+ if(p&&p.pointer===e.pointerId&&e.type==='pointerup'&&e.button===2&&!drink.gear&&!uiActive()&&badges.pick(p.x,p.y)===p.id)quickEmployee.open(p.id,p)
+}
 canvas.onpointermove=e=>{
+ if(employeePress&&(employeePress.travel+=Math.hypot(e.movementX,e.movementY))>6)employeePress=null
  if(drink.look&&keys.has('KeyH')&&!e.buttons){
  if(document.pointerLockElement===canvas){drink.look.x=T.MathUtils.clamp(drink.look.x+e.movementX*.004,-.45,.45);drink.look.y=T.MathUtils.clamp(drink.look.y+e.movementY*.004,-.29,.29);return}
  const p=drink.look
@@ -4667,7 +4694,47 @@ function employeeLabels(){
  }
  for(const r of rows)if(r.tag.hidden===r.draw)r.tag.hidden=!r.draw
  }
- return {draw,cycle(){
+ // Hit-test the animated skeleton and visible labels only on right-click.
+ // A visitor can borrow another rig, so use the live session, never the chair.
+ function pick(x,y){
+  const view=drink.camera||cam,b=canvas.getBoundingClientRect(),cast=new T.Raycaster()
+  cast.setFromCamera({x:(x-b.left)*2/b.width-1,y:1-(y-b.top)*2/b.height},view)
+  const ray=cast.ray,o=ray.origin,start=new T.Vector3(),end=new T.Vector3(),hit=new T.Vector3()
+  let depth=16,id=''
+  for(const r of rows){
+   const {m,actor,head,tag}=r
+   if(!actor.visible||!head||m?.place?.kind==='wc'&&m.use>0)continue
+   const key=m?(m.visitorTask?.id||m.live):drink.hasLead&&taskBoard.lead()
+   if(!key||!taskBoard.get(key))continue
+   if(!host.hidden&&!tag.hidden){
+    const box=tag.getBoundingClientRect()
+    if(x>=box.left&&x<box.right&&y>=box.top&&y<box.bottom)return key
+   }
+   start.setFromMatrixPosition(head.matrixWorld)
+   if(start.distanceToSquared(o)>17*17||ray.distanceSqToPoint(start)>3.5)continue
+   if(!r.bones){
+    const bone=k=>m?.joints[k]||actor.getObjectByName(k)||actor.getObjectByName('mixamorig'+k)
+    r.bones=[[head,bone('Hips'),.195]]
+    for(const side of ['Left','Right']){
+     const joint=k=>bone(side+k)
+     r.bones.push([joint('UpLeg'),joint('Leg'),.12],[joint('Leg'),joint('Foot'),.09],
+      [joint('Arm'),joint('ForeArm'),.09],[joint('ForeArm'),joint('Hand'),.08])
+    }
+   }
+   for(const [a,z,radius] of r.bones){
+    if(!a||!z)continue
+    start.setFromMatrixPosition(a.matrixWorld)
+    end.setFromMatrixPosition(z.matrixWorld)
+    if(a===head)start.y+=.10
+    if(ray.distanceSqToSegment(start,end,hit)>radius*radius)continue
+    const d=hit.distanceTo(o)
+    if(d<.25||d>=depth||nearTrace(o,ray.direction,d-.16,1.56,true))continue
+    depth=d;id=key
+   }
+  }
+  return id
+ }
+ return {draw,pick,cycle(){
  mode=(mode+1)%3
  localStorage.staffBadgeMode=mode
  say('员工标识 · '+modeNames[mode]+'　N 切换')
@@ -5009,16 +5076,18 @@ $('#urge').onclick=urge
 // Bind once at impact. Never route to the selected chat or a replacement occupant.
 const safeHits=maskDisplays?()=>true:hitSafety(say)
 const recalls=new Map()
+function returnToDesk(m){
+ if(!m)return drawRig.recall()
+ m.recalled=true
+ staff.work(m,m.task||m.pausedTask||m.liveTitle||m.profile.problem)
+}
 async function recallWorker(m){
  const id=m?m.live:taskBoard.lead(),name=m?.name||drink.leadName||'Alex'
  const key=id||m||drawRig.actor,now=performance.now()
  if(now-(recalls.get(key)??-Infinity)<1800)return
  for(const [k,at] of recalls)if(now-at>=1800)recalls.delete(k)
  recalls.set(key,now)
- if(m){
-    m.recalled=true
-  staff.work(m,m.task||m.pausedTask||m.liveTitle||m.profile.problem)
- }else drawRig.recall()
+ returnToDesk(m)
  if(safeHits())return say('防误操作已开启，命中不会发送指令。')
  if(!id)return say(name+' · 没有绑定会话')
  const t=taskBoard.get(id)
@@ -6101,6 +6170,9 @@ function frame(ms){
  const reading=!!document.querySelector('dialog[open]')||!drawer.hidden||!tour.hidden
  const playing=keys.size||pressed||pending||aimHeld||attack||drink.reload||drink.air||drink.stairs||drink.elapsed||transit||exitShot
  if(!pacer.due(ms,frameMode,document.hasFocus(),playing,reading&&!transit&&!deskDialog.open))return
+ if(playing||reading||drag||drink.stationView||popups.some(p=>p.open))lastInput=ms
+ const quiet=ms-lastInput>5500
+ if(hudQuiet!==quiet)document.body.classList.toggle('hudQuiet',hudQuiet=quiet)
  if(autoQuality){
   const step=governor.sample(ms,quality,pacer.capped||!!transit||reading)
   if(step){
@@ -6263,6 +6335,12 @@ function frame(ms){
  if(target===rackSpot)target.name=drink.gear?'归还 '+drink.gear.name+'  ·  1–5 换取':'拿取 '+gearNames[chosen]+'  ·  1–5 选择'
  const facility=deviceOf(target)
  const occupying=facility?.occupant?.name||(leadOn(facility)?drink.leadName||'Alex':'')
+ const menuHint=!maskDisplays&&!drink.gear&&!drink.look&&(target?.employee?.live||target?.name==='Alex'&&drink.hasLead)
+ const affordance=$('#prompt')
+ if(menuHint){
+  const tip=tr('右键查看操作')
+  if(affordance.dataset.menu!==tip)affordance.dataset.menu=tip
+ }else if(affordance.hasAttribute('data-menu'))delete affordance.dataset.menu
  if(target)$('#prompt').lastChild.textContent='　'+(pendingUse?'正在让出位置…':occupying?'优先使用 · '+(target.machine?.name||target.name)+'　/　'+occupying+' 让位':target.name==='Alex'?(drink.hasLead?'与'+(drink.leadName||'陈致远 · Alex')+' 对话　/　I 查验':'打开工作台　/　I 查验'):target.name)
  // Keep transient action feedback and nearby affordances, but omit passive HUD tips.
  let hint=''
@@ -6691,6 +6769,7 @@ window.addEventListener('office-session',e=>{
  const t=taskBoard.get(e.detail)
  if(!t)return say('会话已离线')
  openPanel(true);taskBoard.select(t.id)
+ if(e.returnToProject)taskBoard.setBack?.('项目',e.returnToProject)
 })
 window.addEventListener('project-trip',e=>{
  if(!drawer.hidden)openPanel(false)
@@ -6722,7 +6801,15 @@ function releaseForMenu(){
 }
 window.addEventListener('office-cards',()=>queueMicrotask(updateExecutive))
 window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')queueMicrotask(updateExecutive)})
-const quickEmployee=maskDisplays?{open:showTeam,sync(){}}:employeeMenu(taskBoard,releaseForMenu,id=>{taskBoard.select(id);openPanel(true)})
+const quickEmployee=maskDisplays?{open:showTeam,sync(){}}:employeeMenu(taskBoard,releaseForMenu,id=>{taskBoard.select(id);openPanel(true)},{
+ screen:id=>toolsUI.watchDesk(id),
+ assign(id){openPanel(true);taskBoard.assign(id)},
+ recalled(id){
+  const seat=currentSeats().find(s=>s.id===id)
+  if(seat)returnToDesk(seat.m)
+  say('「继续干活」已发送')
+ }
+})
 if(!maskDisplays)commandMenu(()=>({
  projects:taskBoard.projects(),
  tasks:taskBoard.all().map(t=>({id:t.id,provider:t.provider,model:t.model,number:t.number,project:t.project.name,
@@ -6753,7 +6840,7 @@ const restoreScene=maskDisplays?()=>{}:sceneMemory(taskBoard,()=>{
  cam.rotation.set(pitch,yaw,0,'YXZ')
  target=null;positionUpdate=nextShadow=0
 })
-window.dispatchEvent(new CustomEvent('office-ready',{detail:{projects:{people:peopleUI,tools:toolsUI},all:taskBoard.all,open(fresh){if(fresh)taskBoard.select();openPanel(true)}}}))
+window.dispatchEvent(new CustomEvent('office-ready',{detail:{projects:{people:peopleUI,tools:toolsUI},all:taskBoard.all,results(){if(!maskDisplays)managerUI.open('deliveries')},open(fresh){if(fresh)taskBoard.select();openPanel(true)}}}))
 // A dossier is scoped to a project identity, never a seat number.
 function createReview(){
  const dialog=$('#review'),playback=$('#playback'),wallSelection=new Map(),pins=new Map()

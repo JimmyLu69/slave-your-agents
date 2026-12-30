@@ -8,6 +8,7 @@ import {dayKey} from './company.js'
 import {dependencies} from './dependencies.mjs'
 import {dispatchDesk as createDispatchDesk} from './dispatch-desk.mjs'
 import {visibleText} from './conversation.mjs'
+import {deskTools} from './desk-tools.mjs'
 
 export function category(text){
  for(const [k,re] of [
@@ -49,6 +50,7 @@ export function operations({projects,available,fixture,home=homedir()}){
  for(const {key} of projects)register(key)
  // Baseline discovered sessions. Only a terminal transition actually observed here counts.
  const external=new Map(),observedReports=new Map()
+ const tools=deskTools(reports,projects,external)
  function observe(data){
   const seen=new Set()
   for(const t of data.agents){
@@ -62,7 +64,7 @@ export function operations({projects,available,fixture,home=homedir()}){
    const active=t.busy||t.status==='等待确认'
    const at=Date.now()
    const prompt=t.messages?.findLast(m=>m.role==='user')?.text||t.current||t.title||''
-   const next={key,status:t.status,active,usage:{...t.usage},at:prev?.active?prev.at:at,skill:prompt?category(prompt):prev?.skill||'综合任务'}
+   const next={key,provider:t.provider,project:t.project.name,status:t.status,active,usage:{...t.usage},at:prev?.active?prev.at:at,skill:prompt?category(prompt):prev?.skill||'综合任务'}
    if(prev?.active&&prev.key===key)next.usage=prev.usage
    external.set(t.id,next)
    if(!prev||prev.key!==key)continue
@@ -288,6 +290,7 @@ export function operations({projects,available,fixture,home=homedir()}){
    review.undo({id:r.id,round:r.round,key:data.file,project:key},r.worktree?.path||ws.project.cwd)
    r.accepted=false;r.rolled=true
   }else throw Error('不支持的项目操作')
+  tools.record(data.action==='accept'&&!r.accepted?'unaccept':data.action,r,r.title)
   manager.review?.(r)
   steps.check()
   return {ok:true}
@@ -317,5 +320,5 @@ export function operations({projects,available,fixture,home=homedir()}){
   throw Error('不支持的派单操作')
  }
  function resume(){manager.drain();steps.check()}
- return {away:(tasks,since,until)=>awayReport(ledgers,tasks,since,until),dispatchDesk,dispatch,resume,begin,measured,report,finish,observe,closed:steps.check,record:review.record,action,snapshot,init(m,alert){manager=m;notify=alert},busy:()=>reserved.size>0||steps.busy()||!!dispatchDesk.preparing}
+ return {tools,away:(tasks,since,until)=>awayReport(ledgers,tasks,since,until),dispatchDesk,dispatch,resume,begin,measured,report,finish,observe,closed:steps.check,record:review.record,action,snapshot,init(m,alert){manager=m;notify=alert},busy:()=>reserved.size>0||steps.busy()||!!dispatchDesk.preparing}
 }

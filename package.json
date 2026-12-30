@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",
+    "test:flow": "node workbench-flow-check.mjs && node manage-flow-check.mjs && node desk-tools-check.mjs && node interactions-check.mjs",
     "test:dispatch": "node dispatch-check.mjs",
     "test:focus": "node focus-check.mjs",
     "test:layout": "node layout-check.mjs && node manage-layout-check.mjs && node hud-layout-check.mjs",

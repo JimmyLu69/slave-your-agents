@@ -41,6 +41,7 @@ export function approvals(state,publish){
   waiting.delete(choice.key)
   item.resolve(choice.action==='allow')
   sync()
+  return {action:choice.action,title:item.view.title}
  }
  function clear(){
   const list=[...waiting.values()]

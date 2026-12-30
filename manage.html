@@ -20,6 +20,8 @@
   <button id="recording" title="录屏模式 · 只读">录屏模式</button>
 <button id="readDigest" hidden>离开期间</button>
   <button id="commandButton" disabled aria-label="快速查找" title="快速查找 · Ctrl K"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg></button>
+  <button data-office-brief hidden title="上班简报"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18m-14 4h6m-6 3h9"/></svg><span class="srOnly">上班简报</span></button>
+  <button data-office-journal hidden title="操作记录"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8m7-11v5l3 2"/></svg><span class="srOnly">操作记录</span></button>
   <button id="systemMenu" title="性能与系统"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg><span class="srOnly">性能与系统</span></button>
   <button id="fullMode"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>进入 3D</button>
  </nav>
@@ -45,18 +47,20 @@
  <div class="panes">
   <aside><div class="searchBox"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="find" type="search" placeholder="查找项目、员工或任务" aria-label="查找项目、员工或任务"></div><div id="people"></div></aside>
   <article id="view" hidden>
+   <button type="button" id="returnToProject" hidden>‹ <span>项目</span></button>
+   <div id="lockedRecipient" hidden><span>已保留原收件人</span><button type="button">查看全部会话</button></div>
    <div id="detail"></div>
    <div id="actions"></div>
    <form id="send" hidden><textarea id="more" maxlength="10000" placeholder="追加指令…" aria-label="发送到当前会话" required></textarea><div class="submitRow"><small id="receiver"></small><button class="ink">发送指令</button></div></form>
   </article>
   <article id="create" hidden>
    <div class="createTitle"><h2>派发新任务</h2><button type="button" id="cancelCreate" hidden>返回会话</button></div>
-   <p class="formHelp">选择一个 Agent，发送后会新建一条会话。</p>
    <form id="dispatch">
+    <textarea id="task" aria-label="任务" placeholder="说明目标、范围和验收标准" required maxlength="10000"></textarea>
     <div class="fields"><label>工作项目<select id="project" required></select></label>
     <label>执行 Agent<select id="provider" required></select></label></div>
-    <label>任务<textarea id="task" placeholder="说明目标、范围和验收标准" required maxlength="10000"></textarea></label>
-    <p id="hint"></p><div class="submitRow"><button class="ink" id="startJob">确认派发</button><button hidden id="makeTeam" type="button">交给多人协作 →</button></div>
+    <small id="dispatchTo"></small>
+    <p id="hint"></p><div class="submitRow"><button class="ink" id="startJob" aria-label="确认派发" aria-describedby="dispatchTo"><span>确认派发</span><bdi translate="no"></bdi></button><button hidden id="makeTeam" type="button">交给多人协作 →</button></div>
    </form>
   </article>
   <article id="empty" hidden><h2>没有匹配的会话</h2><p>调整项目、状态或搜索关键词。</p><button id="resetFilters">查看全部会话</button></article>

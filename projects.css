@@ -113,8 +113,18 @@
   padding:14px var(--pad) 34px;min-height:0;scrollbar-width:thin;scroll-padding:16px;
 }
 #prCenter>section>.prLine:first-child{margin-block-start:0}
+#prCenter>.prFoot{grid-column:2;grid-row:3;background:var(--paper)}
+#prCenter .prReviewActions,#prCenter .prReviewActions>div{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap
+}
+#prCenter .prReviewActions{justify-content:space-between;padding:12px var(--pad);box-shadow:0 -8px 18px #1d1d1f06}
+#prCenter .prReviewActions:empty,#prCenter .prReviewActions>div:empty{display:none}
+#prCenter .prReviewNav button{background:none;box-shadow:none;color:var(--accent)}
+#prCenter .prReviewNav button:disabled{color:var(--muted);opacity:.56}
+#prCenter .prReviewNav button:hover:enabled{background:var(--mist)}
+#prCenter .prReviewDecisions{margin-inline-start:auto}
 #prCenter output{
-  grid-column:2;grid-row:3;display:block;padding:10px var(--pad) 15px;max-height:19dvh;
+  display:block;padding:10px var(--pad) 15px;max-height:19dvh;
   overflow:auto;background:var(--mist);color:var(--ink);font-weight:500;
 }
 #prCenter output:empty,#prCenter .prLine:empty{display:none}
@@ -268,7 +278,9 @@
   #prCenter .prTabs button{min-height:36px;padding:7px 10px}
   #prCenter .prTabs button::before{display:none}
   #prCenter>section{grid-row:3;grid-column:1;padding-block-start:18px}
-  #prCenter output{grid-column:1;grid-row:4}
+  #prCenter>.prFoot{grid-column:1;grid-row:4}
+  #prCenter .prReviewActions{padding-block:8px}
+  #prCenter .prReviewActions button{padding-inline:10px}
   #prCenter :is(.prMetrics,.prFields){grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:570px){
@@ -292,6 +304,11 @@
   #prCenter .prEmpty{padding:0}
   #prCenter .prLane button{min-height:36px}
   #prCenter #prReview{max-inline-size:100%}
+  #prCenter .prReviewActions>div{width:100%;justify-content:space-between}
+  #prCenter .prReviewActions{gap:2px}
+  #prCenter .prReviewNav{flex-wrap:nowrap!important}
+  #prCenter .prReviewNav small{flex:none}
+  #prCenter .prReviewActions .prReviewDecisions button{flex:1}
   #prCenter .prCompare{grid-template-columns:1fr;gap:8px}
   #prCenter .prPhoto button img{height:auto;max-height:35dvh}
   #prCenter .prPhoto button.expanded img{max-height:none}
@@ -303,6 +320,7 @@
 @media(max-height:530px){
   #prCenter{height:100dvh;overflow:auto;grid-template-rows:auto auto auto auto;}
   #prCenter>section{overflow:visible}
+  #prCenter>.prFoot{position:sticky;bottom:0}
 }
 @media(pointer:coarse){
   #prCenter :is(button,select,input:not([type=checkbox])){min-height:42px}

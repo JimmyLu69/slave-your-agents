@@ -23,7 +23,11 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
  async function snapshot(){
   const {tasks,providers,workspaces,offline}=await people()
   return {projects:workspaces.map(({project:{name,key}})=>({name,key})),providers,offline,
-   flows:flows.list().slice(-12).map(({goal,status,mode,running,key})=>({goal,status,mode,running,key})),
+   flows:flows.list().filter((f,i,all)=>f.running||i>=all.length-12)
+    .map(({id,key,project,goal,status,mode,running,cancel,startedAt,updatedAt,total,lines})=>({
+     id,key,project,goal,status,mode,running,cancel,startedAt,updatedAt,total,paused:!!ops.dispatchDesk.paused,
+     lines:(lines||[]).map(({role,name,id,round,state,startedAt,endedAt})=>({role,name,id,round,state,startedAt,endedAt}))
+    })),
    tasks:tasks.map(t=>({
     review:t.delivery?.round===t.round?t.delivery?.review:undefined,
     statusKey:t.round||t.turnKey||t.version||t.messages?.findLast(m=>m.role==='user')?.at||t.startedAt||t.title,lastPrompt:t.messages?.findLast(m=>m.role==='user')?.at,
@@ -76,6 +80,7 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
   const gate=ops.dispatchDesk
   if(data.action==='pause'||data.action==='resume'){
    gate.toggle(data.action==='pause',data.stamp)
+   ops.tools.record(data.action)
    if(!gate.paused)ops.resume()
    return {paused:gate.paused}
   }
@@ -101,6 +106,9 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
  async function handle(path,data){
   switch(path){
    case 'snapshot':return snapshot()
+   case 'brief':return ops.tools.brief(await snapshot())
+   case 'journal':return ops.tools.journal()
+   case 'find':return ops.tools.find((await people()).tasks,data.q)
    case 'recording':return recording(await people())
    case 'away':{
     // Read discovery first so an external turn observed on our return is

@@ -4,7 +4,7 @@ import {mkdirSync,existsSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
 import {nativeGames,nativeCover,nativeStatus,startNativeGame,refreshExports} from './native-wall.mjs'
 import {media} from './media.mjs'
-import {feedback} from './feedback.mjs'
+import {feedback,attachments} from './feedback.mjs'
 import {dictate} from './dictation.mjs'
 import {directory,projectRoot} from './activity.mjs'
 import {office} from './sessions.mjs'
@@ -26,7 +26,7 @@ for(const code of 'en zh-TW ja ko es pt-BR fr de nl pl ar he'.split(' '))files['
 const modules={'/Reflector.js':'objects/Reflector.js','/GLTFLoader.js':'loaders/GLTFLoader.js','/utils/BufferGeometryUtils.js':'utils/BufferGeometryUtils.js','/SkeletonUtils.js':'utils/SkeletonUtils.js'}
 const types={css:'text/css;charset=utf-8',wav:'audio/wav',json:'application/json',glb:'model/gltf-binary',gltf:'model/gltf+json',jpg:'image/jpeg',bin:'application/octet-stream'}
 for(const f of ["herringbone_parquetDiffuse.jpg","herringbone_parquetnor_gl.jpg","terrazzo_tilesDiffuse.jpg","terrazzo_tilesnor_gl.jpg","white_oak_veneerDiffuse.jpg","white_oak_veneernor_gl.jpg","manhattan.jpg","view9.jpg","view117.jpg","view28.jpg","view81.jpg","view70.jpg","view119.jpg","left.glb","right.glb","motion.json"])files['/assets/'+f]='assets/'+f
-for(const file of ['theme.css','workbench.css','projects.js','projects.css','dispatch-desk.css','dispatch-desk.js','feedback.js','feedback.css','focus.js','desk-feed.js','dynamics.js','session-state.js','office-actions.js','office-actions.css','office-life.js','boot.js','manage.js','manage.css','system.js','system.css','saves.js'])files['/'+file]=file
+for(const file of ['attachment.js','desk-tools.js','desk-tools.css','theme.css','workbench.css','projects.js','projects.css','dispatch-desk.css','dispatch-desk.js','feedback.js','feedback.css','focus.js','desk-feed.js','dynamics.js','session-state.js','office-actions.js','office-actions.css','office-life.js','boot.js','manage.js','manage.css','system.js','system.css','saves.js'])files['/'+file]=file
 files['/manage']=files['/park']='manage.html'
 files['/qr.js']='node_modules/qrcode-generator/dist/qrcode.mjs'
 files['/performance.js']='performance.js'
@@ -74,7 +74,9 @@ const flows=workflows(manager,flow=>publish({flow}))
 const external=externalSessions(cwd,available,manager.has)
 const live={...external,list:()=>external.list().then(ops.observe),async control(id,action,text,version){
  if(!['stop','open'].includes(action))ops.dispatchDesk.check()
- return external.control(id,action,text,version)
+ const result=await external.control(id,action,text,version)
+ if(action!=='open')ops.tools.record(action,{id},text)
+ return result
 }}
 const published=new Map()
 async function discover(){
@@ -217,9 +219,11 @@ http.createServer((req,r)=>{
   r.setHeader('Content-Type',(files[p].endsWith('.html')?'text/html':'text/javascript')+';charset=utf-8')
   return end(200,readFileSync(files[p]))
  }
- if(p==='/feedback'){
+ if(p==='/feedback'||p==='/desk/attachments'){
   if(req.method!=='POST'||req.headers.origin!==url||req.headers['sec-fetch-site']!=='same-origin'||
      req.headers['sec-fetch-dest']!=='empty'||req.headers['content-type']!=='application/json')return end(403)
+  if(desk.busy)return end(409,'更新中，请稍后重试')
+  if(p==='/desk/attachments')return attachments(req,end,manager,live)
   return feedback(req,end,manager,ops)
  }
  if(p==='/dictation'){

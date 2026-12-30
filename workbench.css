@@ -1,5 +1,4 @@
-/* Workbench only. The 3D drawer and expanded window use the same content
-   breakpoints so translated labels don't depend on the viewport width. */
+/* The compact and expanded workbenches share the same content breakpoints. */
 body > aside:not([hidden]):not(.full) {
   --paper: inherit;
   --ink: inherit;
@@ -26,15 +25,16 @@ body > aside.full:not([hidden]) {
 }
 @media (min-width: 900px) {
   body > aside:not([hidden]):not(.full) {
-    width: clamp(510px, 39vw, 648px);
+    width: min(1140px, 92vw);
+    height: min(900px, 92dvh);
     inset: 0;
-    inset-inline-start: auto;
-    border-radius: 0;
-    box-shadow: 0 0 34px #0b112622, 0 0 0 1px #0b112610;
+    margin: auto;
   }
+  :root body:has(aside:not([hidden]):not(.full)):not(:has(dialog[open])) #identity { visibility: hidden }
+  :root body:has(aside:not([hidden]):not(.full)):not(:has(dialog[open])) header::before { content: none }
 }
 @media (max-width: 899px), (max-height: 530px) {
-  body > aside:not([hidden]), body > aside.full:not([hidden]) {
+  body > aside:not([hidden]):not(.full), body > aside.full:not([hidden]) {
     width: 100vw;
     height: 100dvh;
     border-radius: 0;
@@ -58,8 +58,8 @@ body > aside :is(.primary,#newTask) {
 body > aside :is(.primary,#newTask):enabled:hover { background: var(--deep) }
 body > aside button:disabled { cursor: default; opacity: .52 }
 
-/* One toolbar, with the secondary actions on their own line in the drawer. */
-body > aside .boardTop {
+/* Navigation and window controls share a line on larger displays. */
+body > aside:not([hidden]) .boardTop {
   position: relative;
   z-index: 2;
   min-height: 68px;
@@ -92,7 +92,14 @@ body > aside .boardTop :is(button:not([hidden]),#deskMore summary) {
   color: var(--ink);
   text-align: start;
 }
-body > aside .boardTop #boardProjects:not([hidden]) { margin: 0; margin-inline-start: auto }
+body > aside:not([hidden]) .boardTop::after { content: none }
+body > aside .boardTop .boardNav { display: flex; gap: 3px; margin-inline-start: 14px; flex-wrap: wrap }
+body > aside .boardTop .boardNav button { white-space: nowrap }
+body > aside:not([hidden]) .boardTop .boardNav :is(#boardProjects,#openOps) { order: 0; padding-inline: 10px }
+body > aside:not([hidden]) .boardTop #deskMore { order: 0; margin: 0; margin-inline-start: auto }
+body > aside .boardTop:has(#boardBack:not([hidden])) h2 { display: none }
+body > aside .boardTop #boardBack:not([hidden]) { color: var(--accent); padding-inline-start: 0; gap: 4px }
+body > aside:dir(rtl) #boardBack svg { transform: scaleX(-1) }
 :root[dir=rtl] body > aside .boardTop [data-meeting] { margin: 0 }
 body > aside .boardTop :is(#expandBoard,#close):not([hidden]) {
   border-radius: 50%;
@@ -136,7 +143,7 @@ body > aside .boardTop #deskMore .boardMenu button { padding: 8px 12px }
 body > aside .boardTop #deskMore .boardMenu button:hover { background: var(--tint); color: var(--accent) }
 
 /* The project browser remains independently scrollable. */
-body > aside #boardBody {
+body > aside:not([hidden]) #boardBody {
   display: grid;
   grid-template-columns: clamp(296px, 27%, 362px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -151,7 +158,7 @@ body > aside #boardBody:has(#agentList[hidden]) #taskDetail {
   margin-inline: auto;
   box-sizing: border-box;
 }
-body > aside #agentList {
+body > aside:not([hidden]) #agentList {
   container: roster / inline-size;
   height: auto;
   border-radius: 0;
@@ -174,11 +181,14 @@ body > aside #taskDetail #composer:not(:has(textarea[hidden])):focus-within {
 body > aside #agentSearch { padding-block: 8px; font: 400 14px/1.45 var(--sans) }
 body > aside #agentSearch::placeholder { color: #65656c }
 :root body > aside #agentList #filters {
-  grid-template-columns: repeat(auto-fit,minmax(min(74px,100%),1fr));
+  grid-template-columns: repeat(auto-fit,minmax(min(60px,100%),1fr));
   grid-auto-flow: row;
   align-items: stretch;
   margin: 12px 13px 4px;
   gap: 2px;
+}
+:root body > aside #agentList #filters:has(:nth-child(5 of button:not([hidden]))) {
+  grid-template-columns: repeat(3,minmax(0,1fr));
 }
 :root body > aside #agentList #filters button {
   min-width: 0;
@@ -243,7 +253,7 @@ body > aside .health::before { flex: none }
 body > aside #taskRows > small { margin: 20px 14px; font-weight: 450 }
 
 /* The editor, transcript and task setup share one reading column. */
-body > aside #taskDetail {
+body > aside:not([hidden]) #taskDetail {
   container: session / inline-size;
   min-height: 0;
   padding-block: clamp(20px, 3.3dvh, 36px);
@@ -255,14 +265,16 @@ body > aside #taskDetail {
 }
 body > aside #taskDetail > :not(pre,#emptyTask) { flex-shrink: 0 }
 body > aside #taskHeading { gap: 12px; padding: 0 }
-body > aside #taskHeading .agentIcon {
+body > aside:not([hidden]) #taskHeading .agentIcon {
+  display: grid;
+  place-items: center;
   width: 34px;
   height: 34px;
   border-radius: 0;
   background: none;
 }
 body > aside #taskHeading .agentIcon .ico { width: 28px; height: 28px }
-body > aside #taskHeading:has(#taskTitle[data-empty]) .agentIcon { display: none }
+body > aside:not([hidden]) #taskHeading:has(#taskTitle[data-empty]) .agentIcon { display: none }
 body > aside #taskTitle { font-size: 23px; line-height: 1.35 }
 body > aside #taskPhase { margin: 0; max-width: 50%; overflow-wrap: anywhere }
 body > aside #path { font-size: 13px }
@@ -367,6 +379,7 @@ body > aside #taskDetail #composer {
   border-radius: 14px;
 }
 body > aside #taskDetail #composer:has(textarea[hidden]) { border: none; padding: 0; box-shadow: none }
+body > aside #taskDetail #composer:has(textarea[hidden]) .boardActions { border: 0; margin: 0; padding: 0 }
 body > aside #composer textarea { padding: 3px 4px; font-size: 15px; line-height: 1.55; height: 68px }
 body > aside #composer .boardActions { margin-top: 8px; gap: 4px }
 body > aside #composer .boardActions button { padding: 7px 11px; font-size: 13px; border: 0 }
@@ -374,6 +387,10 @@ body > aside .boardActions :is(.sendHint,.primary) { margin: 0; margin-inline-st
 body > aside .boardActions .sendHint { font: 12px var(--sans); padding-inline: 0 6px }
 body > aside .boardActions:has(.sendHint:not([hidden])) .primary { margin-inline-start: 0 }
 body > aside #composer .boardActions #stop:hover { background: #fff2f2 }
+body > aside #composer #run { display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 50px) }
+body > aside #run span { flex-shrink: 0; max-width: 74%; overflow-wrap: anywhere }
+body > aside #run bdi { max-width: min(14em, 26cqw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+body > aside #run bdi:empty { display: none }
 body > aside #dispatch { align-items: flex-end; gap: 14px; padding: 0 }
 body > aside #dispatch label { font-weight: 520; font-size: 13px; min-width: min(140px,100%); flex-basis: 35% }
 body > aside #dispatch label:first-child { flex-grow: 2 }
@@ -387,7 +404,14 @@ body > aside #taskDetail #emptyTask {
   min-height: 0;
   gap: 5px;
 }
-body > aside #taskDetail #emptyTask svg { display: none }
+body > aside #agentInfo:empty { display: none }
+body > aside #receiver { display: flex; gap: 8px; margin: 0 4px 8px; font-size: 13px; color: var(--muted) }
+body > aside #receiver span { flex-shrink: 0 }
+body > aside #receiver bdi { font-weight: 550; color: var(--ink); overflow-wrap: anywhere }
+body > aside #taskDetail:has(#dispatch:not([hidden])) #taskHeading { margin-block-start: clamp(0px, 12dvh - 55px, 62px) }
+body > aside #taskDetail:has(#dispatch:not([hidden])) > * { width: min(100%, 680px); margin-inline: auto }
+body > aside #taskDetail:has(#dispatch:not([hidden])) #emptyTask { order: 2; margin-block-start: -6px }
+body > aside #taskDetail:has(#dispatch:not([hidden])) #dispatch { margin-block: 2px 5px }
 body > aside #planTeam { padding: 5px 0; color: var(--accent); border: 0; font-size: 14px }
 body > aside #planTeam:hover { background: transparent; text-decoration: underline }
 body > aside #taskDetail:has(#dispatch:not([hidden])) #agentInfo { order: 1 }
@@ -410,34 +434,35 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
     max-width: 45%;
     overflow-wrap: anywhere;
   }
-  :root body > aside .boardTop::after {
-    content: "";
-    flex-basis: 100%;
-    order: 1;
-  }
-  :root body > aside .boardTop :is(#boardProjects,#openOps,#deskMore,[data-meeting],#deskLight,#standUp,#taskCount) {
+  :root body > aside .boardTop .boardNav {
     order: 2;
+    flex: 1 0 100%;
     margin: 0;
+    gap: 2px;
+    justify-content: space-between;
   }
+  :root body > aside:not([hidden]) .boardTop .boardNav button:not([hidden]) { padding-inline: 7px }
+  :root body > aside .boardTop :is(#deskLight,#standUp,#taskCount) { order: 1; margin: 0 }
   :root body > aside .boardTop #taskCount:not(:empty) { flex-basis: 100%; padding: 0 }
   :root body > aside .boardTop :is(#boardProjects,#openOps,#deskMore summary,[data-meeting],#deskLight,#standUp) {
     padding: 6px 7px;
     min-height: 31px;
   }
-  :root body > aside .boardTop #boardProjects:not([hidden]) { margin-inline-start: -7px }
   :root body > aside .boardTop [data-meeting]:not([hidden]) { display: flex }
-  :root body > aside .boardTop #deskMore { order: 3; margin-inline-start: auto }
   :root body > aside .boardTop #deskMore .boardMenu { inset-inline-end: 0; max-height: max(120px, calc(100dvh - 205px)) }
-  body > aside #boardBody {
+  body > aside:not([hidden]) #boardBody {
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-anchor: none;
     min-height: 0;
   }
-  body > aside:not([hidden]) #agentList { flex: 0 0 clamp(188px, 30dvh, 354px); padding-top: 12px }
-  body > aside:not([hidden]) #taskDetail { flex: 1 1 auto; min-height: 0; gap: 12px; padding: 17px 22px }
-  body > aside #taskHeading .agentIcon { display: none }
+  body > aside:not([hidden]) #agentList { flex: 0 0 100%; padding-top: 12px }
+  body > aside:not([hidden]) #taskDetail { order: -1; flex: none; min-height: 100%; gap: 12px; padding: 17px 22px }
+  body > aside:not([hidden]) #taskDetail:not(:has(#dispatch:not([hidden]))) #composer { margin-block-start: auto }
+  body > aside:not([hidden]) #taskHeading .agentIcon { display: none }
   body > aside #taskTitle { font-size: 20px }
-  body > aside #taskDetail pre { min-height: 96px }
+  body > aside #taskDetail pre { min-height: 96px; max-height: 42dvh }
   body > aside #taskDetail #composer { padding: 9px }
   body > aside #taskDetail #composer textarea { height: 58px }
   body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { height: clamp(84px, 15dvh, 150px) }
@@ -450,6 +475,9 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
   body > aside #agentList #taskRows button { padding-block: 8px }
   body > aside #taskRows .sessionGroup summary { padding-block: 4px; min-height: 27px }
 }
+@container session (width >= 600px) {
+  body > aside .boardActions .sendHint:not([hidden]) { display: block }
+}
 @container session (width < 600px) {
   body > aside #taskDetail #taskTabs { gap: 2px 14px }
   body > aside #taskDetail #taskTabs button { font-size: 13px; padding-block: 4px 6px }
@@ -457,7 +485,7 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
   body > aside #taskDetail pre { font-size: 14px; line-height: 1.6 }
   body > aside #taskDetail pre.code { font-size: 13px }
   body > aside .boardActions .sendHint { display: none }
-  body > aside #composer .boardActions .primary { margin-inline-start: auto }
+  body > aside #composer .boardActions .primary { margin: 0; margin-inline-start: auto }
   body > aside #composer .boardActions button { padding-inline: 9px }
 }
 @container workbench (width < 480px) {
@@ -466,6 +494,9 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
   :root body > aside .boardTop #newTask { padding: 7px 11px; margin: 0 }
   :root body > aside .boardTop :is(#boardProjects,#newTask,[data-meeting]) .ico { display: none }
   :root body > aside .boardTop :is(#boardProjects,#openOps,#deskMore summary,[data-meeting],#deskLight,#standUp) { font-size: 12px }
+  :root body > aside .boardTop #deskMore { position: static }
+  :root body > aside .boardTop #deskMore .boardMenu { inset-inline-end: 12px }
+  :root body > aside .boardTop .boardNav button:not([hidden]) { font-size: 12px }
   body > aside:not([hidden]) #taskDetail { padding: 14px; gap: 11px }
   body > aside #taskHeading { gap: 6px }
   body > aside #taskTitle { font-size: 18px }
@@ -483,16 +514,13 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
   :root body > aside #agentList #filters { margin-top: 6px }
   :root body > aside #agentList #filters button { padding-block: 5px; min-height: 30px }
   @container workbench (width < 760px) {
-    body > aside:not([hidden]) #agentList { flex-basis: 176px; padding-top: 8px }
+    body > aside:not([hidden]) #agentList { padding-top: 8px }
     body > aside #agentList #agentSearch { padding-block: 5px }
   }
 }
 @media (max-height: 665px) {
   @container workbench (width < 760px) {
-    body > aside:not([hidden]) #boardBody { flex-direction: column; overflow-y: auto; overflow-anchor: none }
-    body > aside:not([hidden]) #taskDetail { flex: none; order: -1; min-height: 325px }
     body > aside #taskDetail pre { max-height: 180px }
-    body > aside:not([hidden]) #agentList { flex-basis: 240px }
   }
 }
 
@@ -507,6 +535,8 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
 #ops .opsFilters { flex-wrap: wrap; row-gap: 6px }
 #ops .opsFilters select { min-width: min(130px,50%) }
 #opsNext { margin-inline-start: auto; color: var(--accent); box-shadow: none }
+#opsApprovals { color: var(--amber); font-size: 13px; white-space: nowrap }
+#opsApprovals b { font-variant-numeric: tabular-nums }
 #opsDetail .opsDiagnosis { margin: 20px 0 12px }
 #opsDetail .opsDiagnosis strong { font-size: 15px; font-weight: 610 }
 #opsDetail .opsDiagnosis p { font-size: 14px; margin-top: 4px }

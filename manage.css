@@ -14,7 +14,7 @@ body{
 }
 h1{font-size:clamp(26px,2.3vw,35px);line-height:1.24}
 h2{font-size:22px;line-height:1.3}
-h3,small,#hint,#queue,.formHelp,#empty p,#park p,#pair p{color:var(--muted)}
+h3,small,#hint,#queue,#empty p,#park p,#pair p{color:var(--muted)}
 h3,small,#hint{font-size:13px}
 button,input,select,textarea{min-width:0;max-width:100%;font:inherit;line-height:1.4;color:inherit;border:0;border-radius:10px;background:var(--mist);padding:9px 13px}
 button,select,summary{cursor:pointer}
@@ -41,8 +41,8 @@ header .wrap{min-height:76px;padding-inline-end:var(--pad);gap:18px}
 header nav,header button,#openProjects{gap:8px}
 header button{font-size:13px}
 #systemMenu,#cancelCreate,#makeTeam{background:transparent;color:var(--accent)}
-#systemMenu{color:var(--muted);padding-inline:10px}
-#systemMenu:hover,#cancelCreate:hover,#makeTeam:hover{background:var(--mist)}
+#systemMenu,#local [data-office-brief],#local [data-office-journal]{color:var(--muted);padding-inline:10px;background:transparent}
+#systemMenu:hover,#local [data-office-brief]:hover,#local [data-office-journal]:hover,#cancelCreate:hover,#makeTeam:hover{background:var(--mist)}
 #connection,em{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font:500 12px/1.4 var(--sans)}
 #connection::before,em::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
 #connection[data-ok=false],em.warn::before{color:var(--amber)}
@@ -74,7 +74,35 @@ em.error,#info.error{color:var(--danger)}
 #filters button:hover{background:var(--mist);color:var(--ink)}
 #filters button[aria-pressed=true]{background:var(--tint);color:var(--deep)}
 #filters button[aria-pressed=true]:after{content:none}
-#queue{grid-row:4;margin-block-end:22px;font-size:14px}
+#queue{grid-row:4;margin-block-end:18px;font-size:14px}
+#queue summary{padding-block:7px}
+#queue summary::marker{color:var(--muted)}
+#queue summary :is(strong,bdi){font-weight:550;color:var(--ink)}
+#queue summary span{margin-inline-start:14px}
+#queue>details>div{max-height:36dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#queue details details{padding-inline-start:16px}
+#queue details details[open]{background:var(--mist);border-radius:14px;padding-block:4px}
+#queue summary small{display:block;margin-inline-start:16px}
+#queue details details:not([open]) summary>bdi{display:inline-block;max-width:90%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;vertical-align:middle}
+#queue summary small bdi{font-weight:400}
+#queue details details>div{display:grid;align-items:center;gap:12px;grid-template-columns:minmax(70px,1fr) minmax(0,2fr) minmax(76px,1fr);padding-inline:16px}
+#queue details details>div span{text-align:end}
+#queue .warn{color:var(--amber)}
+#queue button,#lockedRecipient button,#approvalProgress button,#returnToProject{background:transparent;padding-inline:0;color:var(--accent);text-align:start}
+#queue button:hover,#lockedRecipient button:hover,#approvalProgress button:hover,#returnToProject:hover{text-decoration:underline}
+#approvalProgress,#lockedRecipient{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+#lockedRecipient{font-size:14px;color:var(--muted);justify-content:space-between;margin-bottom:10px}
+#returnToProject{align-self:flex-start;margin-bottom:8px}
+#approvalProgress button{padding-block:4px;font-size:13px}
+#dispatchTo{display:block;margin-block-end:3px}
+#dispatchTo bdi{color:var(--ink);font-weight:550}
+#dispatch .submitRow{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,auto);gap:6px}
+#dispatch .submitRow #makeTeam{grid-column:2;grid-row:1;justify-self:end}
+#startJob{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:8px}
+#startJob span{flex-shrink:0;max-width:70%}
+#startJob bdi{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:22ch;font-weight:450}
+#startJob bdi:empty{display:none}
+#create .createTitle{margin-bottom:14px}
 .panes aside{
  grid-row:1/-1;grid-column:1;min-width:0;
  padding:12px var(--rail) 18px;
@@ -171,7 +199,7 @@ pre{
 #dispatch :is(textarea,select){display:block;width:100%;margin-block:7px 18px;padding:12px;font-size:15px;font-weight:400}
 #task{min-height:clamp(130px,22dvh,340px)}
 #hint{margin-bottom:16px}
-.formHelp,#empty p,#park p,#pair p{margin:8px 0 24px}
+#empty p,#park p,#pair p{margin:8px 0 24px}
 #pair,#park{max-width:450px;margin:14dvh auto 0;padding:22px}
 #pair small,#park small{display:block;letter-spacing:.08em;margin-bottom:9px;font-weight:600}
 #pairing{flex-wrap:wrap}
@@ -208,10 +236,12 @@ pre{
  .preferences{gap:4px;margin:0}
  :root body header .wrap [data-language]{max-width:none;flex:1;font-size:16px;min-height:44px;color:inherit;background:var(--mist)}
  :root body .preferences .fontChoice{height:44px;width:44px}
+ #queue details details{padding-inline-start:8px}
+ #queue details details>div{gap:4px;padding-inline:10px}
  #manageTools #local{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
  #manageTools #local button{text-align:start;white-space:normal;font-size:15px;padding-inline:12px;color:inherit;background:transparent}
  #manageTools #local button:hover{background:var(--mist)}
- #systemMenu .srOnly{position:static;clip-path:none;width:auto;height:auto;white-space:normal}
+ #local .srOnly{position:static;clip-path:none;width:auto;height:auto;white-space:normal}
  #workspace{display:block;min-height:0;padding-bottom:max(18px,env(safe-area-inset-bottom))}
  #workspace>:is(.title,#awayDigest,#filters,#queue),.panes article{margin-inline:0}
  .title{margin-block:10px 10px;gap:8px;flex-wrap:nowrap}
@@ -258,9 +288,11 @@ pre{
  #task{min-height:130px}
  #send{padding:10px}
  #more{min-height:56px}
- .formHelp{margin-bottom:18px}
 }
 @media(max-width:580px){
+ #dispatch .submitRow{grid-template-columns:auto minmax(0,1fr)}
+ #dispatch .submitRow #makeTeam{grid-column:1/-1;grid-row:2}
+ #startJob{grid-column:2}
  .headline>div{flex-basis:0}
  .headline h2{gap:3px 8px}
  #pair,#park{padding:0;margin-top:11dvh}

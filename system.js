@@ -1,5 +1,6 @@
 import {installFocus,recordingMode} from './focus.js'
 import {tr,currentLanguage,ask as confirm} from './language.js'
+import {installTools} from './desk-tools.js'
 import {commandMenu} from './office-actions.js'
 import {designs,saveDesign} from './saves.js'
 
@@ -39,6 +40,7 @@ export function install(scene,read){
   else $('fullMode').onclick=()=>route('office')
   return
  }
+ installTools(api,scene,read)
  control.addEventListener('notice',e=>{
   if(!window.Notification||Notification.permission!=='granted')return
   const {id,message}=JSON.parse(e.data)

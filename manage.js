@@ -1,3 +1,4 @@
+import {composerFiles} from './attachment.js'
 import {recordingMode} from './focus.js'
 import {tr,currentLanguage,initLanguage,preserveName,ask as confirm} from './language.js'
 import {diagnose,labels,stateOrder,sessionState} from './session-state.js'
@@ -56,7 +57,7 @@ $('filters').onkeydown=e=>{if(e.key==='Escape'&&compact.matches)foldFilters()}
 // Keep the same controls across live polls, in keyboard traversal order.
 const filterButtons=filters.map(([text],i)=>{
  const b=button(text,()=>{
-  filter=i;creating=false
+  resetBack();filter=i;creating=false
   if(compact.matches)foldFilters()
   paint()
  })
@@ -116,15 +117,54 @@ function dismissMenu(e){
 }
 document.addEventListener('click',dismissMenu)
 document.addEventListener('focusin',dismissMenu)
-document.addEventListener('keydown',e=>{if(e.key==='Escape')dismissMenu(e)})
+let returnList,returnProject
+function resetBack(){
+ returnList=returnProject=null
+ $('returnToProject').hidden=true
+}
+function back(){
+ const restore=returnProject||returnList
+ resetBack()
+ restore?.()
+}
+$('returnToProject').onclick=back
+document.addEventListener('keydown',e=>{
+ if(e.key!=='Escape'||e.defaultPrevented||document.querySelector('dialog[open]'))return
+ if(more.getAttribute('aria-expanded')==='true'||$('detail').querySelector('details[open]'))return dismissMenu(e)
+ if(working||extraFilters.getAttribute('aria-expanded')==='true'||e.target===$('find'))return
+ if(creating&&model?.tasks.length){e.preventDefault();$('cancelCreate').click()}
+ else if(returnProject||returnList){e.preventDefault();back()}
+})
 const drafts=new Map(),folded=new Set()
+const dispatchFiles=composerFiles($('dispatch'),$('task'))
+const replyFiles=composerFiles($('send'),$('more'))
+const localWrite=!remote&&!recordingMode&&!parked
+const composing=()=>!!current&&($('more').value!==''||document.activeElement===$('more')||replyFiles.has())
+function recipient(node,parts){
+ const addr=parts.filter(Boolean).join(' · ')
+ if(node.dataset.addr===addr)return
+ const bdi=el('bdi',addr)
+ bdi.translate=false;node.dataset.addr=addr
+ node.replaceChildren(document.createTextNode('发送给 '),bdi)
+}
 function switchTo(id){
  if(current===id)return
  if(current)drafts.set(current,$('more').value)
  current=id
  $('more').value=drafts.get(id)||''
 }
-function choose(id){
+function choose(id,fromList=false){
+ resetBack()
+ if(fromList){
+  const scroll=$('people').scrollTop,y=scrollY
+  returnList=()=>{
+   const row=[...$('people').querySelectorAll('button')].find(b=>b.dataset.id===id)
+   $('people').scrollTop=scroll
+   scrollTo(0,y)
+   const focus=row||$('find')
+   focus.focus({preventScroll:true})
+  }
+ }
  switchTo(id);creating=false;paint()
  const row=$('people').querySelector('[aria-pressed=true]')
  if(row)row.closest('details').open=true
@@ -134,10 +174,11 @@ function showBoard(detail){
  window.dispatchEvent(new CustomEvent('office-projects',{detail}))
 }
 const briefs=new Map()
+let draftProject
 function selectBrief(key){
- const old=$('project').value
- if(!key||old===key||!model.projects.some(p=>p.key===key))return
- if(old)briefs.set(old,$('task').value)
+ if(!key||draftProject===key)return
+ if(draftProject)briefs.set(draftProject,$('task').value)
+ draftProject=key
  $('project').value=key
  $('task').value=briefs.get(key)||''
 }
@@ -146,6 +187,76 @@ function newTask(){
  const key=scope||model.tasks.find(t=>t.id===current)?.key
  selectBrief(key)
  creating=true;paint();$('task').focus()
+}
+function renderFlows(jobs,tasks,label){
+ const queue=$('queue')
+ const seats=new Map(tasks.map(t=>[t.id,t]))
+ const sig=JSON.stringify(jobs.map(f=>[f,label(f.key),f.lines?.map(l=>{
+  const t=seats.get(l.id)
+  return t&&[name(t),kind(t)]
+ })]))
+ if(queue.dataset.sig===sig)return
+ queue.dataset.sig=sig;queue.hidden=!jobs.length
+ const opened=new Set([...queue.querySelectorAll('details[open]')].map(n=>n.dataset.flow))
+ const focus=queue.contains(document.activeElement)?document.activeElement.dataset.item:null
+ const group=el('details',''),summary=el('summary','')
+ group.dataset.flow='all';group.open=opened.has('all')
+ summary.dataset.item='head'
+ const ordered=jobs.slice().reverse().sort((a,b)=>Number(b.running)-Number(a.running))
+ const items=el('div','')
+ let blocked=0
+ for(const [i,f] of ordered.entries()){
+  const lines=f.lines||[]
+  const row=el('details',''),heading=el('summary',''),goal=el('bdi',f.goal)
+  row.dataset.flow=f.id||String(i)
+  row.open=opened.has(row.dataset.flow)
+  heading.dataset.item=row.dataset.flow
+  const pending=lines.filter(l=>!l.endedAt&&l.state!=='已完成')
+  const stuck=pending.find(l=>l.state==='等待审批'||seats.has(l.id)&&waiting(seats.get(l.id)))
+  const active=stuck||pending.at(-1)
+  if(f.running&&(stuck||f.paused))blocked++
+  const phase=f.running?(stuck?'待审批':f.cancel?'已停止后续派发':f.paused?'全公司已暂停派单':'进行中'):f.status||'已完成'
+  const project=el('bdi',label(f.key)||f.project||'')
+  goal.translate=project.translate=false
+  const status=el('small','')
+  status.append(project,document.createTextNode(' · '+(f.mode==='lead'?'主管分工':'接力')+' · '+phase))
+  if(f.total)status.append(document.createTextNode(' '+lines.filter(l=>l.state==='已完成').length+'/'+f.total))
+  if(f.running&&active){
+   const owner=seats.get(active.id),person=el('bdi',owner?name(owner):active.name)
+   person.translate=false
+   status.append(document.createTextNode(' · '+active.role+' '),person)
+  }
+  heading.append(goal,status);row.append(heading)
+  for(const [index,line] of lines.entries()){
+   const t=seats.get(line.id),entry=el('div','')
+   const who=t?button(name(t),()=>{group.open=false;openSession(t.id)}):el('bdi',line.name)
+   who.translate=false;who.dataset.item=row.dataset.flow+'-'+index
+   const stage=el('span',line.state)
+   if(line===stuck&&f.running)stage.className='warn'
+   entry.append(el('small',line.role),who,stage)
+   row.append(entry)
+  }
+  items.append(row)
+ }
+ summary.append(el('strong','协作中心'),el('span','进行中 '+jobs.filter(f=>f.running).length))
+ if(blocked)summary.append(el('span','待处理 '+blocked))
+ group.append(summary,items)
+ const pos=queue.querySelector('details>div')?.scrollTop||0
+ queue.replaceChildren(group)
+ items.scrollTop=pos
+ if(focus)[...queue.querySelectorAll('[data-item]')].find(n=>n.dataset.item===focus)?.focus({preventScroll:true})
+}
+function openSession(id,restore){
+ const target=model?.tasks.find(t=>t.id===id)
+ if(!target)return say('会话已离线',true)
+ if($('scope').value)$('scope').value=target.key
+ $('find').value=''
+ if(!filters[filter][1](target))filter=0
+ choose(target.id)
+ if(restore){
+  returnProject=restore
+  $('returnToProject').hidden=false
+ }
 }
 function paint(){
  if(!model)return
@@ -171,8 +282,12 @@ function paint(){
  // approval resolves, any other urgent prompt takes precedence over review.
  const selected=list.find(t=>t.id===current)
  const advance=filter===1&&selected&&$('view').dataset.current===selected.id&&$('view').dataset.kind!==kind(selected)
- const t=advance?list[0]:selected||list[0]
- if(!creating)switchTo(t?.id)
+ // Search and polling are not consent to redirect an unsent message.
+ const locked=!creating&&composing()
+ const t=locked?tasks.find(t=>t.id===current):advance?list[0]:selected||list[0]
+ if(!creating&&!locked)switchTo(t?.id)
+ $('lockedRecipient').hidden=!locked||!!selected
+ $('empty').querySelector('h2').textContent=locked&&!t?'会话已离线':'没有匹配的会话'
  $('workspace').classList.toggle('detailFirst',!creating&&!!t&&(!!t.approvals?.length||!q&&list.length===1))
  $('openProjects').dataset.key=(creating&&$('project').value)||key||t?.key||projects[0]?.key||''
  const distinct=new Set(filtered.filter(pending).map(kind)).size
@@ -190,15 +305,30 @@ function paint(){
  }
  extraFilters.hidden=!filterButtons.some((b,i)=>i>=2&&!b.hidden)
  if(extraFilters.hidden)foldFilters()
- const jobs=flows.filter(f=>f.running&&(!key||f.key===key))
- $('queue').hidden=!jobs.length
- $('queue').replaceChildren(...jobs.slice(-3).map(f=>el('p',(f.mode==='lead'?'主管分工':'接力')+' · '+(f.status||'进行中')+'　'+f.goal.slice(0,100))))
- select($('project'),projects.map(p=>[p.key,label(p.key)]))
- select($('provider'),Object.keys(providers).filter(k=>providers[k]).map(k=>[k,k]))
- const allowed=!!$('provider').value&&!!$('project').value
+ renderFlows(recordingMode?[]:(flows||[]).filter(f=>!key||key===f.key),tasks,label)
+ const allProjects=projects.map(p=>[p.key,label(p.key)])
+ const available=Object.keys(providers).filter(k=>providers[k])
+ const pinned=$('task').value!==''||dispatchFiles.has()
+ // Don't silently redirect a drafted task if a project or provider goes offline.
+ const offline=draftProject&&!projects.some(p=>p.key===draftProject)
+ if(offline&&(pinned||creating))allProjects.push([draftProject,label(draftProject)||$('project').selectedOptions[0]?.text||draftProject])
+ const provider=$('provider').value
+ select($('project'),allProjects)
+ if(draftProject&&$('project').value!==draftProject&&allProjects.some(([key])=>key===draftProject))$('project').value=draftProject
+ selectBrief($('project').value)
+ select($('provider'),[...available,...(pinned&&provider&&!available.includes(provider)?[provider]:[])].map(k=>[k,k]))
+ const agent=$('provider').value
+ const allowed=available.includes(agent)&&projects.some(p=>p.key===draftProject)
+ const projectName=$('project').selectedOptions[0]?.text
+ recipient($('dispatchTo'),[projectName,agent])
+ $('dispatchTo').hidden=!agent||!projectName
+ const sendTarget=$('startJob').querySelector('bdi')
+ if(sendTarget.textContent!==(projectName||''))sendTarget.textContent=projectName||''
+ dispatchFiles.select('new:'+draftProject+':'+agent,{project:draftProject,provider:agent,local:true,enabled:localWrite&&allowed&&creating,disabled:working})
+ replyFiles.select('reply:'+current,{project:t?.key,provider:t?.provider,local:!!t?.number,enabled:localWrite&&!creating&&!!t?.steer,disabled:working})
  $('startJob').disabled=working||!allowed
- $('hint').textContent=allowed?'使用本机权限，可能消耗额度或修改项目文件。':'未发现可用的 Agent。请先安装并登录，然后重启办公室。'
- $('makeTeam').hidden=remote||!allowed
+ $('hint').textContent=offline&&creating?'该项目已离线，请返回会话列表重新选择。':pinned&&!allowed?'会话已变化，请重新选择':allowed?'使用本机权限，可能消耗额度或修改项目文件。':'未发现可用的 Agent。请先安装并登录，然后重启办公室。'
+ $('makeTeam').hidden=!localWrite||!allowed
  $('cancelCreate').hidden=!tasks.length
  $('add').hidden=creating
  const groups=new Map()
@@ -225,7 +355,7 @@ function paint(){
    heading.append(el('strong',label(project)),el('small',entries.length))
    section.append(heading)
    for(const entry of entries){
-    const b=button('',()=>choose(entry.id))
+    const b=button('',()=>choose(entry.id,true))
     const status=el('em',statusText(entry))
     status.className=statusClass(entry)
     b.append(badge(entry),el('b',name(entry)),status,el('span',entry.title||entry.model||entry.provider))
@@ -245,7 +375,8 @@ function paint(){
  $('create').hidden=!creating;$('view').hidden=creating||!t;$('empty').hidden=creating||!!t
  if(creating||!t)return
  $('view').dataset.current=t.id;$('view').dataset.kind=kind(t)
- const sig=JSON.stringify([t,name(t),label(t.key),statusText(t)])
+ const approvals=filtered.filter(s=>s.approvals?.length).sort(order).flatMap(s=>s.approvals.map(a=>[s.id,a.key]))
+ const sig=JSON.stringify([t,name(t),label(t.key),statusText(t),t.approvals?.length?approvals:null])
  if($('detail').dataset.sig===sig)return
  $('detail').dataset.sig=sig
  const title=name(t)+' · '+label(t.key)
@@ -273,10 +404,28 @@ function paint(){
   menu.append(toggle,choices);headline.append(menu)
  }
  detail.replaceChildren(headline)
- if(t.title){const intro=el('p',t.title);intro.translate=false;detail.append(intro)}
+ if(t.title&&t.title.trim()!==name(t).trim()){const intro=el('p',t.title);intro.translate=false;detail.append(intro)}
  if(t.background)detail.append(el('p','继续或追加会结束原后台进程并接续同一会话。'))
+ if(t.approvals?.length&&approvals.some(([id])=>id===t.id)){
+  const progress=el('span','')
+  progress.id='approvalProgress'
+  state.textContent='待审批 '+approvals.length
+  progress.append(state)
+  if(approvals.length>1){
+   let index=approvals.findIndex(([id])=>id===t.id)
+   const next=button('下一项',()=>{
+    index=(index+1)%approvals.length
+    const [id,key]=approvals[index]
+    if(id!==current)choose(id)
+    const box=[...detail.querySelectorAll('.review')].find(n=>n.dataset.key===String(key))
+    box?.focus({preventScroll:true});box?.scrollIntoView({block:'center'})
+   })
+   progress.append(next)
+  }
+  heading.append(progress)
+ }
  for(const a of t.approvals||[]){
-  const box=el('section','');box.className='review'
+  const box=el('section','');box.className='review';box.dataset.key=a.key;box.tabIndex=-1
   const decide=action=>{
    if(window.confirm(title+'\n'+tr(action==='allow'?'仅允许本次操作？':'拒绝本次操作？')+'\n'+a.detail))
     execute({action:'decision',id:t.id,ref:t.ref,text:JSON.stringify({action,key:a.key})})
@@ -298,7 +447,9 @@ function paint(){
  }
  if(remote&&kind(t)==='review')detail.append(el('p','在电脑端查看交付并验收。'))
  if(!waiting(t)&&t.text){
-  if(running(t)&&t.title?.trim()===t.text.trim())detail.append(el('small','正在执行，等待首次输出…'))
+  if(t.title?.trim()===t.text.trim()){
+   if(running(t))detail.append(el('small','正在执行，等待首次输出…'))
+  }
   else detail.append(el('h3',issue(t)?'异常信息':t.status==='已完成'?'本轮回复':'最新进度'),el('pre',t.text))
  }
  if(t.tempJob)detail.append(el('p','临时员工将在完成本阶段后自动释放。'))
@@ -313,8 +464,7 @@ function paint(){
  if(t.stop)ops.append(op('中断','stop'))
  if(!t.busy&&t.steer)ops.append(op('继续','continue'))
  $('send').hidden=!t.steer
- $('receiver').replaceChildren(document.createTextNode('发送给 '),el('bdi',name(t)))
- $('receiver').lastChild.translate=false
+ recipient($('receiver'),[label(t.key),name(t)])
  $('more').placeholder=t.busy?'追加指令或调整方向…':'继续这条会话，补充新要求…'
  $('send').onsubmit=e=>{
   e.preventDefault()
@@ -334,7 +484,7 @@ async function refresh(){
   model=data
   if(recordingMode)creating=false
   else if(first)creating=!data.tasks.length
-  else if(!data.tasks.length&&!$('find').value&&filter===0)creating=true
+  else if(!data.tasks.length&&!$('find').value&&filter===0&&!composing())creating=true
   $('workspace').hidden=false;$('pair').hidden=true
   $('connection').dataset.ok=String(!data.offline)
   $('connection').textContent=data.offline?'外部发现不可用':remote?'手机已连接':'已连接'
@@ -345,16 +495,27 @@ async function refresh(){
   if(!model&&!recordingMode)say(e.message,true)
  }
 }
+async function submit(data,files){
+ const bundle=files?.payload()
+ if(!bundle?.length)return call('command',data)
+ const t=data.action==='steer'?model.tasks.find(t=>t.id===data.id):null
+ const response=await files.post({...data,provider:t?.provider||data.provider,project:t?.key||data.project},bundle)
+ const id=await response.text()
+ if(!response.ok)throw Error(id)
+ files.clear(bundle)
+ return {id}
+}
 async function execute(data,input){
  if(recordingMode||working||!model)return
  working=true
+ paint()
  const controls=[...document.querySelectorAll('#workspace button:enabled,#workspace textarea:enabled,#workspace select:enabled,#workspace input:enabled')]
  for(const n of controls)n.disabled=true
  try{
-  const {id}=await call('command',data)
+  const {id}=await submit(data,input===undefined?null:input===$('task')?dispatchFiles:replyFiles)
   if(input)input.value=''
   if(data.action==='run'){
-   briefs.delete(data.project)
+   resetBack();briefs.delete(data.project)
    creating=false;filter=0;$('find').value=''
    if($('scope').value)$('scope').value=data.project
    folded.delete(data.project)
@@ -377,21 +538,29 @@ $('pairing').onsubmit=async e=>{
 }
 $('project').onchange=()=>{
  const key=$('project').value
+ selectBrief(key)
  $('openProjects').dataset.key=key
  if($('scope').value)$('scope').value=key
  paint()
 }
+$('provider').onchange=paint
+$('lockedRecipient').querySelector('button').onclick=()=>openSession(current)
 $('add').onclick=newTask
 $('cancelCreate').onclick=()=>{creating=false;paint()}
 $('scope').onchange=()=>{
+ resetBack()
+ if($('scope').value&&model.tasks.find(t=>t.id===current)?.key!==$('scope').value)switchTo(null)
  filter=0;$('find').value=''
  creating=!recordingMode&&!model.tasks.length
  if(!model.tasks.length)selectBrief($('scope').value)
  paint()
 }
-$('find').oninput=()=>{creating=false;paint()}
+$('find').oninput=()=>{resetBack();creating=false;paint()}
 $('resetFilters').onclick=()=>{$('scope').value='';$('scope').onchange()}
-$('makeTeam').onclick=()=>showBoard({key:$('project').value,tab:2,draft:$('task').value})
+$('makeTeam').onclick=()=>{
+ if(dispatchFiles.has())return say('附件请先发送给单个 Agent',true)
+ showBoard({key:$('project').value,tab:2,draft:$('task').value})
+}
 window.addEventListener('office-pending',()=>{
  if(!model)return
  $('scope').value='';$('find').value=''
@@ -399,22 +568,19 @@ window.addEventListener('office-pending',()=>{
 })
 window.addEventListener('office-session',async e=>{
  await refresh()
- const target=model?.tasks.find(t=>t.id===e.detail)
- if(!target)return say('会话已离线',true)
- if($('scope').value)$('scope').value=target.key
- $('find').value=''
- if(!filters[filter][1](target))filter=0
- choose(target.id)
+ openSession(e.detail,e.returnToProject)
 })
 $('dispatch').onsubmit=e=>{
  e.preventDefault()
- execute({action:'run',provider:$('provider').value,project:$('project').value,text:$('task').value},$('task'))
+ if($('startJob').disabled||$('project').value!==draftProject)return
+ execute({action:'run',provider:$('provider').value,project:draftProject,text:$('task').value},$('task'))
 }
 if(!remote){
  const {install}=await import('/system.js')
  install(false,()=>model?{tasks:projectsUI.visibleSeats(model.tasks).map(t=>({...t,name:name(t)})),projects:model.projects}:null)
  window.addEventListener('office-cards',()=>{paint();refresh()})
  window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1'||e.key==='office-detached-v1'){paint();refresh()}})
+ for(const b of $('local').querySelectorAll('[data-office-brief],[data-office-journal]'))b.hidden=!localWrite
  $('local').hidden=parked
  $('openProjects').hidden=parked
  if(parked){
