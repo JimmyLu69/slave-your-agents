@@ -6,5 +6,10 @@
 #prCenter .dispatchDesk .dispatchTree { margin-block:14px 22px }
 #prCenter .dispatchDesk code { overflow-wrap:anywhere; color:var(--muted); user-select:text; font-size:13px; direction:ltr; unicode-bidi:embed }
 #prCenter .dispatchDesk pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:12rem; overflow:auto; user-select:text; background:var(--paper) }
-#prCenter #dispatchToggle { margin-inline-start:auto }
-#prCenter .prTools:has(#dispatchToggle) { flex-wrap:wrap }
+#prCenter .dispatchDesk .prTools { justify-content:space-between }
+#prCenter .dispatchDesk .prTools h3 { margin:0 }
+#prCenter .dispatchDesk p { max-inline-size:62ch; margin-block:16px 24px }
+#prCenter .dispatchDesk .prLine:has(#dispatchToggle) { margin-block-end:32px }
+#prCenter #dispatchOpen { margin-inline-start:auto; background:transparent; box-shadow:none; color:var(--muted) }
+#prCenter #dispatchOpen:hover { background:var(--mist); color:var(--ink) }
+#prCenter #dispatchOpen span { margin-inline-start:8px; color:var(--amber) }

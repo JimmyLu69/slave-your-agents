@@ -511,7 +511,7 @@
  "在下方写下任务。": "Describe your task below.",
  "在下方写任务，发送后将新建一条": "Describe the task below. Sending will start a new",
  "在岗": "At desk",
- "在工作台点「新任务」，选择工具和工作区。发现的已有会话会单独标注可用操作。": "Choose New task in the workspace, then select a tool and a workspace. Each existing session lists its available controls.",
+ "在工作台点「派单」，选择工具和工作区。发现的已有会话会单独标注可用操作。": "Choose Assign in the workspace, then select a tool and a workspace. Each existing session lists its available controls.",
  "在手机上管理": "Manage from your phone",
  "在线会话": "Online sessions",
  "在职员工": "Current employees",
@@ -1984,5 +1984,17 @@
  "费用": "Cost",
  "仅统计保留的记录": "Only retained records are counted.",
  "派单": "Assign",
- "时间范围无效": "Invalid time range"
+ "时间范围无效": "Invalid time range",
+ "允许运行这条命令？": "Allow this command to run?",
+ "查看全部请求": "View all requests",
+ "语言与显示": "Language & display",
+ "系统与接入": "System & connections",
+ "全局派单管理": "Global dispatch",
+ "本项目派单设置": "Dispatch settings for this project",
+ "其他状态": "Other statuses",
+ "暂停所有项目派单": "Pause dispatch for all projects",
+ "恢复所有项目派单": "Resume dispatch for all projects",
+ "暂停所有项目的派单、排队指令和自动接力？正在执行的任务与审批不受影响。": "Pause dispatch, queued instructions and automatic handoffs for all projects? Running tasks and approvals are unaffected.",
+ "暂停会阻止所有项目派发新任务、执行排队指令和自动接力。正在执行的任务与审批不受影响。": "Pausing stops new assignments, queued instructions and automatic handoffs across all projects. Running tasks and approvals are unaffected.",
+ "筛选": "Filter"
 }

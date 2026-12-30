@@ -73,6 +73,7 @@
   margin:0;gap:0;padding-block:21px 12px;padding-inline-end:var(--pad);
 }
 #prCenter>.prLine h2{padding-inline:24px 10px}
+#prCenter>.prLine .prGlobalTitle{grid-column:1/4}
 #prCenter #prScope{margin-inline-start:var(--pad);max-inline-size:min(19vw,230px);font-weight:600}
 #prCenter>.prLine>:nth-child(n+3){margin-inline-start:16px}
 #prCenter>.prLine>:nth-child(4){justify-self:center;text-align:center}
@@ -91,6 +92,17 @@
 #prCenter .prTabs button:hover{background:#1d1d1f0a}
 #prCenter .prTabs button.sel{background:#0066cc14;color:var(--accent);font-weight:620}
 #prCenter .prTabs button::before{content:"";display:block;flex:none;width:18px;height:18px;background:currentColor}
+#prCenter .prTabs button[data-view="12"]{color:var(--muted);font-size:13px}
+#prCenter .prTabs button[data-view="12"].sel{color:var(--accent)}
+#prCenter .prTabs button[data-view="12"]::before{display:none}
+@media(min-width:891px){
+  #prCenter .prTabs button[data-view="12"]{margin-block-start:auto}
+  #prCenter .prTabs button[data-view="12"]::after{
+    content:"";width:6px;height:6px;border-block-start:1.5px solid;border-inline-end:1.5px solid;
+    transform:rotate(45deg);flex:none;
+  }
+  #prCenter .prTabs button[data-view="12"]:dir(rtl)::after{transform:rotate(-45deg)}
+}
 #prCenter .prTabs button[data-view="0"]::before{clip-path:path(evenodd,"M4 1H14Q17 1 17 4V14Q17 17 14 17H4Q1 17 1 14V4Q1 1 4 1ZM4 2.5H14Q15.5 2.5 15.5 4V14Q15.5 15.5 14 15.5H4Q2.5 15.5 2.5 14V4Q2.5 2.5 4 2.5ZM4.5 5H6V11H4.5ZM8.25 5H9.75V13H8.25ZM12 5H13.5V9H12Z")}
 #prCenter .prTabs button:is([data-view="1"],[data-view="5"])::before{clip-path:path(evenodd,"M9 1a4 4 0 1 1 -.01 0ZM9 2.5a2.5 2.5 0 1 1 -.01 0ZM1.5 16Q1.5 10 9 10T16.5 16Q16.5 17 15.5 17H2.5Q1.5 17 1.5 16ZM3 15.5Q3.5 11.5 9 11.5T15 15.5Z")}
 #prCenter .prTabs button[data-view="6"]::before{clip-path:path(evenodd,"M6.5 1a4 4 0 1 1 -.01 0ZM6.5 2.5a2.5 2.5 0 1 1 -.01 0ZM0 16Q0 10 6.5 10H9V11.5H6.5Q1.5 11.5 1.5 16V17H0ZM13 8H14.5V11.5H18V13H14.5V16.5H13V13H9.5V11.5H13Z")}
@@ -108,7 +120,7 @@
 #prCenter output:empty,#prCenter .prLine:empty{display:none}
 #prCenter[aria-busy] section{pointer-events:none;opacity:.8}
 
-/* A single line of controls, followed by the project members and four open columns. */
+/* Keep drop targets above the lanes. Empty states are disclosed after active cards. */
 #prCenter .prTools{gap:16px;margin-block-end:12px}
 #prCenter .prTools button{flex-shrink:0}
 #prCenter .prEditor:not(:empty){padding-block:1px 10px}
@@ -119,7 +131,7 @@
 #prCenter .prMembers button:hover{background:#e9e9ee;color:var(--ink)}
 #prCenter .prMembers button.target{background:var(--accent);color:white}
 #prCenter :is(.prBoard,.prMetrics,.prFields){
-  display:grid;gap:clamp(15px,1.65vw,25px);grid-template-columns:repeat(4,minmax(0,1fr));
+  display:grid;gap:clamp(15px,1.65vw,25px);grid-template-columns:repeat(var(--lanes,4),minmax(0,1fr));
   margin-block:30px 12px;
 }
 #prCenter .prLane h3{
@@ -130,6 +142,27 @@
 }
 #prCenter .prLane:has(.prEmpty) h3{color:var(--muted)}
 #prCenter .prEmpty{display:block;padding-block:12px}
+#prCenter .prBoard{row-gap:10px;margin-block-start:20px}
+#prCenter .prBoard .prOther{
+  grid-column:1/-1;justify-self:start;display:flex;align-items:center;flex-wrap:wrap;
+  gap:6px 20px;box-shadow:none;padding:8px 0;color:var(--muted);font-size:13px;
+}
+#prCenter .prOther>span{display:inline-flex;gap:5px}
+#prCenter .prOther::after{
+  content:"";width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;
+  transform:rotate(45deg);margin:0 5px 4px;
+}
+#prCenter .prOther[aria-expanded=true]::after{transform:rotate(225deg);margin-block:4px 0}
+#prCenter .prBoard .prOther:hover{color:var(--ink);background:var(--mist)}
+#prCenter .prBoard .prOtherLane{
+  order:1;grid-column:1/-1;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;
+}
+#prCenter .prBoard .prOtherLane :is(h3,small){margin:0;padding:0}
+#prCenter .prBoard .prOtherLane h3 span,#prCenter .prSingle .prLane h3 span{
+  order:0;font-size:16px;font-weight:550;color:var(--muted);
+}
+#prCenter .prSingle .prLane h3{font-size:17px}
+#prCenter .prReviewOnly .prSubmitted{display:none}
 #prCenter article {
   background:var(--mist);padding:16px;border:0;border-radius:13px;margin:0 0 13px;
 }
@@ -146,6 +179,15 @@
 #prCenter article .prMinor button:hover{color:var(--accent);text-decoration:underline}
 #prCenter article .prDecide{justify-content:flex-end;gap:8px}
 #prCenter article .prNeed,#prCenter .prWarn{color:var(--amber);font-weight:550}
+@media(min-width:650px){
+  #prCenter .prSingle article:not(:has(>:nth-child(5))){
+    display:grid;grid-template-columns:minmax(0,1fr) fit-content(46%);column-gap:14px;
+    padding:13px 17px;margin-block-end:10px;
+  }
+  #prCenter .prSingle article>b{grid-area:1/1;margin-block:0 4px;font-size:15px}
+  #prCenter .prSingle article>small{grid-column:1}
+  #prCenter .prSingle article>.prLine:last-child{grid-area:1/2/4/3;align-self:center;justify-content:flex-end;margin:0}
+}
 #prCenter .prMetric{display:flex;flex-direction:column;gap:8px}
 #prCenter .prMetric strong{font:620 clamp(23px,2.4vw,35px)/1.18 var(--sans);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 #prCenter .prFields{grid-template-columns:repeat(3,minmax(0,1fr));margin-block:20px}
@@ -213,7 +255,7 @@
   #prCenter>.prLine>:nth-child(5){grid-row:2;grid-column:4}
   #prCenter .prTabs{padding-inline:9px}
   #prCenter .prTabs button{gap:8px;padding-inline:10px}
-  #prCenter .prBoard{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #prCenter .prBoard{grid-template-columns:repeat(min(2,var(--lanes,4)),minmax(0,1fr))}
 }
 @media(max-width:890px){
   #prCenter{--rail:0px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}
@@ -243,8 +285,8 @@
   #prCenter .prTabs button{font-size:13px;padding-inline:5px}
   #prCenter .prTools{gap:8px}
   #prCenter .prBoard,#prCenter .prFields{grid-template-columns:minmax(0,1fr)}
-  #prCenter .prBoard{margin-block-start:20px}
-  #prCenter .prLane:has(.prEmpty){display:flex;align-items:baseline;gap:12px;order:1}
+  #prCenter .prBoard .prOther{gap:6px 14px}
+  #prCenter .prLane:has(.prEmpty){display:flex;align-items:baseline;gap:12px}
   #prCenter .prLane:has(.prEmpty) h3{flex:none;margin:0}
   #prCenter .prLane h3 span{font-size:26px}
   #prCenter .prEmpty{padding:0}

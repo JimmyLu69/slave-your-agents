@@ -32,6 +32,8 @@ header .wrap,.brand,.brand b,header nav,header button,.title,.headgroup,.submitR
  display:flex;align-items:center;gap:12px
 }
 header .wrap{min-height:76px;padding-inline-end:var(--pad);gap:18px}
+#manageTools,#otherStatuses{display:contents}
+#manageMore,#add span:last-child,#filters #extraFilters{display:none}
 .brand{padding-inline:var(--rail);width:var(--side);flex-shrink:0;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
 .brand b{font-size:17px;gap:8px;white-space:nowrap}
 .preferences{display:flex;align-items:center;gap:6px;margin-inline-start:auto;min-width:0}
@@ -51,17 +53,18 @@ em.error,#info.error{color:var(--danger)}
 /* Two persistent panes share a toolbar. Limit line length on wide displays. */
 #workspace{
  display:grid;grid-template-columns:var(--side) minmax(0,1fr);
- grid-template-rows:auto auto auto 1fr;
+ grid-template-rows:auto auto auto auto 1fr;
  min-height:calc(100dvh - 76px)
 }
 .panes{display:contents}
-#workspace>:is(.title,#filters,#queue),.panes article{grid-column:2;margin-inline:var(--pad);min-width:0}
+#workspace>:is(.title,#awayDigest,#filters,#queue),.panes article{grid-column:2;margin-inline:var(--pad);min-width:0}
+#workspace>#awayDigest{grid-row:2}
 .title,.createTitle,.submitRow{justify-content:space-between;flex-wrap:wrap}
 .title{grid-row:1;margin-block:16px 18px;gap:16px}
 .headgroup,.headline,.fields,#actions{flex-wrap:wrap}
 .headgroup{min-width:0;gap:9px}
 #scope{max-width:min(270px,100%);font-size:14px;padding:7px 10px;color:var(--muted);text-overflow:ellipsis}
-#filters{grid-row:2;display:flex;gap:4px 6px;flex-wrap:wrap;margin-bottom:32px}
+#filters{grid-row:3;display:flex;gap:4px 6px;flex-wrap:wrap;margin-bottom:32px}
 #filters button{
  display:flex;align-items:center;gap:8px;
  color:var(--muted);font-weight:500;text-align:start;
@@ -71,12 +74,17 @@ em.error,#info.error{color:var(--danger)}
 #filters button:hover{background:var(--mist);color:var(--ink)}
 #filters button[aria-pressed=true]{background:var(--tint);color:var(--deep)}
 #filters button[aria-pressed=true]:after{content:none}
-#queue{grid-row:3;margin-block-end:22px;font-size:14px}
+#queue{grid-row:4;margin-block-end:22px;font-size:14px}
 .panes aside{
  grid-row:1/-1;grid-column:1;min-width:0;
  padding:12px var(--rail) 18px;
  position:sticky;top:0;align-self:start;
  display:flex;flex-direction:column;gap:8px;max-height:100dvh
+}
+@media(min-width:861px) and (max-width:1040px){
+ header .wrap{gap:8px;padding-block:8px}
+ header #local{gap:4px}
+ header #local button,#filters button{padding-inline:8px}
 }
 @media(min-width:861px){
  body:has(#workspace:not([hidden],.firstTask))::before{
@@ -114,7 +122,7 @@ em.error,#info.error{color:var(--danger)}
 .avatar:empty:after{bottom:32%;right:21%;border-bottom:2px solid currentColor}
 
 /* Keep the result readable and anchor the composer below the active session. */
-.panes article{grid-row:4;padding-block:0 32px;scroll-margin-block-start:16px}
+.panes article{grid-row:5;padding-block:0 32px;scroll-margin-block-start:16px}
 #view{display:flex;flex-direction:column}
 #view:has(#send:not([hidden])) #detail{flex:1}
 .headline{gap:12px;margin-block-end:22px}
@@ -144,12 +152,13 @@ pre{
 .diagnosis{margin:20px 0}
 .diagnosis b{font-weight:610}
 .diagnosis p{margin:5px 0;color:var(--muted)}
-.review{background:var(--mist);border-radius:16px;padding:20px 22px;margin-bottom:16px}
-.review b{font-size:16px;font-weight:600}
+.review{display:flex;flex-wrap:wrap;justify-content:flex-end;column-gap:10px;background:var(--mist);border-radius:16px;padding:20px 22px;margin-bottom:16px}
+.review :is(b,pre){flex:0 0 100%;min-width:0}
+.review b{font-size:16px;font-weight:600;color:var(--amber)}
 .review pre{padding:0;background:transparent;margin:10px 0 16px;color:#424247}
-.review button{margin-block-start:4px;margin-inline-end:10px}
-.review button:not(.ink){background:var(--paper)}
-.review button:not(.ink):hover{color:var(--danger)}
+.review button{margin-block-start:4px}
+.review button:not(.ink){background:var(--paper);color:var(--danger)}
+.review button:not(.ink):hover{background:#fff0ed}
 #actions:not(:empty){margin-block:12px}
 #actions button[data-action=stop]{margin-inline-start:auto;color:var(--danger);background:transparent}
 #actions button[data-action=stop]:hover,.headline [data-action=close]:hover{background:#fff0ed}
@@ -179,39 +188,72 @@ pre{
 @media(max-width:860px){
  body{--pad:clamp(16px,4vw,28px)}
  .wrap{padding-inline:var(--pad)}
- header .wrap{gap:6px 12px;min-height:64px;flex-wrap:wrap;padding-block:10px}
- .brand{display:block;width:auto;padding:0}
+ header .wrap{position:relative;gap:2px;min-height:64px;padding-block:10px}
+ .brand{display:block;width:auto;padding:0;margin-inline-end:auto}
  .brand b{font-size:16px;gap:6px}
  .brand svg{width:22px;height:22px}
  #connection{display:flex;margin-inline-start:28px;margin-top:2px;font-size:12px}
- .preferences{gap:4px}
- :root body header .wrap [data-language]{max-width:30vw;font-size:14px;min-height:44px}
- header nav{margin-inline-start:auto;flex-wrap:wrap}
+ #connection[data-ok=true]{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #manageMore,#commandButton{display:grid;place-items:center;width:44px;flex:none}
+ #manageMore{background:none;color:var(--muted)}
+ #manageMore svg{fill:currentColor}
+ #manageMore[aria-expanded=true]{background:var(--mist)}
+ #manageMore[aria-expanded=false]+#manageTools{display:none}
+ #manageTools{
+  position:absolute;z-index:5;inset-inline-end:var(--pad);top:calc(100% - 4px);
+  display:flex;flex-direction:column;gap:4px;width:min(268px,100% - 2 * var(--pad));
+  max-height:calc(100dvh - 78px);overflow:auto;overscroll-behavior:contain;
+  padding:8px;background:var(--paper);border-radius:16px;box-shadow:var(--lift)
+ }
+ .preferences{gap:4px;margin:0}
+ :root body header .wrap [data-language]{max-width:none;flex:1;font-size:16px;min-height:44px;color:inherit;background:var(--mist)}
+ :root body .preferences .fontChoice{height:44px;width:44px}
+ #manageTools #local{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
+ #manageTools #local button{text-align:start;white-space:normal;font-size:15px;padding-inline:12px;color:inherit;background:transparent}
+ #manageTools #local button:hover{background:var(--mist)}
+ #systemMenu .srOnly{position:static;clip-path:none;width:auto;height:auto;white-space:normal}
  #workspace{display:block;min-height:0;padding-bottom:max(18px,env(safe-area-inset-bottom))}
- #workspace>:is(.title,#filters,#queue),.panes article{margin-inline:0}
- .title{margin-block:16px 18px;gap:10px}
+ #workspace>:is(.title,#awayDigest,#filters,#queue),.panes article{margin-inline:0}
+ .title{margin-block:10px 10px;gap:8px;flex-wrap:nowrap}
  #workspace.firstTask .title{margin-block:20px 14px}
- .headgroup{gap:8px}
- h1{font-size:24px}
+ .headgroup{gap:6px;flex-wrap:nowrap}
+ .headgroup:first-child{flex:1}
+ .headgroup:last-child{flex-shrink:0;max-width:38%}
+ h1{font-size:22px}
+ .title h1{flex:0 0 auto;max-width:60%;text-wrap:balance}
+ .title h1:has(+#scope[hidden]){max-width:none}
  h2{font-size:20px}
  button,button.ink,select{font-size:14px;padding:9px 12px;min-height:44px}
- #scope{max-width:min(100%,210px)}
- #filters{gap:3px;margin-bottom:16px}
- #filters button{font-size:13px;gap:6px;padding-inline:10px}
+ #add{border-radius:24px;padding-inline:16px}
+ #add span:first-child{display:none}
+ #add span:last-child{display:inline}
+ #scope{max-width:min(100%,210px);padding-inline:5px;background:none;field-sizing:content}
+ #filters{gap:4px;margin-bottom:20px}
+ #filters button{font-size:14px;gap:6px;padding-inline:10px}
  #filters button span{font-size:15px}
+ #filters #extraFilters{display:flex;margin-inline-start:auto;justify-content:center}
+ #filters #extraFilters::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+ #filters #extraFilters[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+ #filters #extraFilters.filtered{background:var(--tint);color:var(--deep)}
+ #otherStatuses{display:flex;flex-basis:100%;gap:inherit;flex-wrap:wrap}
+ #extraFilters[aria-expanded=false]+#otherStatuses{display:none}
  .panes{display:flex;flex-direction:column;gap:20px}
- .panes aside{position:static;width:100%;background:var(--mist);padding:10px;border-radius:16px;gap:2px}
+ .panes aside{position:static;width:100%;padding:0;gap:6px}
+ .searchBox,#people .avatar{background:var(--mist)}
  #people{max-height:clamp(166px,29dvh,300px)}
  #people p{margin:10px}
  .sessionGroup>summary{min-height:44px}
  #people button{padding-block:10px}
  .panes:has(#create:not([hidden])) aside{display:none}
- #view:has(.review){order:-1}
+ /* A single result is already open. Keep search available below it without
+    repeating the same session, and leave the full directory while typing. */
+ .detailFirst #view{order:-1}
+ .detailFirst aside:has(#find:placeholder-shown) .sessionGroup:has(>button:only-of-type[aria-pressed=true]){display:none}
  .panes article{padding:0}
  .headline{gap:10px;margin-bottom:16px}
  #detail>p{margin-bottom:14px}
  .review{padding:16px;margin-bottom:12px}
- .review pre{max-height:26dvh}
+ .review pre{max-height:26dvh;padding:12px 14px;background:var(--paper);margin-block:14px 16px}
  #find,#more,#pin,#dispatch :is(select,textarea){font-size:16px}
  #task{min-height:130px}
  #send{padding:10px}
@@ -219,17 +261,7 @@ pre{
  .formHelp{margin-bottom:18px}
 }
 @media(max-width:580px){
- header nav{justify-content:flex-end}
- .title .headgroup{width:100%;justify-content:space-between}
- .title .headgroup:first-child{gap:8px}
- .title:has(#openProjects[hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto}
- .title:has(#openProjects[hidden]) .headgroup{display:contents}
- .title:has(#openProjects[hidden]):has(#scope:not([hidden])) h1{grid-column:1/-1}
- .title:has(#openProjects[hidden]):has(#scope[hidden]){display:flex}
- .title:has(#openProjects[hidden]) #scope{max-width:100%;width:100%}
- #scope{max-width:45vw}
- .firstTask .title .headgroup{width:auto}
- #filters button{padding-inline:8px}
+ .headline>div{flex-basis:0}
  .headline h2{gap:3px 8px}
  #pair,#park{padding:0;margin-top:11dvh}
  #pairing button{flex:auto}

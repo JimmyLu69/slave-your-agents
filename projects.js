@@ -94,6 +94,7 @@ export function openProjects(api,initial,views={}){
  let key=initial.key,tab=initial.person?1:initial.ref?3:initial.tab??0,person=initial.person,ref=initial.ref
  let refreshing=false,dependencyDraft,day='',personFilter=''
  let receipts=new Set()
+ const expandedBoards=new Set()
  const status=t=>sessionLabel(t,receipts.has(t.id))
  let state,serial=0,sending=false,dragging=false,timer,overlay,signature='',edit='',draft=initial.draft||''
  const action=(name,data={})=>api('project',{...data,key,action:name})
@@ -135,6 +136,7 @@ export function openProjects(api,initial,views={}){
   const items=[navItem(0,tabs[0],tab===0||tab===10||tab===11),navItem(views.people?5:1,'团队',team)]
   if(views.tools)items.push(navItem(6))
   items.push(navItem(3),navItem(9),navItem(4))
+  if(state.dispatch)items.push(navItem(12,state.dispatch.paused?'全公司已暂停派单':'全局派单管理'))
   nav.replaceChildren(...items)
   if(!team)return
   const sub=group('prTeam')
@@ -148,6 +150,11 @@ export function openProjects(api,initial,views={}){
  }
  function header(){
   const {projects,project,spent,prefs,tasks}=state
+  if(tab===12){
+   top.replaceChildren(node('h2','全局派单管理','prGlobalTitle'),button('关闭',()=>panel.close(),'prClose'))
+   navigation()
+   return
+  }
   const picker=select(projects.map(p=>[p.key,p.name+(projects.filter(q=>q.name===p.name).length>1?' / '+p.key.slice(0,5):'')]),key)
   if(teamView()){
    picker.prepend(new Option('所有项目',''))
@@ -184,7 +191,7 @@ export function openProjects(api,initial,views={}){
   if(!soft){body.inert=true;nav.inert=true;top.inert=true}
   refreshing=true
   try{
-   const data=await api('projects',{key,view:tab===9?'timeline':tab===10?'dependencies':tab===11?'dispatch':undefined})
+   const data=await api('projects',{key,view:tab===9?'timeline':tab===10?'dependencies':[11,12].includes(tab)?'dispatch':undefined})
    if(id!==serial||!panel.open||soft&&(overlay||sending||dragging||panel.querySelector('select:focus,textarea:focus,input:focus')))return
    if(key&&key!==data.project.key&&!allStaff){
     release();body.replaceChildren(node('p','该项目已离线，请返回会话列表重新选择。'),button('关闭',()=>panel.close()))
@@ -192,6 +199,7 @@ export function openProjects(api,initial,views={}){
    }
    data.tasks=visibleSeats(data.tasks)
    data.dependencies??=[]
+   if(tab===11&&!data.dispatch?.local)tab=0
    state=data;key=data.project.key
    receipts=pendingReviews(data.tasks)
    const token=JSON.stringify([tab,key,data.tasks.map(t=>[t.id,t.ref,t.status,t.approvals?.map(a=>a.key),tab===9?t.updated:null]),data.reports,data.jobs,data.dependencies,data.spent,data.dispatch,cards(),tab===9?dayOf(Date.now()):null])
@@ -218,6 +226,7 @@ export function openProjects(api,initial,views={}){
    if(tab===9)timeline()
    if(tab===10)dependencies()
    if(tab===11)dispatchPanel()?.show()
+   if(tab===12)dispatchPanel()?.showGlobal()
   }catch(e){
    if(id!==serial)return
    tell(e.message)
@@ -252,17 +261,15 @@ export function openProjects(api,initial,views={}){
   function addMonitor(n,id){
    if(views.tools&&state.tasks.some(t=>t.id===id))n.lastChild.append(button('屏幕',()=>views.tools.watchDesk(id)))
   }
-  const lanes=['待办','进行中','待处理','已完成'].map(s=>group('prLane',node('h3',s)))
+  const names=['待办','进行中','待处理','已完成']
+  const lanes=names.map(s=>group('prLane',node('h3',s)))
   const members=group('prMembers',node('small','项目成员'))
   const waiting=state.dependencies.filter(j=>j.state==='waiting')
   const free=t=>t.canAssign&&!waiting.some(j=>j.target===t.id)
-  body.append(group('prTools',button('＋ 新建待办',()=>editCard(),'primary'),button('任务依赖',()=>go(10)),node('small','拖给空闲员工，或点「分配」。')),editor,members,group('prBoard',...lanes))
-  const controls=dispatchPanel()
-  if(controls){
-   const tools=body.querySelector('.prTools')
-   tools.append(controls.toggle(),controls.settings())
-   if(state.dispatch.paused)tools.querySelector('small').textContent='全公司已暂停派单'
-  }
+  const tools=group('prTools',button('＋ 新建待办',()=>editCard(),'primary'),button('任务依赖',()=>go(10)))
+  const grid=group('prBoard',...lanes)
+  if(state.dispatch?.local)tools.append(dispatchPanel().settings())
+  body.append(tools,editor,members,grid)
   function editCard(c,selected){
    overlay=true
    const text=input('prText','写下目标、范围和验收标准','textarea');text.value=c?.text||''
@@ -360,12 +367,45 @@ export function openProjects(api,initial,views={}){
     button('查看交付',()=>{ref=r.ref;go(3)}))
    if(state.tasks.some(t=>t.id===r.id&&t.ref===r.round))addMonitor(n,r.id)
   }
+  if(grid.querySelector('[draggable=true]')&&list.some(free))members.append(node('small','拖给空闲员工，或点「分配」。'))
   const hints=['还没有待办','当前没有运行中的任务','暂无待处理事项','验收后的任务会放在这里']
+  const empty=[]
   lanes.forEach((lane,i)=>{
    const count=lane.childElementCount-1
+   if(i===2&&count&&[...lane.querySelectorAll('article')].every(n=>n.querySelector('.prSubmitted'))){
+    lane.firstChild.textContent='待验收'
+    lane.classList.add('prReviewOnly')
+   }
    lane.firstChild.append(node('span',count))
-   if(!count)lane.append(node('small',hints[i],'prEmpty'))
+   if(!count){
+    lane.id='prLane'+i
+    lane.append(node('small',hints[i],'prEmpty'))
+    empty.push(i)
+   }
   })
+  if(!empty.length)return
+  // Keep the to-do prompt on an empty board and retain lane indices for live updates.
+  if(empty.length===lanes.length)empty.shift()
+  grid.style.setProperty('--lanes',lanes.length-empty.length)
+  if(lanes.length-empty.length===1)grid.classList.add('prSingle')
+  function expand(open){
+   more.setAttribute('aria-expanded',String(open))
+   for(const i of empty)lanes[i].hidden=!open
+  }
+  const more=button('其他状态',()=>{
+   if(expandedBoards.has(key))expandedBoards.delete(key)
+   else expandedBoards.add(key)
+   expand(expandedBoards.has(key))
+  },'prOther')
+  for(const i of empty){
+   const label=node('span',names[i])
+   label.append(node('span','0'))
+   more.append(label)
+   lanes[i].classList.add('prOtherLane')
+  }
+  more.setAttribute('aria-controls',empty.map(i=>lanes[i].id).join(' '))
+  expand(expandedBoards.has(key))
+  grid.append(more)
  }
  function accepted(r,c){
   return !r.rolled&&!r.reworked&&(r.accepted??(c?.lane===3))

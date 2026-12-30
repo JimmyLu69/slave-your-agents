@@ -11,24 +11,25 @@ export function dispatchControl({state,api,body,go,button,tell,submit,node,group
   return el
  }
  function toggle(){
-  const b=button(d.paused?'恢复派单':'暂停派单',()=>submit(async()=>{
-   if(d.paused&&!confirm('恢复所有项目的派单、排队指令和自动接力？'))return
+  const b=button(d.paused?'恢复所有项目派单':'暂停所有项目派单',()=>submit(async()=>{
+   if(!confirm(d.paused?'恢复所有项目的派单、排队指令和自动接力？':'暂停所有项目的派单、排队指令和自动接力？正在执行的任务与审批不受影响。'))return
    await act(d.paused?'resume':'pause',{stamp:d.stamp})
-   await go(d.paused?0:11)
+   await go(12)
   }),d.paused?'primary':'')
   b.id='dispatchToggle'
   return b
  }
  function settings(){
-  const b=button(d.missing?'待恢复 · '+d.missing:'派单设置',()=>go(11))
+  const b=button('本项目派单设置',()=>go(11))
+  if(d.missing)b.append(node('span','待恢复 · '+d.missing))
   b.id='dispatchOpen'
   return b
  }
- function show(){
+ function showGlobal(){
   const wrap=node('section','','dispatchDesk')
   body.append(wrap)
-  wrap.append(group('prTools',node('h3',d.paused?'全公司已暂停派单':'全公司派单'),toggle(),button('返回任务看板',()=>go(0))),
-   node('small','暂停新任务和后续步骤。正在执行的任务与审批不受影响。'))
+  wrap.append(group('prTools',node('h3',d.paused?'全公司已暂停派单':'全公司派单'),button('返回任务看板',()=>go(0))),
+   node('p','暂停会阻止所有项目派发新任务、执行排队指令和自动接力。正在执行的任务与审批不受影响。'),line(toggle()))
   if(d.paused){
    const office=d.targets.filter(t=>!t.manual),others=d.targets.filter(t=>t.manual)
    const buttonFor=(items,external)=>{
@@ -37,17 +38,21 @@ export function dispatchControl({state,api,body,go,button,tell,submit,node,group
      if(!confirm('中断以下任务并取消追加指令？已写入的文件会保留。\n'+list))return
      const targets=items.map(({id,ref,manual})=>({id,ref,manual}))
      const response=await act('interrupt',{targets,external,stamp:d.stamp})
-     await go(11)
+     await go(12)
      tell(tr('已提交中断请求')+' '+response.sent+' · '+tr('失败')+' '+response.failed)
     }),'danger')
     b.disabled=!items.length
     b.id=external?'dispatchStopExternal':'dispatchStop'
     return b
    }
-   wrap.append(line(buttonFor(office,false),...(others.length?[buttonFor(others,true)]:[]),button('刷新',()=>go(11))))
+   wrap.append(line(buttonFor(office,false),...(others.length?[buttonFor(others,true)]:[]),button('刷新',()=>go(12))))
   }
+ }
+ function show(){
+  const wrap=node('section','','dispatchDesk')
+  body.append(wrap)
+  wrap.append(group('prTools',node('h3','本项目派单设置'),button('返回任务看板',()=>go(0))))
   if(!d.local)return
-  wrap.append(node('h3','本项目'))
   function choice(text,detail,id,checked){
    const el=node('input');el.type='checkbox';el.checked=checked;el.id=id
    const block=node('label');block.append(el,group('',node('b',text),node('small',detail)))
@@ -105,5 +110,5 @@ export function dispatchControl({state,api,body,go,button,tell,submit,node,group
    wrap.append(group('dispatchTree',line(tree.name?plain('b',tree.name):node('small','已保留'),plain('code',tree.branch),copy)))
   }
  }
- return {toggle,settings,show}
+ return {settings,show,showGlobal}
 }

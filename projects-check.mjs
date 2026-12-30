@@ -37,7 +37,7 @@ await once(free,'listening')
 const port=free.address().port
 free.close()
 const base='http://127.0.0.1:'+port
-const server=spawn(process.execPath,['fixture.mjs',...dirs.map(p=>'--project='+p)],{env:{...process.env,SYA_REVIEW_FIXTURE:'1',SYA_PORT:port,SYA_ACTIVITY:'off'},windowsHide:true,stdio:['ignore','pipe','inherit']})
+const server=spawn(process.execPath,['fixture.mjs',...dirs.map(p=>'--project='+p)],{env:{...process.env,SYA_REVIEW_FIXTURE:'1',SYA_TEST_DISPATCH_HOME:root,SYA_PORT:port,SYA_ACTIVITY:'off'},windowsHide:true,stdio:['ignore','pipe','inherit']})
 let browser,p
 const photo=async name=>{
  if(process.env.SYA_TEST_SHOTS)await p.screenshot({path:join(process.env.SYA_TEST_SHOTS,'projects-'+name+'.jpg'),quality:90})
@@ -98,6 +98,13 @@ try{
  const tab=name=>panel.getByRole('button',{name,exact:true}).first().click()
  await p.goto(base+'/manage')
  await p.click('#openProjects')
+ await panel.locator('.prOther[aria-expanded=false]').waitFor()
+ const lanes=panel.locator('.prLane:visible')
+ assert.equal(await lanes.count(),1)
+ await panel.locator('.prOther').press('Enter')
+ assert.equal(await lanes.count(),4)
+ await panel.locator('.prOther').press('Space')
+ assert.equal(await lanes.count(),1)
  await tab('项目设置')
  await p.fill('#prtokens','80')
  await p.fill('#prrate','3')
@@ -112,6 +119,25 @@ try{
  const second=await run('control',b)
  await api('assign',{key:a,id:second,ref:1,text:'must not send'},409)
  await tab('任务看板')
+ await panel.locator('.prLane:nth-child(3) article').first().waitFor()
+ assert.equal(await lanes.count(),1)
+ assert.equal(await panel.locator('.prLane:nth-child(3)').isVisible(),true)
+ for(const width of [1024,375]){
+  await p.setViewportSize({width,height:740})
+  for(const dir of ['ltr','rtl']){
+   await panel.evaluate((el,dir)=>el.dir=dir,dir)
+   assert(await panel.evaluate(el=>{
+    const board=el.querySelector('.prBoard'),card=board.querySelector('article')
+    return card.offsetWidth>=board.clientWidth-1&&card.scrollWidth<=card.clientWidth+1&&
+     el.querySelector('section').scrollWidth<=el.querySelector('section').clientWidth+1&&
+     board.querySelector('.prOther').getBoundingClientRect().top>=card.getBoundingClientRect().bottom
+   }),width+' '+dir)
+   await photo('single-'+width+'-'+dir)
+  }
+ }
+ await panel.evaluate(el=>el.removeAttribute('dir'))
+ await p.setViewportSize({width:1320,height:840})
+ console.log('PASS empty-state disclosure, single populated lane first on narrow and wide boards, LTR and RTL')
  await tab('＋ 新建待办')
  await p.fill('#prText','approval-check')
  await tab('保存待办')

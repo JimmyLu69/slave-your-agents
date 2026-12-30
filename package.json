@@ -1,12 +1,13 @@
 {
   "name": "slave-your-agents",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Run local Codex, Claude Code, Antigravity and DeepSeek sessions in a 3D office. Give agents separate Git worktrees, watch live progress, mark up screenshots and play their games. 13 languages and a lightweight dashboard.",
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",
     "test:dispatch": "node dispatch-check.mjs",
     "test:focus": "node focus-check.mjs",
+    "test:layout": "node layout-check.mjs && node manage-layout-check.mjs && node hud-layout-check.mjs",
     "test:rhythm": "node office-rhythm-check.mjs",
     "test:feedback": "node feedback-check.mjs",
     "test:dynamics": "node dynamics-check.mjs",

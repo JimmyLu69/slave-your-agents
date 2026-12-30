@@ -34,7 +34,7 @@ function render(){
  $('notFound').hidden=!other.children.length
  $('notFound').querySelector('summary').textContent='其他支持的工具（'+other.children.length+'）'
  $('connectionTip').textContent=data.providers.some(p=>p.status==='found')?
-  '在工作台点「新任务」，选择工具和工作区。发现的已有会话会单独标注可用操作。':
+  '在工作台点「派单」，选择工具和工作区。发现的已有会话会单独标注可用操作。':
   '未找到可派单的工具。请先安装并登录 CLI，确认它在 PATH 中，再重新检测。修改环境变量后请重启服务。'
  if(!data.providers.some(p=>p.status==='found'))$('connectDetails').open=true
  if(!data.activity)$('connectionTip').textContent+=' 启用已有会话发现请移除 SYA_ACTIVITY=off 后重启。'

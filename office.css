@@ -184,7 +184,7 @@ summary::-webkit-details-marker{display:none}
 #keysHelp summary{font-weight:650;text-shadow:0 1px 5px #14131090;padding:0 0 0 8px}
 #keysHelp[open]{z-index:3}
 #keysHelp[open] summary,#keysHelp summary:hover{background:#15161680;padding-right:8px}
-body:has(#keysHelp[open]) #officeReports{visibility:hidden}
+body:has(#keysHelp[open],#officeMore[open]) #officeNotices{visibility:hidden}
 #keysHelp summary kbd{border-color:#fffc}
 #keysHelp .menu{width:248px;padding:18px 20px}
 #keysHelp strong{display:block;font-size:16px;padding-bottom:10px}
@@ -198,18 +198,31 @@ body:has(#keysHelp[open]) #officeReports{visibility:hidden}
 body:is(.sighting,.examining,.caseView,.atDesk) #guide,body:has(#beltPanel:not([hidden])) #guide{display:none}
 .atDesk:not(.armedSeat) :is(#reticle,#note){display:none}
 .atDesk footer:before{position:absolute;left:50%;transform:translateX(-50%);content:attr(data-desk-keys);font-size:13px;padding:12px 16px;border-radius:6px;background:var(--hud);white-space:nowrap}
-body:has(aside:not([hidden]),#tour:not([hidden]),dialog[open]) :is(header,footer,#guide,#prompt,#note,#officeReports,#reticle,#ammo),body:is(.examining,.caseView,.sighting) #officeReports{visibility:hidden}
-#officeReports{position:fixed;top:78px;right:var(--gutter);width:min(300px,43vw);display:grid;gap:6px;z-index:2}
-#officeReports>div{display:flex;border-left:3px solid var(--flag);border-radius:4px;box-shadow:var(--elevation);background:var(--paper);--flag:#365b88;color:var(--ink);overflow:hidden}
+body:has(aside:not([hidden]),#tour:not([hidden]),dialog[open]) :is(header,footer,#guide,#prompt,#note,#officeNotices,#reticle,#ammo),body:is(.examining,.caseView,.sighting) #officeNotices{visibility:hidden}
+#officeNotices{
+ position:fixed;top:78px;inset-inline-end:var(--gutter);width:min(360px,43vw);z-index:2;
+ display:flex;flex-direction:column;gap:8px;max-height:calc(100dvh - 190px)
+}
+#officeReports{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+#officeReports:empty{display:none}
+#officeReports:not(:has(.reportMore[aria-expanded=true])){flex:none}
+#officeNotices:has(.reportMore[aria-expanded=true]) #awayDigest{display:none}
+#officeNotices:has(#awayDigest:not([hidden])) #officeReports:has(>div:only-child){
+ border-radius:14px 14px 0 0;box-shadow:var(--lift)
+}
+#officeNotices:has(#awayDigest:not([hidden])) #officeReports>div:only-child{border-radius:inherit;box-shadow:none}
+#officeReports:has(>div:only-child)+#awayDigest:not([hidden]){margin-top:-8px;border-radius:0 0 14px 14px;box-shadow:0 5px 10px #0001}
+@media(max-height:380px){#officeNotices{max-height:calc(100dvh - 150px);overflow:auto}}
+#officeReports>div{display:flex;border-inline-start:3px solid var(--flag);border-radius:4px;box-shadow:var(--elevation);background:var(--paper);--flag:#365b88;color:var(--ink);overflow:hidden}
 #officeReports .wait{--flag:#ac4a20}
 #officeReports .error{--flag:#aa3127}
 #officeReports button{background:none;min-width:0;padding:12px 13px;font:500 12px var(--sans);text-align:left;border:0;border-radius:0}
 #officeReports button:hover{background:#19171309;filter:none}
 #officeReports .reportOpen{flex:1;position:relative}
-#officeReports .reportOpen:has(kbd){padding-right:27px}
-#officeReports kbd{position:absolute;right:0;top:50%;transform:translateY(-50%);color:#595a54;border-color:#cccac2}
-#officeReports>div:first-child .reportDismiss{padding-left:9px}
-#officeReports b{font:700 13px/18px var(--sans);letter-spacing:0;float:left;margin-right:10px;color:var(--flag)}
+#officeReports .reportOpen:has(kbd){padding-inline-end:27px}
+#officeReports kbd{position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%);color:#595a54;border-color:#cccac2}
+#officeReports>div:first-child .reportDismiss{padding-inline-start:9px}
+#officeReports b{font:700 13px/18px var(--sans);letter-spacing:0;float:inline-start;margin-inline-end:10px;color:var(--flag)}
 #officeReports :is(span,strong){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #officeReports strong{line-height:18px;font-weight:650;font-size:13px}
 #officeReports span{clear:both;color:#64645f;margin-top:4px}
@@ -448,10 +461,11 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
  #state strong{font-size:12px;padding-left:7px}
  #tally{gap:4px}
  #state kbd,#place>svg,.atDesk footer:before,#guide>button kbd{display:none}
- #officeReports{top:62px;width:min(285px,76vw)}
+ #officeNotices{top:62px;width:min(360px,90vw)}
  #note{top:63px;max-width:calc(100vw - 2 * var(--gutter));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- body:has(#note:not(:empty)) #officeReports{top:104px}
- body:has(#officeMore[open]) :is(footer,#note,#officeReports,#prompt){visibility:hidden}
+ body:has(#note:not(:empty),#coFloor:not([hidden])) #officeNotices{top:110px}
+ body #coFloor{top:63px;max-width:calc(100vw - 2 * var(--gutter))}
+ body:has(#officeMore[open]) :is(footer,#note,#officeNotices,#prompt){visibility:hidden}
  #guide{bottom:13px}
  #guide button:not(.menu button){flex-direction:column;height:46px;justify-content:center;font-size:11px;gap:3px}
  #guide #officeMore summary{height:46px}
@@ -511,7 +525,7 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
  #identity b{font-size:15px}
  #identity .brand,#tally:before{display:none}
  #guide button,#guide #officeMore summary{padding-inline:6px}
- #officeReports{width:73vw}
+ #officeNotices{width:calc(100vw - 2 * var(--gutter))}
  #note{max-width:calc(100vw - 32px)}
 }
 
@@ -695,7 +709,7 @@ aside textarea{display:block;width:100%;min-height:54px;max-height:24vh;resize:v
 #hrDecision{height:auto;width:min(480px,93vw)}
 #hrDecision section{display:grid;gap:18px}
 #hrWarning{color:var(--muted)}
-#patrol{position:fixed;pointer-events:none;bottom:108px;right:var(--gutter);width:min(344px,44vw);padding:16px 19px;border-left:3px solid #c2dcff;background:#191a1fef;color:#fffef8;box-shadow:0 8px 28px #14141826;border-radius:4px;line-height:1.55}
+#patrol{position:fixed;pointer-events:none;bottom:calc(var(--hud-meter) + 44px);inset-inline-start:var(--hud-start);width:min(344px,28vw);padding:16px 19px;border-left:3px solid #c2dcff;background:#191a1fef;color:#fffef8;box-shadow:0 8px 28px #14141826;border-radius:4px;line-height:1.55}
 #patrolStatus,#patrol small{display:block;font-size:12px;color:#d7d8dd}
 #patrolName{display:block;font-size:17px;margin:6px 0}
 #patrolWork{font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;border-bottom:1px solid #fff2;padding-bottom:6px;margin-bottom:8px}
@@ -771,7 +785,7 @@ body:has(dialog[open],aside:not([hidden]),#tour:not([hidden])) #exchange{display
 #coBody .coFeed .coMine{margin:10px 0 10px 22px;background:#e4efff;border-radius:12px 12px 2px 12px}
 #liftTrip[open]{inset:auto 0 7vh;margin:auto;padding:11px 21px;width:max-content;max-width:85vw;white-space:nowrap;text-overflow:ellipsis;height:auto;display:block;border:0;border-radius:6px;background:#191e1fd9;color:#faf6ed;text-align:center;font:560 15px var(--sans);box-shadow:none}
 #liftTrip::backdrop{background:transparent;backdrop-filter:none}
-#coFloor{position:fixed;top:75px;left:var(--gutter);max-width:48vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:white;background:#151712da;padding:7px 12px;border-radius:4px;pointer-events:none;font:550 14px var(--sans)}
+#coFloor{position:fixed;top:75px;inset-inline-start:var(--gutter);max-width:48vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:white;background:#151712da;padding:7px 12px;border-radius:4px;pointer-events:none;font:550 14px var(--sans)}
 body:has(#note:not(:empty),aside:not([hidden]),#tour:not([hidden]),dialog[open]) #coFloor,body:is(.examining,.caseView,.sighting) #coFloor{visibility:hidden}
 @media(max-width:720px){#coGrid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#coNav{flex-direction:row;align-items:flex-start;padding:6px;max-height:160px}#coNav .sessionGroup{flex:none}#coNav button{padding:7px 10px}#coBody{padding:16px;gap:14px}.coTiles{grid-template-columns:1fr 1fr}.coCams{grid-template-columns:1fr}#company[data-page=phone] #coGrid{grid-template-rows:minmax(0,1fr)}#coRefresh{display:none}}
 
@@ -922,7 +936,7 @@ aside:not([hidden]){border-radius:15px}
 #guide #officeMore select:is([data-language],[data-typeface]),.boardTop #deskMore select:is([data-language],[data-typeface]){width:100%;margin-block:4px}
 :root:not([lang=zh-CN]) #deskMore .boardMenu{width:min(245px,82vw)}
 :root:not([lang=zh-CN]) :is(#deskMore .boardMenu button,#guide .menu button,#coNav button,#filters button,#destinations button){white-space:normal;line-height:1.4;overflow-wrap:anywhere;height:auto;text-align:start}
-:root:not([lang=zh-CN]) #guide{max-width:96vw}
+#guide{max-width:96vw}
 :root:not([lang=zh-CN]) .boardTop{flex-wrap:wrap;gap:6px}
 :root:not([lang=zh-CN]) #filters{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
 :root:not([lang=zh-CN]) #filters button{padding:6px;text-align:center;justify-content:center}
@@ -948,7 +962,7 @@ aside:not([hidden]){border-radius:15px}
  header #state{padding-inline:11px}
  header #coRunning{order:1;height:auto;min-height:30px;font-size:12px}
  header:has(#coRunning:not([hidden])) #statusTools{margin-inline-start:auto}
- body:has(#coRunning:not([hidden])) #officeReports{top:102px}
+ body:has(#coRunning:not([hidden])) #officeNotices{top:110px}
 }
 
 :root:not([lang=zh-CN]) #tour:not([hidden]){width:min(1260px,96vw)}
@@ -964,8 +978,18 @@ aside:not([hidden]){border-radius:15px}
 /* The scene continues beneath a compact toolbar. Keep reading surfaces opaque. */
 :root{--rail:clamp(18px,2.15vw,36px);--chrome:#202126cc;--surface:#fffffff5}
 header{padding-top:max(20px,env(safe-area-inset-top));background:linear-gradient(#08090c75,transparent)}
-footer{padding-bottom:max(22px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#07091191)}
-header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(var(--gutter),env(safe-area-inset-right))}
+/* Keep the guide, location/help row and counters clear of one another. */
+:root{
+ --hud-left:max(var(--gutter),env(safe-area-inset-left));--hud-right:max(var(--gutter),env(safe-area-inset-right));
+ --hud-start:var(--hud-left);--hud-end:var(--hud-right);--hud-edge:max(18px,env(safe-area-inset-bottom));
+ --hud-row:calc(var(--hud-edge) + 4px);--hud-meter:calc(var(--hud-row) + 58px)
+}
+:root[dir=rtl]{--hud-start:var(--hud-right);--hud-end:var(--hud-left)}
+footer{gap:12px;padding-bottom:var(--hud-row);background:linear-gradient(transparent,#07091191)}
+header,footer{padding-left:var(--hud-left);padding-right:var(--hud-right)}
+#place,#place>div{min-width:0}
+#place strong,#clock{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#staffCount{bottom:var(--hud-meter)}
 #identity{gap:8px}
 #identity b{font:650 clamp(17px,1.4vw,22px)/1.2 var(--sans)}
 #identity .brand{width:25px;height:25px}
@@ -977,7 +1001,7 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
 #state strong{border:0;padding:0;letter-spacing:0}
 #tally{font-weight:450;color:#eeeef3}
 #tally:before{width:7px;height:7px}
-#guide{bottom:max(18px,env(safe-area-inset-bottom));padding:5px;gap:1px;border-radius:23px}
+#guide{bottom:var(--hud-edge);padding:5px;gap:1px;border-radius:23px}
 #guide>button,#guide #officeMore summary{border-radius:17px;min-height:40px;font-weight:500}
 #guide>button .ico{color:inherit}
 #guide #officeMore{border:none;padding:0}
@@ -998,6 +1022,14 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
 #guide #officeMore .menu>div[hidden]{display:none}
 #guide #officeMore .menu button{min-height:36px;line-height:1.45;text-align:start;border-radius:8px;white-space:normal}
 #guide #officeMore .menu button:hover{background:var(--accent);color:#fff}
+#guide #officeMore .settingsGroup{margin-top:4px;gap:10px}
+#guide #officeMore .settingsGroup::after{
+ content:'';width:6px;height:6px;flex:none;margin-inline-end:5px;
+ border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)
+}
+#guide #officeMore .settingsGroup[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+#systemTools>div:not([hidden]){padding:4px 6px;margin-block:3px 7px;background:var(--mist);border-radius:10px}
+#guide #officeMore #systemTools select{background:var(--paper);min-height:34px}
 #guide #officeMore .menu button:hover kbd{color:inherit;border-color:#ffffff55}
 .switchRow{display:flex;gap:2px;border-radius:12px;padding:3px;background:#ededf1;max-width:100%}
 #guide #officeMore .switchRow button,#floorPlan .switchRow button{
@@ -1011,7 +1043,11 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
 }
 .menuSection{color:var(--muted);font-size:12px;font-weight:600;letter-spacing:0}
 .menuSection:not(:first-child){padding-top:16px;margin:0;border:none}
-#keysHelp .menu{width:min(355px,94vw);padding:22px}
+#keysHelp .menu{
+ width:min(355px,100vw - var(--hud-left) - var(--hud-right));padding:22px;
+ max-height:calc(100dvh - var(--hud-row) - 68px - env(safe-area-inset-top))
+}
+body:has(#keysHelp[open],#officeMore[open]) :is(#ammo,#prompt,#patrol){visibility:hidden}
 #keysHelp .menu div{font-size:14px;gap:10px;padding-block:8px;border:0}
 #keysHelp .menu kbd{color:var(--ink);border-color:var(--line);background:var(--mist)}
 #keysHelp .menu small{color:var(--muted)}
@@ -1020,7 +1056,7 @@ header,footer{padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(va
 #immersiveHelp[aria-pressed=true] kbd{background:var(--accent);color:#fff}
 /* Hide only ambient chrome. The interaction key, sights and deliberately opened
    tools continue to work, including the controls guide as an escape route. */
-body.immersive > :is(header,#guide,#coFloor,#employeeLabels,#officeReports,#patrol,#exchange,#ammo,#syFPS),
+body.immersive > :is(header,#guide,#coFloor,#employeeLabels,#officeNotices,#patrol,#exchange,#ammo,#syFPS),
 body.immersive > footer:not(:has(#keysHelp[open])),
 body.immersive > footer :is(#place,#staffCount),body.immersive > footer::before{display:none!important}
 body.immersive #keysHelp{margin-inline-start:auto}
@@ -1035,7 +1071,7 @@ body.immersive #note{top:max(20px,env(safe-area-inset-top))}
 #beltPanel button[aria-pressed=true]{background:#fff;color:var(--ink)}
 #ammo b{font:600 27px var(--sans)}
 #ammo small,#beltPanel small,#beltPanel strong{color:#fff}
-#ammo{text-shadow:none}
+#ammo{right:auto;inset-inline-end:var(--hud-end);bottom:var(--hud-meter);text-shadow:none}
 #vinyl{background:#1c1c1ef7;color:#fff;box-shadow:var(--lift);border:0;padding:26px;width:min(420px,94vw)}
 #vinyl b{font:650 23px var(--sans)}
 #vinyl button,#vinyl select,#vinyl .rack{flex-wrap:wrap;min-width:0}
@@ -1225,10 +1261,20 @@ body.immersive #note{top:max(20px,env(safe-area-inset-top))}
 #tour .excursions select{background:white;border:0;box-shadow:var(--control);border-radius:8px;min-height:34px;max-width:100%}
 #tour #excursionStart{border-radius:9px;color:#fff;background:var(--accent);min-height:35px}
 #tour #excursionState:empty{display:none}
+@media(min-width:721px){
+ #prompt{max-width:min(680px,100vw - 350px - 2 * max(var(--hud-left),var(--hud-right)))}
+ #ammo,#staffCount{max-width:164px;overflow-wrap:anywhere}
+ body:has(#patrol:not([hidden])) #prompt{max-width:calc(44vw - 24px - 2 * max(var(--hud-left),var(--hud-right)))}
+}
+@media(min-width:921px){
+ #place{max-width:calc(24vw - max(var(--hud-left),var(--hud-right)))}
+ #guide{max-width:52vw}
+ #guide>button{white-space:normal;line-height:1.3}
+}
 @media(max-width:1100px){
  #guide>button kbd{display:none}
  #guide>button{padding-inline:10px}
- #place svg,#keysHelp summary kbd{display:none}
+ #place>svg,#keysHelp summary kbd{display:none}
  #coBody .coTiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:840px),(max-height:515px){
@@ -1248,11 +1294,12 @@ body.immersive #note{top:max(20px,env(safe-area-inset-top))}
  #welcome #welcomeTitle{font-size:25px}
 }
 @media(max-width:920px){
- #place,#keysHelp{position:absolute;bottom:82px}
- #keysHelp{inset-inline-end:var(--gutter)}
- #place{inset-inline-start:var(--gutter)}
- #guide,.atDesk footer{bottom:max(12px,env(safe-area-inset-bottom))}
- #prompt{bottom:max(134px,22vh)}
+ :root{--hud-edge:max(12px,env(safe-area-inset-bottom));--hud-row:calc(var(--hud-edge) + 70px)}
+ #prompt{bottom:max(var(--hud-meter),22vh)}
+ body:has(#beltPanel:not([hidden])) :is(footer,#prompt){visibility:hidden}
+ .atDesk footer:before{bottom:var(--hud-edge)}
+ #beltPanel:not([hidden]){bottom:var(--hud-edge)}
+ #beltPanel div:last-child button{white-space:normal;overflow-wrap:anywhere}
  #guide #officeMore .menu{bottom:calc(100% + 12px)}
  #review main{grid-template-columns:1fr}
  #reviewInfo{padding:18px;max-height:unset}
@@ -1261,7 +1308,7 @@ body.immersive #note{top:max(20px,env(safe-area-inset-top))}
 }
 @media(max-width:720px){
  :root #guide>button .ico{display:none}
- #guide{width:max-content;max-width:96vw}
+ #guide{width:max-content;max-width:calc(100vw - max(10px,env(safe-area-inset-left),env(safe-area-inset-right)) * 2)}
  #guide>button{white-space:normal;text-align:center;padding-inline:7px;line-height:1.3;overflow-wrap:anywhere}
  #guide #officeMore .menu button{min-height:42px;padding-inline:11px;font-size:14px}
  #attention{padding:9px 12px;font-size:12px}
@@ -1280,7 +1327,11 @@ body.immersive #note{top:max(20px,env(safe-area-inset-top))}
  #coBody .coCams{grid-template-columns:1fr}
  #coBody .coTiles{gap:10px}
  header{flex-wrap:wrap;row-gap:4px}
- #keysHelp summary{font-size:12px;min-height:32px}
+ #keysHelp summary{font-size:12px;min-height:40px}
+ #patrol{bottom:auto;top:max(76px,env(safe-area-inset-top) + 56px);width:min(344px,100vw - var(--hud-left) - var(--hud-right));padding:10px 14px}
+ body:not(.immersive):has(#syFPS:not([hidden])) #prompt{bottom:calc(var(--hud-meter) + 40px)}
+ body:not(.immersive):has(#ammo:not([hidden])) #prompt{bottom:calc(var(--hud-meter) + 62px)}
+ body:has(#ammo:not([hidden]),#syFPS:not([hidden])) #staffCount{display:none}
 }
 @media(prefers-reduced-transparency:reduce){
  #state,#guide,#note,#prompt,#keysHelp summary,#beltPanel,#patrol,#exchange,#ammo{background:#222226;backdrop-filter:none}
@@ -1352,7 +1403,7 @@ body.immersive #note{top:max(20px,env(safe-area-inset-top))}
 
 /* In the compact guide, the compass still opens the full floor navigator. */
 html:not(.simpleHud) :is(.brief,#pendingEntry),.simpleHud #guide #attention:not([hidden])+#pendingEntry,
-.simpleHud :is(#place>svg,#staffCount,#coRunning,#state strong,#state kbd,#tally,#guide .fullLabel){display:none!important}
+.simpleHud :is(#place>svg,#staffCount,#coRunning,#state strong,#state kbd,#tally){display:none!important}
 .simpleHud #guide .brief{display:inline-flex;align-items:center;gap:8px}
 .simpleHud #guide #state{background:none;box-shadow:none;border:0;height:38px;backdrop-filter:none}
 .simpleHud #guide #state:hover{background:#ffffff25}
@@ -1368,7 +1419,7 @@ html:not(.simpleHud) :is(.brief,#pendingEntry),.simpleHud #guide #attention:not(
  .simpleHud #guide #attention::before{display:none}
 }
 @media(max-width:440px){.simpleHud #guide #state .ico{display:none}}
-.recording :is(#officeMore .switchRow,#safeHits,#systemMenu,#connectionHelp,#readDigest,#officeReports,#patrol,#exchange,#coRunning,#caseReview,body>aside,#officeMore #teamTools,#officeMore #spaceTools,dialog:not(#safeRoster):not(#liftTrip)){display:none!important}
+.recording :is(#officeMore .switchRow,#safeHits,#systemMenu,#connectionHelp,#readDigest,#officeNotices,#patrol,#exchange,#coRunning,#caseReview,body>aside,#officeMore #teamTools,#officeMore #spaceTools,dialog:not(#safeRoster):not(#liftTrip)){display:none!important}
 .recording #guide #quickTask{opacity:.42}
 .recording #guide #recording{background:var(--tint);font-weight:600}
 #safeRoster{border:none;background:#fff;color:#1d1d1f;border-radius:20px;padding:22px;width:min(460px,92vw);box-shadow:0 18px 80px #0607123d}

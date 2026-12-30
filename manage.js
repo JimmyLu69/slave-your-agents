@@ -4,6 +4,7 @@ import {diagnose,labels,stateOrder,sessionState} from './session-state.js'
 await initLanguage()
 const $=id=>document.getElementById(id)
 const remote=location.protocol==='https:',parked=location.pathname==='/park'
+const compact=matchMedia('(max-width:860px)')
 const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n}
 let token=remote?sessionStorage.officePair:'',model,filter=0,current,creating=false,working=false,request=0,notice
 function say(text,error=false){
@@ -45,6 +46,26 @@ const kind=t=>sessionState(t,!projectsUI?undefined:reviewIds.has(t.id))
 const waiting=t=>kind(t)==='wait',issue=t=>kind(t)==='issue',running=t=>kind(t)==='work'
 const pending=t=>['wait','issue','review'].includes(kind(t))
 const filters=[['全部',()=>true],['待处理',pending],...stateOrder.map(k=>[labels[k],t=>kind(t)===k])]
+const extraFilters=$('extraFilters')
+extraFilters.onclick=()=>extraFilters.setAttribute('aria-expanded',String(extraFilters.getAttribute('aria-expanded')!=='true'))
+function foldFilters(){
+ if($('otherStatuses').contains(document.activeElement))extraFilters.focus({preventScroll:true})
+ extraFilters.setAttribute('aria-expanded','false')
+}
+$('filters').onkeydown=e=>{if(e.key==='Escape'&&compact.matches)foldFilters()}
+// Keep the same controls across live polls, in keyboard traversal order.
+const filterButtons=filters.map(([text],i)=>{
+ const b=button(text,()=>{
+  filter=i;creating=false
+  if(compact.matches)foldFilters()
+  paint()
+ })
+ b.dataset.status=['all','pending',...stateOrder][i]
+ b.append(el('span',''))
+ if(i<2)extraFilters.before(b)
+ else $('otherStatuses').append(b)
+ return b
+})
 const priority=t=>stateOrder.indexOf(kind(t))
 const statusText=t=>labels[kind(t)]
 const statusClass=t=>({wait:'warn',issue:'error',review:'warn',work:'running',idle:'idle'})[kind(t)]
@@ -62,8 +83,31 @@ function badge(t){
  icon.setAttribute('aria-hidden','true')
  return icon
 }
-// Close the session menu on outside interaction, including keyboard focus changes.
+// Keep a single set of controls, including local-only actions, as the window resizes.
+const tools=$('manageTools'),more=$('manageMore')
+function closeTools(){
+ more.setAttribute('aria-expanded','false')
+}
+function arrangeTools(){
+ closeTools()
+ if(remote||parked)return
+ if(compact.matches){
+  more.before($('commandButton'))
+  $('local').prepend($('openProjects'))
+ }else{
+  $('systemMenu').before($('commandButton'))
+  $('add').before($('openProjects'))
+ }
+}
+more.onclick=()=>more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'))
+tools.addEventListener('click',e=>{if(e.target.closest('button'))closeTools()})
+compact.addEventListener('change',arrangeTools)
+// Close both menus on outside interaction, including keyboard focus changes.
 function dismissMenu(e){
+ if(more.getAttribute('aria-expanded')==='true'){
+  if(e.key==='Escape'){closeTools();more.focus()}
+  else if(!tools.contains(e.target)&&!more.contains(e.target))closeTools()
+ }
  const menu=$('detail').querySelector('details[open]')
  if(!menu)return
  if(e.key==='Escape'){
@@ -84,7 +128,7 @@ function choose(id){
  switchTo(id);creating=false;paint()
  const row=$('people').querySelector('[aria-pressed=true]')
  if(row)row.closest('details').open=true
- if(matchMedia('(max-width:860px)').matches)$('view').scrollIntoView({block:'start'})
+ if(compact.matches)$('view').scrollIntoView({block:'start'})
 }
 function showBoard(detail){
  window.dispatchEvent(new CustomEvent('office-projects',{detail}))
@@ -129,22 +173,23 @@ function paint(){
  const advance=filter===1&&selected&&$('view').dataset.current===selected.id&&$('view').dataset.kind!==kind(selected)
  const t=advance?list[0]:selected||list[0]
  if(!creating)switchTo(t?.id)
+ $('workspace').classList.toggle('detailFirst',!creating&&!!t&&(!!t.approvals?.length||!q&&list.length===1))
  $('openProjects').dataset.key=(creating&&$('project').value)||key||t?.key||projects[0]?.key||''
- // Reuse the controls so the live poll cannot interrupt keyboard navigation.
  const distinct=new Set(filtered.filter(pending).map(kind)).size
- filters.forEach(([text,test],i)=>{
-  const count=filtered.filter(test).length
-  let b=$('filters').children[i]
-  if(!b){
-   b=button(text,()=>{filter=i;creating=false;paint()})
-   b.dataset.status=['all','pending',...stateOrder][i];b.append(el('span',''))
-   $('filters').append(b)
-  }
+ filterButtons.forEach((b,i)=>{
+  const count=filtered.filter(filters[i][1]).length
   if(b.lastChild.textContent!==String(count))b.lastChild.textContent=count
   // An empty selected filter must remain visible until the user switches away.
   b.hidden=i!==0&&i!==filter&&(!count||i>=2&&i<=4&&distinct<2)
   b.setAttribute('aria-pressed',String(i===filter))
  })
+ if(extraFilters.dataset.filter!==String(filter)){
+  extraFilters.textContent=filter>1?filters[filter][0]:'筛选'
+  extraFilters.classList.toggle('filtered',filter>1)
+  extraFilters.dataset.filter=filter
+ }
+ extraFilters.hidden=!filterButtons.some((b,i)=>i>=2&&!b.hidden)
+ if(extraFilters.hidden)foldFilters()
  const jobs=flows.filter(f=>f.running&&(!key||f.key===key))
  $('queue').hidden=!jobs.length
  $('queue').replaceChildren(...jobs.slice(-3).map(f=>el('p',(f.mode==='lead'?'主管分工':'接力')+' · '+(f.status||'进行中')+'　'+f.goal.slice(0,100))))
@@ -236,7 +281,8 @@ function paint(){
    if(window.confirm(title+'\n'+tr(action==='allow'?'仅允许本次操作？':'拒绝本次操作？')+'\n'+a.detail))
     execute({action:'decision',id:t.id,ref:t.ref,text:JSON.stringify({action,key:a.key})})
   }
-  box.append(el('b','等待你的授权 · '+a.title),el('pre',a.detail),button('拒绝',()=>decide('deny')))
+  const prompt=a.allow&&a.title==='运行命令'?'允许运行这条命令？':'等待你的授权 · '+a.title
+  box.append(el('b',prompt),el('pre',a.detail),button('拒绝',()=>decide('deny')))
   if(a.allow){const yes=button('允许一次',()=>decide('allow'));yes.className='ink';box.append(yes)}
   detail.append(box)
  }
@@ -376,6 +422,7 @@ if(!remote){
   $('resume').onclick=()=>location.replace('/manage')
  }else localStorage.officeMode='manage'
 }else if(!token)pair()
+arrangeTools()
 if(!parked){
  let timer
  async function poll(){clearTimeout(timer);await refresh();clearTimeout(timer);timer=setTimeout(poll,remote?3800:2600)}

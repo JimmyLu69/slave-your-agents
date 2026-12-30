@@ -43,7 +43,7 @@
 </defs></svg>
 <header>
 <div id="identity"><svg class="brand" aria-hidden="true"><use href="#brand"/></svg><b>Slave Your Agents</b></div>
-<button id="coRunning" hidden></button><div id="statusTools"><button id="attention" title="待处理" hidden></button><button id="state" title="打开工作台 · Tab"><span id="tally">连接中</span><strong>工作台</strong><span class="brief"><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg>员工</span><kbd>Tab</kbd></button></div>
+<button id="coRunning" hidden></button><div id="statusTools"><button id="attention" title="待处理" hidden></button><button id="state" title="打开工作台 · Tab"><span id="tally">连接中</span><strong>工作台</strong><span class="brief"><svg aria-hidden="true" class="ico"><use href="#i-team"/></svg>工作台</span><kbd>Tab</kbd></button></div>
 </header>
 <dialog id="deskStyles" aria-label="办公桌款式">
  <div class="row"><strong>办公桌</strong><select id="deskStaff" aria-label="选择员工"></select></div>
@@ -84,9 +84,9 @@
 </section>
 <button id="prompt" hidden><kbd>E</kbd>　与 Alex 对话</button>
 <nav id="guide" aria-label="办公室">
-<button id="quickTask" disabled><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg><span class="fullLabel">新任务</span><span class="brief">派单</span></button>
+<button id="quickTask" disabled><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg><span>派单</span></button>
 <button id="pendingEntry"><svg class="ico" aria-hidden="true"><use href="#i-time"/></svg>待处理</button>
-<button id="openProjects"><svg aria-hidden="true" class="ico"><use href="#i-board"/></svg><span class="fullLabel">任务看板</span><span class="brief">项目</span></button>
+<button id="openProjects"><svg aria-hidden="true" class="ico"><use href="#i-board"/></svg><span>项目</span></button>
 <button id="map" title="楼层导航 M"><svg aria-hidden="true" class="ico"><use href="#i-map"/></svg>楼层<kbd>M</kbd></button>
 <button id="returnMeeting" data-meeting hidden><span>散会返回</span><kbd>G</kbd></button>
 <details class="pop" id="officeMore"><summary title="更多操作" aria-label="更多操作"><svg aria-hidden="true" class="ico"><use href="#i-more"/></svg></summary>
@@ -119,12 +119,18 @@
 <button id="readDigest" hidden>离开期间</button>
 <button id="safeHits" disabled aria-pressed="false" title="开启后，命中员工只触发游戏动作，不发送指令。"><span>防误操作</span><b></b></button>
 <button id="immersiveMode" disabled aria-pressed="false"><span>沉浸模式</span><kbd>F9</kbd></button>
+<button class="settingsGroup" aria-expanded="false" aria-controls="displaySettings">语言与显示</button>
+<div id="displaySettings" hidden>
 <select data-language aria-label="Language · 语言"></select>
 <button id="graphics" title="点击切换画质">画质 · 中</button>
 <button id="frameRate">帧率 · 均衡</button>
+</div>
+<button class="settingsGroup" aria-expanded="false" aria-controls="accessSettings">系统与接入</button>
+<div id="accessSettings" hidden>
 <button id="systemMenu">性能与系统</button>
 <button id="connectionHelp">接入诊断</button>
 <button id="liteMode">纯管理模式</button>
+</div>
 </div></div></details>
 </nav>
 <div id="note">正在加载曼哈顿总部…</div>
@@ -145,7 +151,7 @@
 <div class="mapKey"><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg><span id="youAreHere"></span><span>点击地点前往</span><kbd>Esc</kbd>关闭</div></div>
 </section>
 <section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
-<div id="officeReports" aria-live="polite"></div>
+<div id="officeNotices"><div id="officeReports" aria-live="polite"></div></div>
 <div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
 <div class="boardTop">
 <svg class="brand" aria-hidden="true"><use href="#brand"/></svg><h2>工作台</h2><small id="taskCount" aria-live="polite"></small>
@@ -158,7 +164,7 @@
 <button data-broadcast>全员广播</button><button id="coOpen">公司运营</button>
 </div></details>
 <button id="deskLight" aria-pressed="true">关台灯</button><button id="standUp" hidden>起身</button>
-<button id="newTask" class="primary"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg>新任务</button>
+<button id="newTask" class="primary"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg>派单</button>
 <button id="expandBoard" aria-label="展开工作台" title="展开工作台"><svg aria-hidden="true" class="ico"><use href="#i-expand"/></svg></button><button id="close" aria-label="关闭面板" title="关闭 · Esc"><svg aria-hidden="true" class="ico"><use href="#i-close"/></svg></button></div>
 <div id="boardBody">
 <div id="agentList">
@@ -273,7 +279,7 @@
 <button id="leaveNative">返回办公室</button>
 <button id="confirmNative" hidden>确认启动</button>
 </dialog>
-<dialog id="playback" aria-label="本机试玩"><div class="bar"><strong id="playTitle"></strong><small id="playHint">若项目禁止嵌入，请在新标签页打开</small><button id="reloadBuild">重新加载</button><button id="separateBuild">新标签页打开</button><button id="exitBuild">返回办公室</button></div><iframe title="项目试玩" sandbox="allow-scripts allow-pointer-lock" referrerpolicy="no-referrer"></iframe></dialog>
+<dialog id="playback" aria-label="本机试玩"><div class="bar"><strong id="playTitle" dir="auto"></strong><small id="playHint" role="status" aria-live="polite" aria-atomic="true">若项目禁止嵌入，请在新标签页打开</small><button id="reloadBuild">重新加载</button><button id="separateBuild">新标签页打开</button><button id="exitBuild">返回办公室</button></div><iframe title="项目试玩" sandbox="allow-scripts allow-pointer-lock" referrerpolicy="no-referrer"></iframe></dialog>
 <dialog id="welcome" class="studioDialog" aria-labelledby="welcomeTitle">
 <div class="welcomeArt" aria-hidden="true"><div><svg class="brand"><use href="#brand"/></svg><strong>Slave Your Agents</strong></div><span dir="ltr">MANHATTAN<span>68F</span></span></div>
 <div class="studioBar"><select data-language aria-label="Language · 语言"></select><button id="exitWelcome" aria-label="关闭引导"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>

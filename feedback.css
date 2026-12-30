@@ -13,6 +13,25 @@
 #visualNote [hidden]{display:none}
 #visualNote output{flex:1;color:#99381d}
 #visualNote p,#visualNote output{font-size:13px}
-#playback .bar{overflow-x:auto}
-#playback .bar button{flex-shrink:0}
-@media(max-width:620px){#playback .bar :is(#playHint,#separateBuild){display:none}#visualNote{padding:14px}#visualNote .noteFoot{gap:6px}}
+dialog#playback .bar{
+ gap:8px;max-height:55dvh;overflow-y:auto;
+ padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left))
+}
+#playback #playTitle{min-width:92px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#playback #playHint{font-size:13px;line-height:1.5;color:#c2c2c9;overflow-wrap:anywhere}
+#playback #playHint[data-state=error]{color:#ffd19c}
+#playback #playHint[data-state=sent]{color:#fff}
+#playback .bar button{align-self:stretch;padding:8px 12px;min-height:36px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:1080px){
+ dialog#playback .bar{display:grid;grid-template-columns:minmax(92px,1fr) repeat(4,auto)}
+ #playback #playHint{order:1;grid-column:1/-1}
+ #playback .bar #gameFeedback[hidden]+#reloadBuild{grid-column:span 2}
+}
+@media(max-width:560px){
+ dialog#playback .bar{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+ #playback #playTitle{grid-column:1/-1}
+ #playback .bar button{padding:6px;min-height:40px}
+}
+@media(max-width:620px){
+ #visualNote{padding:14px}#visualNote .noteFoot{gap:6px}
+}

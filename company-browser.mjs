@@ -63,6 +63,7 @@ try{
  if(!live){
   await p.click('#officeMore summary')
   await p.click('[aria-controls=systemTools]')
+  await p.click('[aria-controls=displaySettings]')
   for(const mode of ['quiet','native','balanced']){
    await p.click('#frameRate')
    assert.equal(await p.evaluate(()=>localStorage.officeFrameRate),mode)

@@ -321,6 +321,18 @@ body > aside #taskDetail #taskNext:has(#inlineRequest:not([hidden])) {
   gap: 10px 16px;
   flex-wrap: wrap;
 }
+body > aside #taskDetail #taskNext:has(#inlineRequest:not([hidden])) {
+  display: flex;
+  padding: clamp(12px, 2vw, 18px);
+  border-radius: 15px;
+  gap: 12px;
+}
+body > aside #taskNext:has(#inlineRequest:not([hidden])) strong { font-size: 16px }
+body > aside #taskNext #inlineRequest { flex: 1 0 100%; max-width: 100% }
+body > aside #taskNext #inlineRequest button { min-height: 38px }
+@media (pointer: coarse) {
+  body > aside #taskNext #inlineRequest button { min-height: 44px }
+}
 body > aside #taskNext > div:first-child { flex: 1 1 200px; min-width: 0 }
 body > aside #taskNext span { color: var(--muted); line-height: 1.5 }
 body > aside #taskNext[data-tone=wait] strong { color: var(--amber) }
@@ -343,7 +355,7 @@ body > aside #taskDetail #taskNext #inlineRequest #inlineDeny { color: var(--dan
 body > aside #taskNext #inlineRequest button { margin: 0 }
 body > aside #taskNext #inlineRequest button:enabled:hover { filter: brightness(.97) }
 body > aside #inlineRequest > div { flex-wrap: wrap }
-body > aside #inlineRequest code { background: var(--paper); border-radius: 7px }
+body > aside #inlineRequest code { direction: ltr; text-align: start; background: var(--paper); border-radius: 7px }
 body > aside #output { color: var(--accent); background: var(--mist); text-align: start; max-width: 100% }
 body > aside #taskDetail :is(#agentInfo,#receipt,#error) { font: 400 13px/1.55 var(--sans) }
 body > aside #receipt { color: var(--muted) }
@@ -442,8 +454,6 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
   body > aside #taskDetail #taskTabs { gap: 2px 14px }
   body > aside #taskDetail #taskTabs button { font-size: 13px; padding-block: 4px 6px }
   body > aside #inspectAlex { margin-inline-start: 0 }
-  body > aside #taskDetail #taskNext:has(#inlineRequest:not([hidden])) { display: flex }
-  body > aside #taskNext #inlineRequest { flex: 1 0 100% }
   body > aside #taskDetail pre { font-size: 14px; line-height: 1.6 }
   body > aside #taskDetail pre.code { font-size: 13px }
   body > aside .boardActions .sendHint { display: none }
@@ -479,7 +489,7 @@ body > aside #taskDetail:has(#dispatch:not([hidden])) #composer textarea { heigh
 }
 @media (max-height: 665px) {
   @container workbench (width < 760px) {
-    body > aside #boardBody { flex-direction: column; overflow-y: auto }
+    body > aside:not([hidden]) #boardBody { flex-direction: column; overflow-y: auto; overflow-anchor: none }
     body > aside:not([hidden]) #taskDetail { flex: none; order: -1; min-height: 325px }
     body > aside #taskDetail pre { max-height: 180px }
     body > aside:not([hidden]) #agentList { flex-basis: 240px }

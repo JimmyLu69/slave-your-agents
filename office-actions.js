@@ -82,13 +82,13 @@ export function commandMenu(read,scene){
    if(!title)return
    available.push({type,title,hint,run,label:fold(title),search:fold([title,hint,extra].join(' '))})
   }
-  const control=(id,text,hint='')=>{
+  const control=(id,text,hint='',alias='')=>{
    const b=$(id)
-   if(b&&!b.disabled)add('action',tr(text),hint,()=>b.click(),text)
+   if(b&&!b.disabled)add('action',tr(text),hint,()=>b.click(),[text,alias,tr(alias)].join(' '))
   }
-  control(scene?'quickTask':'add','新任务','Tab')
+  control(scene?'quickTask':'add','派单','','新任务')
   if(scene)control('openOps','待处理')
-  control('openProjects','任务看板')
+  control('openProjects','项目',tr('任务看板'),'任务看板')
   const projects=new Map(data.projects.map(p=>[p.key,p.name]))
   for(const t of data.tasks){
    if(!projects.has(t.key))projects.set(t.key,t.project)

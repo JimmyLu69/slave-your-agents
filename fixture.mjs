@@ -7,9 +7,17 @@ cp.spawn=(bin,args,opts)=>{
  return spawn(process.execPath,['-e',`
  const send=data=>console.log(JSON.stringify(data))
 let current=0
+const layoutDecisions=new Map()
 const complete=status=>send({method:'turn/completed',params:{turn:{id:String(current),status}}})
 require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
  const {method,id,params,result}=JSON.parse(l)
+ if((id==='first'||id==='second')&&result){
+  layoutDecisions.set(id,result.decision)
+  if(layoutDecisions.size<2)return
+  const text=['first','second'].map(k=>k+' '+layoutDecisions.get(k)).join(', ')
+  send({method:'item/completed',params:{item:{type:'agentMessage',text}}})
+  return complete('completed')
+ }
  if(id==='permission'&&result){
   send({method:'item/completed',params:{item:{type:'agentMessage',text:'decision '+result.decision}}})
   return complete('completed')
@@ -27,6 +35,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
    send({method:'item/completed',params:{item:{type:'agentMessage',text:reply}}})
    complete('completed')
   },s.includes('职责是审查')?12500:1300)
+ }
+ if(s==='layout-multiple-approvals'){
+  layoutDecisions.clear()
+  const turn={threadId:'test',turnId:String(current)}
+  send({method:'turn/started',params:turn})
+  for(const id of ['first','second'])send({id,method:'item/commandExecution/requestApproval',params:{...turn,command:'node --test '+id}})
+  return
  }
  if(s==='approval-check'||s==='修复登录页的移动端布局'){
   const turn={threadId:'test',turnId:String(current)}

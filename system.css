@@ -1,9 +1,10 @@
 #syFPS:not([hidden]){
-  position:fixed;inset-block-end:80px;inset-inline-end:var(--gutter,22px);z-index:11;pointer-events:none;
+  position:fixed;inset-block-end:var(--hud-meter);inset-inline-end:var(--hud-end);z-index:2;pointer-events:none;
   padding:5px 10px;border-radius:8px;background:#1d1d1fd9;color:white;
   font:550 13px/1.5 var(--sans);font-variant-numeric:tabular-nums;
 }
-@media(max-width:860px){#syFPS:not([hidden]){inset-block-end:138px}}
+body:has(#ammo:not([hidden])) #syFPS{inset-block-end:calc(var(--hud-meter) + 62px)}
+body:has(aside:not([hidden]),#tour:not([hidden]),dialog[open],#keysHelp[open],#officeMore[open],#beltPanel:not([hidden])) #syFPS{display:none}
 #sySystem{
   --rail:184px;--pad:28px;
   --fade:linear-gradient(to right,var(--mist) var(--rail),var(--paper) var(--rail));
@@ -84,7 +85,9 @@
 #sySystem code{display:block;overflow-wrap:anywhere;background:var(--mist);padding:12px;border-radius:9px}
 #sySystem output{grid-column:2;grid-row:3;display:block;color:var(--danger);padding:12px var(--pad);max-height:18dvh;overflow:auto}
 #sySystem output:empty{display:none}
-@media(max-width:920px){#syFPS:not([hidden]){inset-block-end:88px;inset-inline-end:12px}}
+@media(max-width:720px){
+ body:has(#ammo:not([hidden])) #syFPS{inset-block-end:var(--hud-meter);inset-inline-end:auto;inset-inline-start:var(--hud-start)}
+}
 @media(max-width:830px){
   #sySystem{--rail:0px;--pad:20px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}
   #sySystem>.syRow{padding:15px var(--pad) 12px;grid-template-columns:1fr auto}
@@ -112,15 +115,32 @@
   #sySystem :is(button,select,input:not([type=checkbox])){min-height:42px}
 }
 #awayDigest:not([hidden]){
- position:fixed;inset-block-start:82px;inset-inline-end:clamp(12px,3vw,46px);z-index:5;
- display:flex;align-items:flex-start;gap:16px;max-width:min(92vw,470px);padding:16px 16px 16px 20px;
- background:#fff;color:#202124;border-radius:18px;box-shadow:0 8px 42px #07111c2b;
+ display:flex;align-items:flex-start;gap:8px;padding:4px 8px;padding-inline-start:15px;
+ background:#fff;color:#202124;border-radius:14px;box-shadow:var(--lift);
  font:400 14px/1.5 var(--sans);font-variant-numeric:tabular-nums
 }
-#awayDigest small{margin-inline-start:10px;color:#676970}
+#workspace>#awayDigest:not([hidden]){margin-bottom:12px;background:var(--mist);box-shadow:none}
+#awayDigest #digestToggle{
+ display:flex;align-items:center;gap:14px;text-align:start;width:100%;border-radius:8px;
+ padding:0;min-height:36px;color:inherit;background:none;font:500 13px/1.45 var(--sans)
+}
+#awayDigest #digestToggle::after{
+ content:'';flex:none;width:6px;height:6px;margin-inline-start:auto;margin-inline-end:4px;
+ border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)
+}
+#awayDigest #digestToggle[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+#digestToggle>span{overflow:hidden;text-overflow:ellipsis;color:#60646b;font-weight:400}
+#digestToggle>span span+span{margin-inline-start:12px}
+#digestToggle[aria-expanded=true]>span{display:none}
+#digestToggle strong{flex:none;max-width:65%;overflow-wrap:anywhere}
+#awayDigest #digestToggle:hover{color:var(--accent)}
+#awayDigest>button{margin-top:2px;min-width:32px;min-height:32px}
+#digestContent{padding-block:0 10px;padding-inline-end:4px}
+#awayDigest small{color:#676970}
 #awayDigest .digestCounts{display:flex;flex-wrap:wrap;margin-top:10px;gap:5px 18px;color:#505158}
 #awayDigest span{white-space:nowrap}
-#awayDigest:not([hidden]){max-height:calc(100dvh - 166px);overflow:auto}
+#officeNotices #awayDigest{min-width:0;overflow:auto;scrollbar-width:thin}
+#workspace #digestContent{max-height:32dvh;overflow:auto}
 #awayDigest>div{width:100%;min-width:0;overflow-wrap:anywhere}
 #awayDigest details{margin-top:14px;font-size:13px}
 #awayDigest summary{list-style:none;color:#2466ad;cursor:pointer;line-height:30px;font-weight:550}
@@ -134,4 +154,7 @@ body:has(#quickTask:disabled,#workspace[hidden]) #awayDigest #digestNext{display
 #awayDigest b{font-weight:600;color:#161618}
 #awayDigest button{display:grid;place-items:center;border:none;min-width:28px;min-height:28px;padding:0;background:#f2f2f5;color:#27272a;border-radius:50%;font-size:20px;line-height:1}
 #awayDigest button:hover{background:#e5e5e9}
-body.immersive #awayDigest,body:has(dialog[open],#tour:not([hidden]),#officeMore[open],#guide~aside:not([hidden])) #awayDigest{display:none!important}
+@media(pointer:coarse){
+ #awayDigest #digestToggle,#awayDigest #digestNext,#awayDigest>button{min-height:42px}
+ #awayDigest>button{margin-top:0;min-width:42px}
+}

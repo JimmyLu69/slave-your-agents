@@ -27,8 +27,21 @@ else{
    officeMenu.querySelector('.menu').scrollTop=0
   }
  }
+ const groups=officeMenu.querySelectorAll('.settingsGroup')
+ for(const group of groups)group.onclick=()=>{
+  const expand=group.getAttribute('aria-expanded')!=='true'
+  for(const button of groups){
+   const open=expand&&button===group
+   button.setAttribute('aria-expanded',String(open))
+   document.getElementById(button.getAttribute('aria-controls')).hidden=!open
+  }
+  const menu=officeMenu.querySelector('.menu')
+  const panel=document.getElementById(group.getAttribute('aria-controls'))
+  if(expand)menu.scrollTop+=Math.min(group.getBoundingClientRect().top-menu.getBoundingClientRect().top-8,
+   Math.max(0,panel.getBoundingClientRect().bottom-menu.getBoundingClientRect().bottom+10))
+ }
  officeMenu.addEventListener('click',e=>{
-  if(e.target.closest('button')&&!e.target.closest('.switchRow,#graphics,#frameRate'))officeMenu.open=false
+  if(e.target.closest('button')&&!e.target.closest('.switchRow,.settingsGroup,#graphics,#frameRate'))officeMenu.open=false
  },true)
  await import('/room.js')
 }

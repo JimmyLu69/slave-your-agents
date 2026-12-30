@@ -38,12 +38,21 @@ function simpleGuide(){
 }
 
 function digest(api){
- const panel=node('section'),content=node('div'),close=node('button','×'),trigger=$('readDigest')
+ const stack=$('officeNotices'),trigger=$('readDigest')
+ const panel=node('section'),body=node('div'),toggle=node('button'),content=node('div'),close=node('button','×')
  panel.id='awayDigest';panel.hidden=true;panel.setAttribute('aria-live','polite')
  close.setAttribute('aria-label','关闭')
  close.onclick=()=>{panel.hidden=true}
- panel.append(content,close)
- document.body.append(panel)
+ toggle.id='digestToggle';content.id='digestContent'
+ toggle.setAttribute('aria-controls',content.id)
+ function expand(open){
+  toggle.setAttribute('aria-expanded',String(open))
+  content.hidden=!open
+ }
+ toggle.onclick=()=>expand(content.hidden)
+ body.append(toggle,content);panel.append(body,close)
+ if(stack)stack.append(panel)
+ else $('workspace').querySelector('.title').after(panel)
  let saved,request=0
  const stamp=()=>{localStorage.officeLastHere=String(Date.now())}
  function metrics(report){
@@ -61,9 +70,15 @@ function digest(api){
   if(report.unknown)metric('费用未知',report.unknown+' 轮')
   return line
  }
- function display(report){
+ function display(report,manual=false){
   const fmt=new Intl.DateTimeFormat(currentLanguage(),{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
-  content.replaceChildren(node('strong','离开期间'),node('small',fmt.format(report.since)+' – '+fmt.format(report.until)),metrics(report))
+  const counts=node('span')
+  for(const [label,value] of [['已完成',report.done],['出错',report.failed],['已停止',report.stopped],['待审批',report.waiting]]){
+   if(value)counts.append(node('span',label+' '+value))
+  }
+  toggle.replaceChildren(node('strong','离开期间'),counts)
+  expand(manual||!stack&&matchMedia('(min-width:861px)').matches)
+  content.replaceChildren(node('small',fmt.format(report.since)+' – '+fmt.format(report.until)),metrics(report))
   if(report.limited)content.append(node('small','仅统计保留的记录'))
   if(report.projects.length){
    const groups=node('details'),open=node('button','待处理')
@@ -83,7 +98,13 @@ function digest(api){
   }
   panel.hidden=false
  }
- trigger.onclick=()=>{if(saved)display(saved)}
+ trigger.onclick=()=>{
+  if(!saved)return
+  stack?.querySelector('.reportMore[aria-expanded=true]')?.click()
+  display(saved,true)
+  toggle.scrollIntoView({block:'nearest'})
+  toggle.focus({preventScroll:true})
+ }
  trigger.hidden=true
  function resume(){
   if(document.hidden)return

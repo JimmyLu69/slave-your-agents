@@ -112,10 +112,18 @@ export function taskPanel(change,seatName){
   }
   render()
   revealSelected()
+  // On short screens the roster sits below the session. Show the selected
+  // request first even after the user has scrolled down to choose a row.
+  $('#boardBody').scrollTop=0
+  $('#taskDetail').scrollTop=0
  }
  function revealSelected(){
   const row=rows.querySelector('[aria-pressed=true]')
-  if(row){row.closest('details').open=true;row.scrollIntoView({block:'nearest'})}
+  if(!row)return
+  row.closest('details').open=true
+  const area=rows.getBoundingClientRect(),item=row.getBoundingClientRect()
+  if(item.top<area.top)rows.scrollTop+=item.top-area.top
+  else if(item.bottom>area.bottom)rows.scrollTop+=item.bottom-area.bottom
  }
  const feedback=new Map(),folded=new Set()
  let filter='all',firstScan=true,transcriptKey='',lastSelection='',syncProblem=false
@@ -296,7 +304,7 @@ export function taskPanel(change,seatName){
   $('#urge').hidden=input.hidden||newTask
   input.placeholder=readOnly?'':newTask?'写下要交给 '+name+' 的任务…':working&&queued?'追加指令，将在本轮结束后发送…':'给 '+(who(task)||name)+' 发消息…'
   $('#taskTitle').toggleAttribute('data-empty',!task)
-  $('#taskTitle').textContent=task?who(task)||task.provider:newTask?'新任务':'会话已离线'
+  $('#taskTitle').textContent=task?who(task)||task.provider:newTask?'派单':'会话已离线'
   $('#watchDesk').hidden=!task
   const phase=$('#taskPhase')
   phase.hidden=!task
@@ -310,29 +318,37 @@ export function taskPanel(change,seatName){
   const next=$('#taskNext')
   next.hidden=true
   $('#inlineRequest').hidden=true
-  function hint(title,text,action,fn,tone){
+  function hint(title,text,action,fn,tone,identity=false){
    next.hidden=false;next.dataset.tone=tone
    next.querySelector('strong').textContent=title
-   next.querySelector('span').textContent=text
+   const description=next.querySelector('span')
+   description.translate=!identity
+   description.textContent=text
    const b=next.querySelector('button')
    b.hidden=!action;b.textContent=action||'';b.onclick=fn
   }
   if(waiting){
-   const can=task.approvals?.length
-   hint('等待你的授权',can?task.approvals[0].title+' · 确认后才能继续':'请在原客户端处理这次请求。',can?'查看并审批':'',()=>$('#openOps').dispatchEvent(new CustomEvent('approval',{detail:task.id})),'wait')
-   if(can===1&&task.number){
-    const request=task.approvals[0]
+   const requests=task.approvals||[]
+   if(!requests.length)hint('等待你的授权','请在原客户端处理这次请求。','',null,'wait')
+   else if(requests.length>1||!task.number){
+    hint('等待你的授权',requests[0].title+' · 确认后才能继续',requests.length>1?'查看全部请求':'查看并审批',
+     ()=>$('#openOps').dispatchEvent(new CustomEvent('approval',{detail:task.id})),'wait')
+   }else{
+    const [request]=requests
+    const title=request.title==='运行命令'&&request.allow?'允许运行这条命令？':request.title
+    hint(title,task.project.name+'  /  '+task.provider+' #'+task.number,'',null,'wait',true)
     const block=$('#inlineRequest')
     block.hidden=false
     const code=block.querySelector('code')
-    if(code.textContent!==request.detail)code.textContent=request.detail
+    const detail=request.detail||tr('客户端未提供请求内容')
+    if(code.textContent!==detail){code.textContent=detail;code.scrollTop=0}
     const deny=$('#inlineDeny'),allow=$('#inlineAllow')
     deny.disabled=allow.disabled=disabled
     allow.hidden=!request.allow
     const decide=async action=>{
-     if(!window.confirm(tr(action==='allow'?'仅允许一次':'拒绝请求')+' · '+task.project.name+' / '+(who(task)||task.provider)+'\n'+request.detail))return
+     if(!window.confirm(tr(action==='allow'?'仅允许一次':'拒绝请求')+' · '+task.project.name+' / '+(who(task)||task.provider)+'\n'+detail))return
      const live=get(task.id)
-     if(!live||live.round!==task.round||!live.approvals?.some(a=>a.key===request.key))return render()
+     if(!live||live.round!==task.round||!live.approvals?.some(a=>a.key===request.key&&(action!=='allow'||a.allow)))return render()
      try{await send('decision',task.id,JSON.stringify({key:request.key,action}))}
      catch(e){$('#error').textContent=e.message}
     }
@@ -347,7 +363,8 @@ export function taskPanel(change,seatName){
   else if(task?.tempJob)hint('临时团队执行中','本阶段完成后会自动释放会话。','查看团队',()=>showProjects({tab:2}),'done')
   $('.sendHint').hidden=input.hidden
   $('.sendHint').textContent=(/Mac/.test(navigator.platform)?'⌘':'Ctrl')+' ↵'
-  const path=task?[task.project.name,task.provider,task.model!==name?task.model:null,tr(mode(task)),task.ref].filter(Boolean).join('  /  '):newTask?project()?.cwd:''
+  const inline=!$('#inlineRequest').hidden
+  const path=task?[!inline&&task.project.name,!inline&&task.provider,task.model!==name?task.model:null,!inline&&tr(mode(task)),task.ref].filter(Boolean).join('  /  '):newTask?project()?.cwd:''
   $('#path').textContent=path||''
   $('#path').title=task?.project.cwd||path||''
   $('#composer').hidden=readOnly
@@ -799,8 +816,8 @@ export function management(board,tools,scene){
      note(action==='allow'?'已允许本次请求':'已拒绝本次请求')
     }catch(e){note(e.message);signature='';render()}
    }
-   if(a.allow)actions.append(btn('允许一次',()=>respond('allow'),'ink'))
    actions.append(btn('拒绝',()=>respond('deny')))
+   if(a.allow)actions.append(btn('允许一次',()=>respond('allow'),'ink'))
   }else{
    section('当前状态',t.problem||t.officeSignal||(t.status==='出错'?t.log?.slice(-1200):''))
    if(t.desktop&&t.mode==='queue'&&t.busy)actions.append(btn('打开原会话',()=>{go(t.id);$('#openDesktop').click()}))

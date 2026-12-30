@@ -1883,7 +1883,7 @@ function paintConversation(g,m,side=0){
  g.fillText(view.name+'   /   '+view.provider,36,30,284)
  g.textAlign='right';g.fillStyle='#9fcfff'
  g.fillText(tr(view.status)+'  ·  '+view.time,492,30,156);g.textAlign='left'
- const photo=side===0&&!view.feed&&view.image&&!view.drawing
+ const photo=side===0&&!view.feed&&!view.drawing?view.image:null
  const feed=side===-1?view.terminal:side===2?view.patch:side===0?view.feed:null
  const body=side===0&&view.drawing?view.request:feed||(side===1?view.request:side===2?view.project:view.body)
  if(photo){
@@ -3904,9 +3904,12 @@ onkeydown=e=>{
   else managerUI.report(drink.reporter)
   return
  }
- if(e.code==='KeyJ'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&drawer.hidden&&tour.hidden&&$('#officeReports .reportOpen')&&getComputedStyle($('#officeReports')).visibility==='visible'){
-  $('#officeReports .reportOpen')?.click()
-  return
+ if(e.code==='KeyJ'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!popup&&drawer.hidden&&tour.hidden){
+  const report=$('#officeReports .reportOpen')
+  if(report?.getClientRects().length&&getComputedStyle(report).visibility==='visible'){
+   report.click()
+   return
+  }
  }
  if(atDesk()){
  if(e.isComposing)return
@@ -7150,7 +7153,7 @@ function createReview(){
    .map(t=>({id:t.id,provider:t.provider,name:taskBoard.who(t)||t.hireName,number:t.number,round:t.round}))
   const source=frame&&playbackURL===buildsByKey.get(key)?.url?gameFrame(frame):null
   annotate({key,targets,source,done:()=>{
-   if(frame&&playback.open)$('#playHint').textContent=tr('已发送反馈，修复后点重新加载')
+   if(frame&&playback.open)playHint('已发送反馈，修复后点重新加载','sent')
    else say('已发送反馈')
   }})
  }
@@ -7208,18 +7211,24 @@ function createReview(){
    }
   }catch{if(visit===nativeVisit)status.textContent='与办公室失去连接，请检查游戏窗口。'}
  }
+ function playHint(text,state='info'){
+  const hint=$('#playHint')
+  hint.dataset.state=state
+  hint.textContent=text
+ }
  function showTitle(key,name,url){
   const build=buildsByKey.get(key),local=url===build?.url
-  $('#playTitle').textContent=(local&&build.title||name)+'   /   '+(local?build.entry:new URL(url).host)
-  $('#playHint').textContent=local?'Esc 返回办公室':'若项目禁止嵌入，请在新标签页打开'
+  const title=$('#playTitle')
+  title.title=title.textContent=(local&&build.title||name)+'   /   '+(local?build.entry:new URL(url).host)
+  playHint(local?'Esc 返回办公室':'若项目禁止嵌入，请在新标签页打开')
  }
  $('#playReport').onclick=()=>play(zone,current)
  $('#reloadBuild').onclick=async ()=>{
   const original=playbackURL,ok=await discover()
   if(!playback.open||original!==playbackURL)return
-  if(!ok){$('#playHint').textContent='无法连接办公室，请稍后重试';return}
+  if(!ok){playHint('无法连接办公室，请稍后重试','error');return}
   const frame=$('#playback iframe'),key=frame.dataset.project
-  if(!binding(key)){$('#playHint').textContent='未找到游戏，等构建完成后再试';return}
+  if(!binding(key)){playHint('未找到游戏，等构建完成后再试','error');return}
   playbackURL=binding(key)
   showTitle(key,gameProjects().get(key)?.name||'本机试玩',playbackURL)
   frame.src=playbackURL
@@ -7233,7 +7242,7 @@ function createReview(){
  window.addEventListener('message',e=>{
  if(!playback.open||e.source!==$('#playback iframe').contentWindow)return
  if(e.data==='exit-play')leavePlayback()
- if(e.data==='play-error')$('#playHint').textContent='游戏脚本报错，请检查导出资源后重新加载'
+ if(e.data==='play-error')playHint('游戏脚本报错，请检查导出资源后重新加载','error')
  })
  playback.onclose=()=>{
   const f=$('#playback iframe');f.onload=null;f.removeAttribute('src');keys.clear()

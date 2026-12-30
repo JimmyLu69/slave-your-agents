@@ -116,16 +116,33 @@ async function queueTest(){
  }
 }
 const errors=[]
+let cancelNext=false,lastPrompt='',dispatchRequests=0
+async function cancelAction(id,expected){
+ const before=dispatchRequests
+ cancelNext=true;lastPrompt=''
+ await p.click(id)
+ await p.waitForSelector('#prCenter:not([aria-busy])')
+ assert.match(lastPrompt,expected)
+ assert.equal(dispatchRequests,before)
+}
 async function panel(){
  p=await browser.newPage({viewport:{width:1340,height:860}})
  p.setDefaultTimeout(18000)
  p.on('pageerror',e=>errors.push(e.message))
- p.on('dialog',d=>d.accept())
+ p.on('request',r=>{if(r.url().endsWith('/desk/dispatch'))dispatchRequests++})
+ p.on('dialog',d=>{
+  lastPrompt=d.message()
+  if(cancelNext){cancelNext=false;return d.dismiss()}
+  return d.accept()
+ })
  await p.goto(base+'/manage')
  await p.click('#openProjects')
  await p.waitForSelector('.prBoard')
+ assert.equal(await p.locator('#dispatchToggle').count(),0)
+ assert.match(await p.innerText('#dispatchOpen'),/本项目派单设置/)
  await p.click('#dispatchOpen')
  await p.waitForSelector('#dispatchApply')
+ assert.equal(await p.locator('#dispatchToggle').count(),0)
 }
 try{
  await mkdir(dir);await mkdir(other)
@@ -204,6 +221,12 @@ try{
  const guard=(await until(s=>s.tasks.some(t=>t.id===approval&&t.approvals?.length))).tasks.find(t=>t.id===approval)
  await api('project',{key:first,action:'depend',target:two,round:1,needs:[{id:approval,round:1}],accept:false,text:'follow-up'})
  const {stamp}=cfg
+ await p.click('#prCenter [data-view="12"]')
+ await p.waitForSelector('#dispatchToggle')
+ assert.equal(await p.locator('#dispatchApply,#prScope').count(),0)
+ assert.equal(await p.innerText('#dispatchToggle'),'暂停所有项目派单')
+ await cancelAction('#dispatchToggle',/暂停所有项目.*正在执行的任务与审批不受影响/)
+ assert.equal((await desk()).dispatch.paused,false)
  await p.click('#dispatchToggle')
  await p.waitForSelector('#dispatchStop')
 
@@ -222,8 +245,13 @@ try{
  assert((await desk(second)).tasks[0].busy)
  await screen('pause')
  await p.getByRole('button',{name:'刷新',exact:true}).click()
+ await cancelAction('#dispatchStop',/中断以下任务/)
+ assert((await desk(second)).tasks[0].busy)
  await p.click('#dispatchStop')
  await until(s=>s.tasks.some(t=>t.id===busy&&t.status==='已停止'),second)
+ await cancelAction('#dispatchToggle',/恢复所有项目/)
+ assert.equal((await desk()).dispatch.paused,true)
+ console.log('PASS project isolation, cancel pause, cancel interruption and cancel resume without sending a request')
  await p.click('#dispatchToggle')
  await until(s=>s.dependencies[0]?.state==='done')
  assert.equal((await desk()).tasks.find(t=>t.id===two).ref,2)
