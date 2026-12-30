@@ -1,6 +1,6 @@
 import {workHabits} from './behavior.js'
 import {loadPortraits,portrait} from './portraits.js'
-import {loadWardrobe,figure,officeArms,poseForearms,skinTone,officeOutfit,distantUniform} from './wardrobe.js'
+import {loadWardrobe,figure,femaleFits,maleFits,officeArms,poseForearms,skinTone,officeOutfit,distantUniform} from './wardrobe.js'
 import {clone} from './SkeletonUtils.js'
 import {playerHands,weight,manicure,refineFingers,closeArms,armSkin,prepareSkin} from './hands.js'
 import * as T from './three.module.js'
@@ -43,7 +43,7 @@ function deskLegs(actor,j,model,shift){
  // previously fitted seat height when the legs fold.
  const ground=.004,length=(thigh+shin)*scale.y
  const [sole,heel,tip]=model==='classic'?[127,-76,268]:[82,-55,210]
- return {ground,sole:sole*.001,heel:heel*.001,tip:tip*.001,track:Math.abs(left.x)+.015,thigh:thigh*scale.y,shin:shin*scale.y,length,pitch:-drop*Math.sqrt((1+.075**2)/(1-drop*drop)),toe:toe.y/Math.hypot(toe.x,toe.z)}
+ return {ground,hipY:left.y,sole:sole*.001,heel:heel*.001,tip:tip*.001,track:Math.abs(left.x)+.015,thigh:thigh*scale.y,shin:shin*scale.y,length,pitch:-drop*Math.sqrt((1+.075**2)/(1-drop*drop)),toe:toe.y/Math.hypot(toe.x,toe.z)}
 }
 // Rest the hand just outside the thigh. Leave a small, backward bend at
 // the elbow instead of forcing every wrist to the same point above the hip.
@@ -51,6 +51,19 @@ function relaxedArm(actor,bone,s,local,time){
  const shoulder=pos(bone('Arm')),elbow=pos(bone('ForeArm')),wrist=pos(bone('Hand'))
  const span=shoulder.distanceTo(elbow)+elbow.distanceTo(wrist)
  const half=Math.abs(actor.worldToLocal(shoulder.clone()).x)
+ const g=actor.userData.gait
+ if(g?.female!=null){
+  // Let one palm settle slightly ahead of the opposite thigh. Keep the
+  // elbow nearer the rib cage and the thumb just in front of the side seam.
+  const wave=Math.sin(time*1.08+s+g.bias)
+  const spread=((g.female?.241:.224)-half+.004*s*g.bias)*actor.scale.x
+  const forward=.079+s*.026*g.style+.009*wave
+  const drop=Math.sqrt((span*(.983+s*.004*g.style))**2-spread**2-forward**2)
+  const goal=shoulder.add(local(new V(s*spread,-drop,forward)))
+  reachArm(bone,goal,local(new V(s*.11,0,-1)))
+  aim(bone('Hand'),bone('HandMiddle1'),local(new V(s*(g.female?.11:.08),-1,.175+.04*s*g.style+.017*wave)))
+  return
+ }
  const sway=.008*Math.sin(time*1.36+s)
  const hem=actor.userData.hemClearance??.248
  const spread=T.MathUtils.clamp(hem-half,.043,.176)*actor.scale.x
@@ -77,6 +90,33 @@ function fingers(b,side,amount,t){
  joint.rotateZ(-sign*clamp(bend,0,k===2?1.62:1.28))
  }}
 }
+// Resting fingers curl progressively from index to little finger. Close
+// the thumb alongside the index more firmly as the walk becomes a run.
+function swingGrip(actor,j,side,s,g,t){
+ const run=g.weight*g.run
+ const beat=Math.sin(2*Math.PI*g.phase-.56)*s
+ // Aiming the fingers alone leaves the palm at the mercy of the elbow's
+ // twist. Roll the back of the hand outwards in the actor's frame; the
+ // thumb then leads the swing and rises naturally with the forearm.
+ const hand=j[side+'Hand']
+ hand.parent.updateWorldMatrix(true,false)
+ const frame=new T.Matrix4().copy(hand.parent.matrixWorld).invert().multiply(actor.matrixWorld)
+ const axis=new V(1,0,0).applyQuaternion(hand.quaternion)
+ const back=new V(0,1,0).applyQuaternion(hand.quaternion)
+ const outward=new V(s,0,.047+.037*g.style+.073*g.weight*beat).transformDirection(frame)
+ hand.rotateX(Math.atan2(axis.dot(back.clone().cross(outward)),back.dot(outward)))
+ const grip=(g.female?.116:.13)+.012*g.style+.013*s*g.bias+g.weight*(.053+.021*beat)
+ fingers(j,side,mix(grip,.755+.034*beat,run),t)
+ const thumb=j[side+'HandThumb1']
+ if(thumb){
+  thumb.userData.beforeTyping??=thumb.quaternion.clone()
+  thumb.rotateX(.334*run)
+  thumb.rotateY(s*mix(.339,.08,run))
+  thumb.rotateZ(s*mix(.29-.033*g.weight*beat,0,run))
+ }
+ for(const [i,digit] of ['Index','Middle','Ring','Pinky'].entries())
+  j[side+'Hand'+digit+'1']?.rotateY(s*mix([.25,-.116,-.324,-.50][i],[.153,-.072,-.251,-.426][i],run))
+}
 // One normalized cycle = two steps. office clips sampled at 120 Hz have
 // different left strikes, at frames 46/126 and 78/88. Rephase before mixing.
 const smooth=T.MathUtils.smoothstep, clamp=T.MathUtils.clamp, mix=T.MathUtils.lerp
@@ -91,10 +131,42 @@ function record(g,phase,i){
  const w=cycleValue(g.walk,phase+46/126,i)
  return g.run?mix(w,cycleValue(g.jog,phase+78/88,i),g.run):w
 }
+// Damped response to the actual vertical and lateral motion of the
+// torso. Advance at most 1/120 s per substep, including the settling tail.
+function followFit(actor,g,dt){
+ const fit=actor.userData.fitMotion
+ if(!fit)return
+ const {mesh,prev,p,v}=fit
+ const out=mesh.morphTargetInfluences
+ if(!out)return
+ if(!mesh.geometry.morphAttributes.position||dt>.16||fit.gait!==g){
+  fit.gait=g
+  prev.fill(0);p.fill(0);v.fill(0);out.fill(0)
+  if(!mesh.geometry.morphAttributes.position||dt>.16)return
+ }
+ if(!(dt>0)||!g.weight&&!fit.moving)return
+ const steps=Math.ceil(dt*120),h=dt/steps
+ fit.moving=false
+ for(let i=0;i<2;i++){
+  const goal=i?.79*g.sway+.21*g.twist:15*(g.bob+.037*g.weight)
+  const speed=i?17:20,damping=i?1.23:1.04
+  for(let n=1;n<=steps;n++){
+   const base=mix(prev[i],goal,n/steps)
+   v[i]+=h*speed*(speed*(base-p[i])-damping*v[i])
+   p[i]+=h*v[i]
+  }
+  prev[i]=goal
+  if(!g.weight&&Math.abs(p[i])<.001&&Math.abs(v[i])<.015)p[i]=v[i]=0
+  else fit.moving=true
+  out[i]=Math.tanh(p[i]-goal)
+ }
+}
 function gait(actor,legs,takes,distance,dt,enabled=true,belt=false,stairs=null){
- const g=actor.userData.gait??={phase:0,weight:0,speed:0,feet:[{},{}]}
+ const g=actor.userData.gait??={phase:actor.userData.female!=null&&Math.sin(actor.id*1.71)<0?.5:0,weight:0,speed:0,feet:[{},{}],bias:Math.sin(actor.id*1.71),style:Math.cos(actor.id*.964)}
+ g.female=actor.userData.female
+ g.free=enabled
  const speed=Math.min(8,Math.abs(distance)/Math.max(dt,.00001))
- if(!enabled){g.weight=0;g.speed=0}
+ if(!enabled){g.weight=0;g.speed=0;g.look=g.shoulders=g.bank=0}
  const moving=enabled&&speed>.015
  g.weight=T.MathUtils.damp(g.weight,moving?1:0,16,dt)
  if(g.weight<.002)g.weight=0
@@ -102,14 +174,16 @@ function gait(actor,legs,takes,distance,dt,enabled=true,belt=false,stairs=null){
  if(!g.weight){
  g.bob=g.twist=g.sway=g.lean=g.run=g.speed=0
  for(const f of g.feet)f.anchor=null
+ followFit(actor,g,dt)
  return g
  }
  if(moving)g.speed=g.speed?T.MathUtils.damp(g.speed,speed,15,dt):speed
  const v=g.speed
  g.run=smooth(v,1.75,2.55)
- const lengthScale=Math.sqrt(legs.length/.89)
+ const lengthScale=Math.sqrt(legs.length/.89)*(g.female&&!stairs?1-.037*(1-g.run):1)
  // cadence in steps/min, stride in metres (same foot to same foot).
  g.cadence=mix(clamp(114+34*(v-1.3),85,134),clamp(164+12*(v-3),152,225),g.run)/lengthScale
+ if(g.female!=null&&!stairs)g.cadence*=1+.034*g.style
  g.stride=stairs?stairs.step*(v>1.5?4:2):v*120/g.cadence
  g.phase=(1+g.phase+(moving?distance/Math.max(.15,g.stride):0))%1
  g.walk=takes['07_01'];g.jog=takes['09_01']
@@ -127,6 +201,7 @@ function gait(actor,legs,takes,distance,dt,enabled=true,belt=false,stairs=null){
  const spring=half<g.stance?-.061-.019*Math.sin(Math.PI*half/Math.min(.5,g.stance))**2:
  -.061+.076*smooth(.5-g.stance,0,.23)*Math.sin(Math.PI*(half-g.stance)/(.5-g.stance))**2
  g.bob=mix(-.037+.027*step,spring,g.run)*g.weight
+ followFit(actor,g,dt)
  return g
 }
 function balance(j,base,g,local,lean){
@@ -135,7 +210,8 @@ function balance(j,base,g,local,lean){
  pelvis.position.copy(center)
  pelvis.quaternion.copy(base.Hips)
  if(g.weight){
- const world=pos(pelvis).add(local(new V(.026*g.sway,0,.006*g.twist)))
+ const amplitude=g.female?.028:g.female===false?.022:.026
+ const world=pos(pelvis).add(local(new V(amplitude*g.sway,0,.006*g.twist)))
  pelvis.position.copy(pelvis.parent.worldToLocal(world))
  pelvis.rotateY(-.078*g.twist)
  pelvis.rotateZ(-.026*g.sway)
@@ -147,6 +223,39 @@ function balance(j,base,g,local,lean){
  j.Neck.rotateY(-chest)
  j.Neck.rotateZ(-.009*g.sway)
  j.Neck.rotateX(-.6*lean-.78*g.lean)
+ if(g.female!=null){
+  // Rounded, lowered clavicles at ease. Restore the original reach when
+  // props, a chair or the keyboard own the shoulders.
+  for(const s of [-1,1]){
+   const name=s>0?'LeftShoulder':'RightShoulder'
+   const joint=j[name]
+   joint.quaternion.copy(base[name])
+   if(!g.free)continue
+   const relaxed=(g.female?.124:.172)+.035*s*g.bias-.078*g.run
+   joint.rotateZ(-s*(relaxed+.026*g.sway*s))
+   joint.rotateY(-s*(.106+.022*g.style)-.038*g.twist)
+  }
+  if(g.free){
+   const tilt=(1-g.weight)*.025*g.bias
+   j.Spine1.rotateZ(tilt)
+   j.Neck.rotateZ(-.66*tilt)
+   j.Neck.rotateX(g.female?-.022:-.012)
+  }
+ }
+}
+// Look through the corner first. The shoulders follow and the head levels
+// against the bank. Smooth the angle in time rather than per rendered frame.
+function staffTurn(j,g,delta,rate,t,dt){
+ const rest=1-g.weight
+ const shift=rest*.017*Math.sin(t*1.04+.62*Math.sin(t*.77))
+ const look=clamp(delta,-1.36,1.36)
+ g.look=T.MathUtils.damp(g.look||0,look,14,dt)
+ g.shoulders=T.MathUtils.damp(g.shoulders||0,g.look,7.4,dt)
+ g.bank=T.MathUtils.damp(g.bank||0,g.weight*clamp(rate*.017,-.086,.086),11,dt)
+ j.Spine1.rotateY(.13*g.shoulders)
+ j.Spine1.rotateZ(shift-g.bank)
+ j.Neck.rotateY(.37*g.look-.06*g.shoulders)
+ j.Neck.rotateZ(.8*g.bank-.68*shift)
 }
 // Active upper-body ragdoll. The hips and feet remain controlled by the
 // navigation rig so that recovery can lead straight into the return run.
@@ -254,28 +363,86 @@ function brace(actor,j,dt,home,seated,local){
 }
 // Preserve knee direction while standing up from a chair.
 function foldLeg(dirs,s,legs,transfer){
- const axis=new V(.032*s,-transfer.drop,transfer.z)
+ const axis=new V(transfer.x??.032*s,-transfer.drop,transfer.z)
  const reach=clamp(axis.length(),Math.abs(legs.thigh-legs.shin)+.001,legs.length-.0002)
  axis.normalize()
  const along=(legs.thigh**2-legs.shin**2+reach**2)/(2*reach)
- const knee=new V(s*.052,0,1).projectOnPlane(axis).normalize().multiplyScalar(Math.sqrt(Math.max(0,legs.thigh**2-along**2))).addScaledVector(axis,along)
+ const knee=new V(transfer.knee??s*.052,0,1).projectOnPlane(axis).normalize().multiplyScalar(Math.sqrt(Math.max(0,legs.thigh**2-along**2))).addScaledVector(axis,along)
  dirs[0].copy(knee);dirs[1].copy(axis).multiplyScalar(reach).sub(knee)
  dirs[2].set(s*.064,legs.toe,1)
+}
+// Use the same two-bone chain at both ends of a transfer. The ankle height
+// follows the floor, not the seat. Knees and shoes therefore settle together
+// for desks, sofas and conference chairs of different heights.
+function staffLeg(actor,dirs,s,legs,sit,floor){
+ const {female,bias,style}=actor.userData.gait,side=s*bias
+ const tuck=smooth(sit,0,1)
+ const step=clamp(sit+s*.056*Math.sin(sit*Math.PI),0,1)
+ const lift=.032*Math.sin(Math.PI*step)**2
+ const depth=legs.thigh/Math.hypot(1,legs.pitch)+(.062+.044*side)*legs.shin
+ const x=mix(s*((female?-.031:.003)+.009*style),female?-.019*s+.021*bias:.038*s,tuck)
+ const knee=mix(.018*s,female?-.024*s+.013*bias:.061*s,tuck)
+ const drop=legs.hipY+actor.position.y-floor-(legs.sole+.004)*actor.scale.y-lift
+ foldLeg(dirs,s,legs,{x,knee,drop,z:mix(.009+.04*side,depth,step)})
+ dirs[2].x=mix(s*(.095+.033*side),female?.04*s+.038*bias:.108*s,tuck)
 }
 // Angles in the sagittal plane. Shoulder leads elbow by 26 ms and wrist
 // by 56 ms, independent of render rate. Flexion is relative to the parent.
 function strideArm(dirs,g,s){
  const i=s>0?9:24
  const pitch=(k,lag)=>Math.atan2(record(g,g.phase-lag*g.cadence/120,k+2),-record(g,g.phase-lag*g.cadence/120,k+1))
- const upper=clamp(pitch(i,0),-55*rad,50*rad)
- const lower=upper+clamp(pitch(i+3,.026)-pitch(i,.026),7*rad,128*rad)
- const hand=lower+clamp(pitch(i+3,.056)-lower,-18*rad,18*rad)
- const lateral=clamp(s*record(g,g.phase,i)+.105,.105,.35)
- const inside=clamp(s*record(g,g.phase-.026*g.cadence/120,i+3),-.32,.12)
+ let upper=clamp(pitch(i,0),-55*rad,50*rad)
+ let lower=upper+clamp(pitch(i+3,.026)-pitch(i,.026),7*rad,128*rad)
+ let hand=lower+clamp(pitch(i+3,.056)-lower,-18*rad,18*rad)
+ // Keep a swinging hand outside the hip while it passes the side seam.
+ // As the elbow bends there is room for the wrist to swing inwards again.
+ const guard=g.female==null?0:1-smooth(Math.abs(lower),.25,1.12)
+ const spread=g.female?.042:.069
+ let lateral=clamp(s*record(g,g.phase,i)+.105,.105,.35)+guard*spread
+ let inside=clamp(s*record(g,g.phase-.026*g.cadence/120,i+3),-.32+.274*guard,.12)
+ let palm=inside*.8
+ if(g.female!=null&&g.run<1){
+  // The source take is a brisk walk. Preserve its timing and elbow lag at
+  // office speeds, with a smaller forward arc and a softer wrist follow.
+  const effort=smooth(g.speed,.22,1.72)
+  const scale=(.26+.294*effort+.047*g.style+.025*s*g.bias)
+  const arm=upper*scale-.043
+  const fore=arm+clamp(.115+.38*(lower-upper)+.018*g.bias,.16,.415)
+  const arc=Math.abs(.282*Math.sin(arm)+.253*Math.sin(fore))
+  const clear=smooth(arc,.088,.195)
+  const flare=(g.female?.126:.149)+.026*s*g.bias
+  lateral=mix(flare+.14*lateral,lateral,g.run)
+  // Keep the relaxed fingertips outside the moving skirt. The extra space
+  // comes from the lower arm and wrist only while passing the hip.
+  inside=mix((g.female?.171:.103)*(1-clear)-.076*clear+.094*inside,inside,g.run)
+  palm=mix((g.female?.126:.066)*(1-clear)-.038*clear,palm,g.run)
+  hand=mix(fore-.049+.47*(hand-lower),hand,g.run)
+  upper=mix(arm,upper,g.run)
+  lower=mix(fore,lower,g.run)
+ }
+ if(g.female||g.female===false&&g.run<1){
+  dirs[3].set((g.female?.155:.11)*s,-1,.046)
+  dirs[4].set((g.female?.187:.072)*s,-1,.245)
+  dirs[5].set((g.female?.11:.08)*s,-1,.175)
+ }
+ if(g.female!=null&&g.run){
+  const reach=Math.abs(.282*Math.sin(upper)+.253*Math.sin(lower))
+  const nearHip=g.run*(1-smooth(reach,.14,.30))
+  inside+=.033*nearHip
+  palm+=.061*nearHip
+  if(g.female){
+   // The two takes pass the hip at different times. Their blend draws a
+   // chord through the skirt, so follow the outside of the arc instead.
+   const arc=nearHip*(.043+(.4+.61*smooth(g.run,.44,.84))*(1-g.run))
+   lateral+=arc*.35
+   inside+=arc
+   palm+=arc*.41
+  }
+ }
  const dir=(angle,x)=>new V(s*x,-Math.cos(angle),Math.sin(angle)).normalize()
  dirs[3].normalize().lerp(dir(upper,lateral),g.weight)
  dirs[4].normalize().lerp(dir(lower,inside),g.weight)
- dirs[5].normalize().lerp(dir(hand,inside*.8),g.weight)
+ dirs[5].normalize().lerp(dir(hand,palm),g.weight)
 }
 // Solve in the actor's unscaled frame. Some staff have different horizontal
 // and vertical scales, so extracting a world quaternion alone skews the knee.
@@ -314,7 +481,8 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0,stairs=null){
  const root=actor.position
  // The torso can face the view while the footfalls still follow travel.
  const sideways=offset*Math.sin(sideAngle)
- const track=s*legs.track+sideways
+ const narrow=g.female==null||stairs?0:((g.female?.047:.023)-.006*g.style)*(1-g.run)
+ const track=s*(legs.track-narrow)+sideways
  const nominal=new V(s*Math.max(.047,s*track),0,offset*Math.cos(sideAngle)).applyAxisAngle(upAxis,yaw).add(root)
  if(!planted||g.belt||!f.anchor||Math.abs(ph-f.ph)>.18||f.anchor.distanceToSquared(nominal)>.16){
  f.anchor=planted?nominal.clone():null
@@ -361,7 +529,9 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0,stairs=null){
  target.y=mix(target.y,lift,smooth(u,0,.077)*(1-smooth(u,.981,1)))
  }
  }
- const rest=new V(s*legs.track/actor.scale.x,(ground-root.y)/sy+ankle,0)
+ // The heel/toe pitch already includes the gait fade. Applying that fade
+ // again to the pivot height pushes the toe through the floor on take-off.
+ const rest=new V(s*(legs.track-narrow)/actor.scale.x,(ground-root.y)/sy+(g.female==null?ankle:baseY),0)
  target.lerp(rest,1-w)
  if(stairs){
   // The FK swing and the toe pivot both change the ankle's final position.
@@ -399,8 +569,17 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0,stairs=null){
  const fk=f.fk&&sink<.001
  direct(hip,shin,fk?f.upper:knee,actor)
  direct(shin,foot,fk?f.lower:calf,actor)
- const angle=Math.atan(legs.toe)+roll
- direct(foot,toe,new V(s*.025,Math.sin(angle),Math.cos(angle)).applyAxisAngle(upAxis,f.pivot),actor)
+ if(g.female==null){
+  const angle=Math.atan(legs.toe)+roll
+  direct(foot,toe,new V(s*.025,Math.sin(angle),Math.cos(angle)).applyAxisAngle(upAxis,f.pivot),actor)
+ }else{
+  // Staff footwear is flat in bind space. Cancel shin twist as well as pitch
+  // so the inner and outer edges of the sole plant together during a turn.
+  shin.updateWorldMatrix(true,false)
+  foot.quaternion.setFromRotationMatrix(new T.Matrix4().copy(shin.matrixWorld).invert().multiply(actor.matrixWorld))
+  foot.rotateY(f.pivot+s*.025)
+  foot.rotateX(-roll)
+ }
  }
 }
 
@@ -469,7 +648,10 @@ function keyClearance(actor,wrist,s,tip){
  let low=Infinity
  const v=new V()
  for(const {mesh,indices} of keySurfaces.get(wrist)){
- mesh.updateWorldMatrix(true,false)
+ // SkinnedMesh refreshes its inverse bind on updateMatrixWorld only. The
+ // worker may just have moved from a different floor, before any render.
+ if(actor.userData.female!=null)mesh.updateMatrixWorld(true)
+ else mesh.updateWorldMatrix(true,false)
  for(const i of indices){
  mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld)
  if(tip){
@@ -484,9 +666,15 @@ function keyClearance(actor,wrist,s,tip){
 // One desk pose layer for the home and movable seats. Blend in the actor's
 // frame, then solve the wrist in world space against the animated portrait.
 const poseKeys=['think','image','test','error','wait','report','read','code','reply','work']
-// The caster follows the person getting up, with a short damped coast.
-function rollSeat(chair,target,dt){
+// The cushion and pelvis travel together until the employee is clear.
+// A free chair can coast, but spring lag under load leaves the sitter in midair.
+function rollSeat(chair,target,dt,engaged){
  const r=chair.userData
+ if(engaged){
+  r.velocity=0
+  chair.position.z=r.seat=target
+  return
+ }
  r.seat??=target
  r.velocity??=0
  for(let left=dt;left>0;left-=1/90){
@@ -586,7 +774,7 @@ function deskPose(actor,j,stage,t,dt,cam){
  p.stretch=T.MathUtils.damp(p.stretch||0,rest?smooth(cycle,56,57.55)*(1-smooth(cycle,59,60.7)):0,7,dt)
  const pauseEye=rest?smooth(cycle,40,40.76)*(1-smooth(cycle,42.07,42.89)):0
  p.rub=stage?T.MathUtils.damp(p.rub||0,pauseEye,16,dt):0
- if(!stage)p.stretch=0
+ if(!stage)p.stretch=p.burst=0
  const pause=smooth(Math.sin(p.elapsed*.92+actor.id),.79,.99)
  p.clock+=dt*(.78+.62*p.code+.17*p.reply)*(1+.116*Math.sin(t*3.2+actor.id))
  p.drive=p.code+p.reply+p.work*(.5+.5*Math.sin(t*1.9))
@@ -598,6 +786,13 @@ function deskPose(actor,j,stage,t,dt,cam){
  const angle=Math.atan2(cam.position.x-a.x,cam.position.z-a.z)-actor.rotation.y
  const turn=focus*clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-1.08,1.08)
  const scan=Math.sin(1.58*t)
+ // Let the shoulders settle into a burst before looking back at the screen.
+ // The wrist solve runs afterwards so a weight shift cannot move a pressed key.
+ const burst=p.burst=T.MathUtils.damp(p.burst||0,p.drive,5.2,dt)
+ const track=Math.sin(1.35*p.clock+actor.id)
+ j.Spine1.rotateX(.019*burst)
+ j.Spine1.rotateY(.022*track*burst)
+ j.Neck.rotateX(.063*burst*smooth(track,.47,.94))
  j.Spine1.rotateX(-.19*p.stretch+.014*breath+.036*fatigue+.055*p.rub)
  j.Neck.rotateX(.054*p.rub+.021*fatigue-.009*breath)
  j.Neck.rotateZ(-.076*p.rub)
@@ -696,7 +891,9 @@ function keyHands(actor,bone,s,sign,desk,time,amount,withdraw,near){
  goal.y+=.105*Math.sin(withdraw*Math.PI)
  goal.z+=sign*.12*Math.sin(withdraw*Math.PI)
  }
- reachArm(bone,goal,new V(-sign*s*.77,-.87,sign*.47))
+ const elbow=actor.userData.female==null?.77:actor.userData.female?.86:1.02
+ const pole=()=>new V(-sign*s*elbow,-.87,sign*.47)
+ reachArm(bone,goal,pole())
  const axis=new V(sign*s*.084,-.046-.025*tap,-sign).normalize()
  const old=pos(bone('HandMiddle1')).sub(pos(wrist)).normalize()
  axis.lerp(old,withdraw).normalize()
@@ -740,7 +937,7 @@ function keyHands(actor,bone,s,sign,desk,time,amount,withdraw,near){
  const middle=pos(bone('HandMiddle4')||bone('HandMiddle3'))
  const homeRow=.189+.021*Math.sin(time*4.3+s)
  handGoal.z+=sign*T.MathUtils.clamp(homeRow-(middle.z-z)*sign,-.052,.035)*reach
- reachArm(bone,handGoal,new V(-sign*s*.77,-.87,sign*.47))
+ reachArm(bone,handGoal,pole())
  wrist.quaternion.copy(wrist.parent.getWorldQuaternion(new Q()).invert().multiply(rotation))
  // Remove the last few millimetres of error on non-uniformly scaled arms.
  if(withdraw===0){
@@ -928,60 +1125,99 @@ function uniformPrints(library){
  return ink
 }
 function printGarment(o,id,ink,folds){
- const layout=new T.Vector4(.059,1.376,.083,[2,10,13].includes(id)?1:0)
+ if(o.geometry.hasAttribute('finish'))o.material.defines={...o.material.defines,OFFICE_FITTINGS:1}
+ const fitted=femaleFits.includes(id)
+ const layout=new T.Vector4(fitted?.086:.076,1.365,fitted?.048:.056,[0,1,6,7,13,15].includes(id)?1:0)
  // Coordinates are taken before skinning. The print deforms with the cloth
  // and receives the garment's existing light, shadows, folds and occlusion.
  o.material.onBeforeCompile=shader=>{
  shader.uniforms.foldPose={value:folds};shader.uniforms.printMap={value:ink};shader.uniforms.printFit={value:layout}
- shader.vertexShader='varying vec3 cloth; varying float gather; uniform vec4 foldPose;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ shader.vertexShader=`
+ #ifdef OFFICE_FITTINGS
+ attribute float finish;
+ varying float fabric;
+ #endif
+ varying vec3 cloth; varying float gather; uniform vec4 foldPose;
+ `+shader.vertexShader.replace('#include <begin_vertex>',`
  #include <begin_vertex>
  cloth=position;
  float hem=smoothstep(.9,1.04,cloth.y)*(1.-smoothstep(1.12,1.34,cloth.y));
+ #ifdef OFFICE_FITTINGS
+ if(finish>3.5)hem=0.;
+ #endif
  float bodyMask=1.-smoothstep(.16,.26,abs(cloth.x));
  float bias=cloth.x*sign(cloth.z);
  float ripple=sin(69.*cloth.y+11.*bias+foldPose.x+foldPose.z*bias*9.);
  gather=hem*bodyMask*ripple*(.32+.46*foldPose.y+.21*abs(foldPose.z));
  // Always displace outwards. The leading thigh needs more clearance on its own side.
- float stride=max(0.,foldPose.z*sign(cloth.x));
+ float stride=max(0.,foldPose.z*clamp(cloth.x*8.,-1.,1.));
  float clearHem=hem*bodyMask*smoothstep(.03,.1,cloth.z)*(.009*stride+.01*foldPose.y);
  transformed.z+=clearHem+sign(cloth.z)*.0028*abs(gather);
- transformed.y+=clearHem*.72;
+ transformed.y+=clearHem*.72*smoothstep(1.085,1.135,cloth.y);
  // Diagonal compression folds follow the raised arm and the supporting knee.
  // Displace outwards only, away from the skin and the inside seam.
  float ax=abs(cloth.x);
  float sleeve=smoothstep(.21,.32,ax)*(1.-smoothstep(.39,.49,ax))*smoothstep(1.28,1.4,cloth.y);
  float compression=sin(ax*102.+cloth.z*29.+cloth.y*21.+foldPose.z*1.9);
  float knee=(1.-smoothstep(.02,.131,abs(cloth.y-.482)))*smoothstep(.025,.08,ax);
+ #ifdef OFFICE_FITTINGS
+ fabric=finish;
+ if(fabric==1.)knee=0.;
+ #endif
  float flex=sin(cloth.y*128.-ax*30.+foldPose.z*2.1+cloth.z*11.);
  float tuck=sleeve*compression*(.37+.43*foldPose.y)+knee*flex*(.24+.35*foldPose.y+.21*foldPose.w);
  transformed.z+=.0024*sign(cloth.z)*abs(tuck);
  gather+=.76*tuck;
  `)
- shader.fragmentShader='varying vec3 cloth; varying float gather; uniform vec4 printFit; uniform sampler2D printMap;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader=`
+ #ifdef OFFICE_FITTINGS
+ varying float fabric;
+ #endif
+ varying vec3 cloth; varying float gather; uniform vec4 printFit; uniform sampler2D printMap;
+ `+shader.fragmentShader.replace('#include <color_fragment>',`
  #include <color_fragment>
  bool back=cloth.z<0.;
- float span=back?.117:printFit.z;
+ float span=back?.075:printFit.z;
  vec2 pt=vec2(back?-cloth.x:cloth.x-printFit.x,cloth.y-printFit.y-(back?.047:0.));
  vec2 st=pt/vec2(span,.375*span)+.5;
  float frontMask=smoothstep(.022,.060,abs(cloth.z));
- float mask=texture2D(printMap,st).a*frontMask;
+ float mask=texture2D(printMap,st).a*frontMask*step(max(abs(st.x-.5),abs(st.y-.5)),.499);
  vec3 color=mix(vec3(.76,.735,.65),vec3(.022,.025,.032),printFit.w);
  // Fine knit in rest coordinates with distance-filtered threads.
  vec2 weave=vec2(cloth.x+.51*cloth.z,cloth.y+.18*cloth.z)*3650.;
  float resolved=1.-smoothstep(1.3,4.,length(fwidth(weave)));
  float knit=sin(weave.x)*sin(weave.y)+.44*cos(weave.y*.54+weave.x*.32);
+ #ifdef OFFICE_FITTINGS
+ if(fabric>3.5)knit=0.;
+ #endif
  diffuseColor.rgb*=1.+.122*gather+.058*resolved*knit*smoothstep(.2,.5,cloth.y);
  diffuseColor.rgb=mix(diffuseColor.rgb,color,mask*.94);
  `).replace('#include <roughnessmap_fragment>',`
  #include <roughnessmap_fragment>
  roughnessFactor=clamp(roughnessFactor-.06*gather+.045*knit*resolved,.5,.96);
+ #ifdef OFFICE_FITTINGS
+ if(fabric>.5)roughnessFactor=fabric>3.5?.65:(fabric<1.5?.63:(fabric>2.5?.29:.39));
+ #endif
+ `).replace('#include <normal_fragment_begin>',`
+ #include <normal_fragment_begin>
+ #ifdef OFFICE_FITTINGS
+ // At oblique angles a longer path through the yarn hides the skin.
+ // Keep it opaque in the depth buffer, including when the legs cross.
+ if(fabric>.5&&fabric<1.5){
+   float view=abs(dot(normal,normalize(vViewPosition)));
+   diffuseColor.rgb=mix(vec3(.007,.006,.009),diffuseColor.rgb,view*view);
+   diffuseColor.rgb+=vec3(.017,.016,.021)*pow(max(0.,1.-abs(view-.64)),6.);
+ }
+ #endif
  `)
  }
 }
 function dressPortrait(actor,bank,model,profile,number){
  const ordinal=number
  const id=profile.id,f=profile.gender==='女',b=bones(actor)
+ actor.userData.female=f
  const garment=actor.getObjectByName('Office_Outfit')
+ if(f)actor.userData.fitMotion={mesh:garment,prev:[0,0],p:[0,0],v:[0,0]}
  actor.userData.folds=new T.Vector4()
  printGarment(garment,model,bank.userData.ink,actor.userData.folds)
  if(id>=30)number=(number*3+5)%(f?14:16)
@@ -989,7 +1225,7 @@ function dressPortrait(actor,bank,model,profile,number){
  const joint=b.Head,origin=pos(joint)
  // Size the face from the standing skeleton. A wide jacket or a narrow waist
  // should not stretch the skull, the glasses or the jaw along with it.
- actor.userData.hemClearance=({10:.301,13:.281,6:.261,14:.25,15:.24})[model]??.236
+ actor.userData.hemClearance=f?.248:.255
  const stature=origin.y+.194*actor.scale.y
  const size=T.MathUtils.clamp(1+.56*(stature-1.77)+(f?-.018:0),.91,1.05)
  const group=new T.Group()
@@ -1040,7 +1276,7 @@ function dressPortrait(actor,bank,model,profile,number){
   hair.color.copy(initialColor)
   if(opts.hair)hair.color.set(opts.hair)
   if(full!==original)full.dispose()
-  armShape=opts.color?officeArms(Number(opts.cut)||0):bare
+  armShape=opts.color?officeArms(Number(opts.cut)||0,model):bare
   body.geometry=high?closeArms(body,armShape):armShape
   full=opts.color?officeOutfit(model,Number(opts.cut)||0,opts.color):original
   coat.geometry=far?distantUniform(full):full
@@ -1393,13 +1629,13 @@ function staffFloor(scene,desks,library,limits,resources){
  for(const [i,d] of desks.entries()){
  if(d.real)continue
  const female=d.profile.gender==='女'
- const models=female?[0,10,14,15]:[6,7,1,2,9,11,13]
+ const models=female?femaleFits:maleFits
  const num=team.filter(n=>n.female===female).length
  const model=models[num%models.length]
  const actor=clone(library.get(model)),joints=bones(actor),base={}
  const scale=(female?.91:.93)+(i*17%29)*.0035
- const build=({0:1.042,6:.983,10:1.018,14:.98,15:.98})[model]??1
- actor.scale.set(scale*build*(.956+.012*(i*7%9)),scale,scale*(.961+.011*(i*5%8)))
+ const build=female?.964+.007*(i*7%9):.997+.009*(i*7%9)
+ actor.scale.set(scale*build,scale,scale*(.98+.008*(i*5%8)))
  actor.updateMatrixWorld(true)
  const hip=pos(joints.Hips).y
  const legs=deskLegs(actor,joints,model,.608-hip)
@@ -1521,6 +1757,7 @@ function staffFloor(scene,desks,library,limits,resources){
   // Cloning a half-turn through a quaternion can encode it as X=Z=π, Y=0.
   // Restore a pure heading before solving knees, elbows and the parcel in local space.
   const forward=new V(0,0,1).applyQuaternion(actor.quaternion)
+ body.userData.female=actor.userData.female
   body.rotation.set(0,Math.atan2(forward.x,forward.z),0)
   const box=new T.Group()
   function part(w,h,d,y,z,color){
@@ -1617,9 +1854,9 @@ function staffFloor(scene,desks,library,limits,resources){
     const bone=n=>j[side+n]
     if(!walk.weight){
      const dirs=[new V(s*.075,sit===1?legs.pitch:-1,sit),new V(0,-1,.07*sit),new V(0,legs.toe,1)]
-     if(sit>.001&&sit<.999)foldLeg(dirs,s,legs,seatedTransfer(legs,.608-e.start.y,sit))
+     if(sit)staffLeg(body,dirs,s,legs,sit,0)
      const chain=['UpLeg','Leg','Foot','ToeBase']
-     dirs.forEach((dir,k)=>aim(bone(chain[k]),bone(chain[k+1]),local(dir)))
+     dirs.forEach((dir,k)=>direct(bone(chain[k]),bone(chain[k+1]),dir,body))
     }
     const grip=box.position.clone().add(local(new V(s*.221,-.074,-.053)))
     if(s===-1&&desk)grip.lerp(folder.position.clone().add(local(new V(-.084,.042,-.036))),1-smooth(e.age,.95,1.21))
@@ -1678,9 +1915,10 @@ function staffFloor(scene,desks,library,limits,resources){
  withdraw=smooth(u,.008,.3)
  sit=1-T.MathUtils.smootherstep(u,.145,.575)
  lean=.39*smooth(u,.035,.255)*(1-smooth(u,.27,.615))
- roll=smooth(u,.05,.36)*(1-smooth(u,.79,1))
+ const shift=.29*smooth(u,.035,.32)
+ roll=(shift+.36*smooth(u,.31,.565))*(1-smooth(u,.76,1))
  const lastX=at.x,lastZ=at.z
- at.copy(seat);at.z+=sign*.29*smooth(u,.035,.32)
+ at.copy(seat);at.z+=sign*shift
  const pass=T.MathUtils.smootherstep(u,.48,1)
  at.lerp(m.home,pass)
  if(u>.39){
@@ -1746,7 +1984,7 @@ function staffFloor(scene,desks,library,limits,resources){
  }
  else angle=m.talking?Math.atan2(cam.position.x-at.x,cam.position.z-at.z):m.angle
  }
- rollSeat(d.chair,roll*.65*sign,dt)
+ rollSeat(d.chair,roll*sign,dt,transfer&&!meeting)
  const typing=!meeting&&m.phase==='work'
  if(!typing&&actor.userData.deskPose?.habit)habits.release(actor,d)
  if(typing)m.recalled=false
@@ -1797,11 +2035,7 @@ function staffFloor(scene,desks,library,limits,resources){
  if(service)j.Spine1.rotateX(.41*service.lean)
  j.Neck.quaternion.copy(base.Neck);j.Neck.rotateY(m.look*.78+(typing?.047:.13)*Math.sin(.81*time));j.Neck.rotateX(.07+.055*Math.sin(2*time)-Math.abs(m.look)*.18)
  balance(j,base,walk,local,lean)
- if(!typing&&!service&&!sit){
-  j.Neck.rotateY(T.MathUtils.clamp(turnDelta*.24,-.43,.43))
-  const bank=walk.weight*clamp(m.spin*.017,-.086,.086)
-  j.Spine1.rotateZ(-bank);j.Neck.rotateZ(bank*.78)
- }
+ if(!typing&&!service&&!sit)staffTurn(j,walk,turnDelta,m.spin,time,poseDt)
  if(typing)j.Neck.rotateX(.134*read)
  const pose=deskPose(actor,j,typing&&!m.talking?m.behavior:null,time,poseDt,cam)
  habits.pose(actor,j,d,pose,time,poseDt)
@@ -1821,22 +2055,15 @@ function staffFloor(scene,desks,library,limits,resources){
  const dirs=[new V(s*.075,-1+.94*sit,sit),new V(0,-1,.07*sit),new V(0,-.78,1),new V(s*.38,-1,.18*sit),new V(-s*.055,-1,.19+.62*sit),new V(0,-.7,.45)]
  if(!moving&&!activity?.run&&!sit)dirs[2].y=m.legs.toe
  const onSofa=!meeting&&activity&&m.place?.kind==='sofa'
- if((!activity||onSofa||meeting)&&sit>.6){
- const seated=onSofa?m.legs.lounge:m.legs
- if(onSofa)dirs[0].x=s*(.11+.07*Math.sin(i*3+s))
- const weight=ease(sit,.6,1)
- dirs[0].y+=(seated.pitch+.06)*weight
- dirs[2].y+=(seated.toe+.78)*weight
- }
- if(transfer&&sit>.001&&sit<.999)foldLeg(dirs,s,m.legs,seatedTransfer(m.legs,m.hip,sit))
- else if(walk.weight)strideArm(dirs,walk,s)
+ if(!stepping)staffLeg(actor,dirs,s,onSofa?m.legs.lounge:m.legs,sit,grade+(activity?.run?activity.height:0))
+ if(walk.weight)strideArm(dirs,walk,s)
  const chain=['UpLeg','Leg','Foot','ToeBase','Arm','ForeArm','Hand','HandMiddle1']
  for(let n=stepping?3:0;n<(typing?3:6);n++){
  const idx=n<3?n:n+1
  const direction=dirs[n]
  if(activity&&sit&&n===3)direction.set(s*.19,-1,.1)
  if(activity&&sit&&n===4)direction.set(-s*.27,-.57,.82)
- if(stepping&&n>=3)direct(bone(chain[idx]),bone(chain[idx+1]),direction,actor)
+ if(stepping||n<3)direct(bone(chain[idx]),bone(chain[idx+1]),direction,actor)
  else aim(bone(chain[idx]),bone(chain[idx+1]),local(direction))
  }
  if(!typing&&!walk.weight&&!sit&&(!activity||service))relaxedArm(actor,bone,s,local,time)
@@ -1856,6 +2083,7 @@ function staffFloor(scene,desks,library,limits,resources){
  }
  }
  if(service&&s===-1)serveArm(actor,bone,m.cup,service)
+ else if(walk.weight||!sit&&!service&&dist<8)swingGrip(actor,j,side,s,walk,time)
  else if(dist<8)fingers(j,side,typing?.12:activity&&sit?.062:.18,time)
  if(typing||transfer&&withdraw<1)keyHands(actor,bone,s,sign,d,pose.clock,pose.drive,withdraw,dist<6&&pose.stretch<.01)
  if(typing&&s===-1)deskGesture(actor,j,bone,pose,local,time)
@@ -1964,7 +2192,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
 
  let focus
  const reflect=await reflectedPlayer(person,mirror,scene,drink,takes,shapes)
- const library=new Map([0,1,2,6,7,9,10,11,13,14,15].map(id=>[id,figure(id)]))
+ const library=new Map([...femaleFits,...maleFits].map(id=>[id,figure(id)]))
  await document.fonts.load('590 178px Manrope')
  const bank={userData:{shapes,ink:uniformPrints(library)}}
  const alex=clone(library.get(7))
@@ -1977,7 +2205,8 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  })
  // The head, neck and torso share the original skinned skeleton.
  alex.scale.setScalar(.98);scene.add(alex)
- const legs=deskLegs(alex,b,7,-.39)
+ const leadHip=pos(b.Hips).y
+ const legs=deskLegs(alex,b,7,.608-leadHip)
  dressPortrait(alex,bank,7,desks[14].profile,desks.slice(0,14).filter(d=>d.profile.gender==='男').length)
  const fill=new T.DirectionalLight(0xfff1e6,.79)
  fill.position.set(6,6,10);scene.add(fill)
@@ -2119,7 +2348,8 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  if(phase==='desk'){recalled=false;holdDesk=Math.max(alex.userData.hosting?1:0,holdDesk-dt)}
  if(alex.visible&&!conference&&!busy&&!holdDesk&&phase==='desk'&&age>2&&drink.connected&&!(drink.action?.type==='rest'&&drink.action.x===-1.3)){cmd('休息');offDuty=true}
  if(!conference&&busy&&phase!=='desk'&&phase!=='back'&&phase!=='sit'&&(trip!=='汇报'||!drink.reporter))recall()
- let sit=0,w=0,sip=0,heading=Math.PI,rolling=1,lean=0,withdraw=1
+ let sit=0,w=0,sip=0,heading=Math.PI,rolling=1.64,lean=0,withdraw=1
+ const transfer=!conference&&(phase==='rise'||phase==='sit')
  const route=trips[trip]
  if(phase==='desk'){sit=1;rolling=0;withdraw=0}
  const pass=!conference&&drink.doorPassenger?.id!==drink.leadId&&(phase==='go'||phase==='back')&&drink.sidestep(pedestrian,at,dt,cam.position)
@@ -2129,11 +2359,15 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  else if(phase==='rise'||phase==='sit'){
  const f=blend(phase==='rise'?age/1.65:1-age/1.65)
  withdraw=smooth(f,0,.29)
- rolling=smooth(f,.03,.65)
+ const shift=.72*smooth(f,.025,.69)
+ rolling=shift+.33*smooth(f,.36,.67)+.59*smooth(f,.68,1)
  lean=.37*smooth(f,.02,.32)*(1-smooth(f,.33,.78))
  sit=1-smooth(f,.17,.69)
- at.set(0,0,-1.58+.72*smooth(f,.025,.69))
- heading=Math.PI-smooth(f,.66,1)*Math.PI*.5
+ at.set(0,0,-1.58+shift)
+ // Approach from the aisle facing left. Avoid a half-turn on the first
+ // frame of the return, including a recall halfway through standing up.
+ const direction=phase==='sit'&&Math.sin(yaw)<0?1:-1
+ heading=Math.PI+direction*smooth(f,.66,1)*Math.PI*.5
  if(age>=1.65){if(phase==='rise')switchTo('go');else{switchTo('desk');drink.trip=trip=''}}
  }else if(phase==='go'||phase==='back'){
  const go=phase==='go',target=route[index]||[0,-.86]
@@ -2190,12 +2424,13 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  }
  }
  if(!w)pedestrian.speed=0
- rollSeat(chair,rolling*1.64,dt)
+ rollSeat(chair,rolling,dt,transfer)
  const turnDelta=Math.atan2(Math.sin(heading-yaw),Math.cos(heading-yaw))
- yaw+=T.MathUtils.clamp(turnDelta*(1-Math.exp(-13*dt)),-5.8*dt,5.8*dt)
+ const spin=T.MathUtils.clamp(turnDelta*(1-Math.exp(-13*dt)),-5.8*dt,5.8*dt)
+ yaw+=spin
  alex.rotation.y=yaw
  const walk=gait(alex,legs,takes,w,dt,!sit&&phase!=='pause')
- const h=lerp(legs.ground,!conference&&trip==='休息'&&phase==='pause'?-.315:-.39,sit)
+ const h=lerp(legs.ground,(!conference&&trip==='休息'&&phase==='pause'?.683:.608)-leadHip,sit)
  const point=conference?.at||at
  alex.position.set(point.x,h+walk.bob,point.z)
  const local=v=>v.applyAxisAngle(new V(0,1,0),yaw)
@@ -2209,6 +2444,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  b.Spine1.rotateX(-.24*flinch);b.Neck.rotateY(.26*flinch)
  }
  balance(b,rest,walk,local,lean)
+ if(!sit&&!conference&&phase!=='pause')staffTurn(b,walk,turnDelta,spin/Math.max(dt,.0001),t,dt)
  const pose=deskPose(alex,b,typing?drink.workPhase:null,t,dt,cam)
  habits.begin(t,typing)
  habits.pose(alex,b,desks[14],pose,t,dt)
@@ -2231,22 +2467,22 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  for(const [side,s] of [['Left',1],['Right',-1]]){
  const bone=n=>b[side+n]
  const hand=bone('Hand');hand.userData.bindPosition??=hand.position.clone();hand.position.copy(hand.userData.bindPosition)
- const onSeat=!conference&&phase==='pause'?0:smooth(sit,.6,1)
- const dirs=[new V(s*.075,-1+.94*sit+(legs.pitch+.06)*onSeat,sit),new V(0,-1,.07*sit),
- new V(0,sit?-.78+(legs.toe+.78)*onSeat:legs.toe,1),
+ const dirs=[new V(s*.075,-1,0),new V(0,-1,0),new V(0,legs.toe,1),
  new V(s*.29,-1,.08*sit),new V(-s*.16,-1,.15+.68*sit),new V(0,-.65,.34)]
  if(walk.weight)strideArm(dirs,walk,s)
- else if(phase!=='pause'&&sit>.001&&sit<.999)foldLeg(dirs,s,legs,seatedTransfer(legs,1.003,sit))
+ else staffLeg(alex,dirs,s,legs,sit,0)
  const chain=['UpLeg','Leg','Foot','ToeBase','Arm','ForeArm','Hand','HandMiddle1']
  for(let k=walk.weight?3:0;k<6;k++){
  const idx=k<3?k:k+1
  const joint=bone(chain[idx])
  joint.quaternion.copy(rest[side+chain[idx]])
- aim(joint,bone(chain[idx+1]),local(dirs[k]))
+ if(k<3)direct(joint,bone(chain[idx+1]),dirs[k],alex)
+ else aim(joint,bone(chain[idx+1]),local(dirs[k]))
  }
  const holding=!!service&&s===-1
  if(!walk.weight&&!sit)relaxedArm(alex,bone,s,local,t)
- fingers(b,side,holding?.52:.085+active*.055,t)
+ if(walk.weight||!sit&&!service)swingGrip(alex,b,side,s,walk,t)
+ else fingers(b,side,holding?.52:.085+active*.055,t)
  if(alex.visible&&withdraw<1)keyHands(alex,bone,s,1,desks[14],pose.clock,pose.drive*active,withdraw,pose.stretch<.01)
  if(typing&&s===-1)deskGesture(alex,b,bone,pose,local,t)
  if(typing&&pose.stretch>.01)stretchArm(bone,pose,s,local,t,rest[side+'Hand'])
@@ -2342,9 +2578,9 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
    bone('Hand').position.copy(bone('Hand').userData.bindPosition??bone('Hand').position)
    const dirs=[new V(s*.075,sit?legs.pitch+.064:-1,sit),new V(0,-1,.08*sit),new V(0,legs.toe,1),new V(s*.27,-1,.11),new V(-s*.06,-1,.31),new V(0,-.7,.45)]
    if(!walk.weight){
-    if(sit>.001&&sit<.999)foldLeg(dirs,s,legs,seatedTransfer(legs,m.hip,sit))
+    staffLeg(actor,dirs,s,legs,sit,y)
     const chain=['UpLeg','Leg','Foot','ToeBase']
-    for(let i=0;i<3;i++)aim(bone(chain[i]),bone(chain[i+1]),local(dirs[i]))
+    for(let i=0;i<3;i++)direct(bone(chain[i]),bone(chain[i+1]),dirs[i],actor)
    }
    if(work){
     const wrist=new V(s*(.109+.016*Math.cos(4*t+s)),.846+.008*Math.sin(19*t+s),.395+.016*Math.sin(4*t+s))
@@ -2364,12 +2600,13 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
     reachArm(bone,local(new V(-.21,1.08+.089*motion,.34+.05*Math.cos(3*t))).add(actor.position),local(new V(-.48,-1,-.42)))
     aim(bone('Hand'),bone('HandMiddle1'),local(new V(.39,.13+.36*motion,1)))
    }else relaxedArm(actor,bone,s,local,t)
-   if(!sip)fingers(j,side,work?.13:.18,t)
+   if(walk.weight||!work&&!seated&&!talk&&!sip)swingGrip(actor,j,side,s,walk,t)
+   else if(!sip)fingers(j,side,work?.13:.18,t)
   }
   actor.userData.lip.mesh.userData.animate(t,false,dist,null,view)
   poseForearms(j)
  }
- const member={actor:alex,joints:b,legs,base:rest,cup,hip:.998,at}
+ const member={actor:alex,joints:b,legs,base:rest,cup,hip:leadHip,at}
  return {render,transitFrame,roam,member,cmd,resetSeat,at,staff,arrive,resetTrips,depart(id,m,ordinary){
   const r=arrivals.get(id)
   if(r)clearEntry(r)

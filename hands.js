@@ -655,11 +655,11 @@ export function closeArms(mesh,base){
   const dist=mesh.skeleton.bones[k].name.endsWith('3')?d:Math.min(Math.abs(d),Math.abs(d-joints[k].distanceTo(joints[k+1])*1000))
   const t=Math.exp(-((dist/4.45)**2))
   crease[i]=t
-  if(i>=base.attributes.position.count){
-   const normal=src.attributes.normal
-   const bump=t*.00057
-   for(let j=0;j<3;j++)data.position[3*i+j]+=normal.getComponent(i,j)*bump
-  }
+  // Move the original ring and its new midpoints together. Displacing
+  // only the midpoint vertices leaves alternating spikes at each joint.
+  const normal=src.attributes.normal
+  const bump=t*.00036
+  for(let j=0;j<3;j++)data.position[3*i+j]+=normal.getComponent(i,j)*bump
  }
  const index=Array.from(src.index.array),count=index.length
  // Fit against the displaced skin, including the raised knuckles.
@@ -847,7 +847,7 @@ export function armSkin(mat){
    float creases=pow(.5+.5*cos(creasePhase),4.)*(.58+.42*sin(r.z*.82+.13*r.x));
    float knuckles=jointFold*(1.-nail)*smoothstep(737.,780.,r.x);
    diffuseColor.rgb*=mix(skinTint(micro),vec3(1.),nail);
-   diffuseColor.rgb*=1.-knuckles*(vec3(.023,.089,.072)+.125*creases*textureWeight);
+   diffuseColor.rgb*=1.-knuckles*(vec3(.019,.059,.051)+.089*creases*textureWeight);
    diffuseColor.rgb*=vec3(1.,.975,.978)*(1.-.13*smoothstep(772.,814.,r.x)*(1.-dorsal));
    diffuseColor.rgb*=vec3(1.+.035*blush,1.-.095*blush,1.-.061*blush)*(1.-fold+.061*(grain-.5)*textureWeight);
    float knuckleRidge=sin((r.z+.12*r.x)*.296+.33*sin(.057*r.x));

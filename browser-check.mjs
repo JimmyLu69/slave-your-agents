@@ -65,6 +65,73 @@ try{
  })
  assert(anatomy)
  console.log('PASS: continuous neck, material attributes, hand weights, nails and close-up LOD')
+ // Exercise the same outfit and detail switches used by the staff editor.
+ // A far mesh must keep its fabric channels, and the near mesh must still
+ // refer to the actor's own skeleton after changing sleeve lengths.
+ const outfits=await p.evaluate(()=>{
+  // Both cuffs must be reachable over the same connected surface.
+  function joined(geometry){
+   const p=geometry.attributes.position,faces=geometry.index.array
+   const parent=Int32Array.from({length:p.count},(_,k)=>k)
+   const root=k=>{
+    while(parent[k]!==k)k=parent[k]=parent[parent[k]]
+    return k
+   }
+   let left=0,right=0
+   for(let k=0;k<faces.length;k+=3){
+    const a=root(faces[k])
+    parent[root(faces[k+1])]=a
+    parent[root(faces[k+2])]=a
+   }
+   for(let k=0;k<p.count;k++){
+    if(p.getX(k)<p.getX(left))left=k
+    if(p.getX(k)>p.getX(right))right=k
+   }
+   return p.getX(left)<-.32&&p.getX(right)>.32&&root(left)===root(right)
+  }
+  const fits=new Map(qa.pool.map(m=>[m.model,m]))
+  let checked=0
+  for(const {actor,model,female} of fits.values()){
+   const shirt=actor.getObjectByName('Office_Outfit'),arms=actor.getObjectByName('Office_Body')
+   const original=shirt.geometry
+   for(const cut of [0,1,2]){
+    actor.userData.style({cut,color:'#496172'})
+    for(const distance of [18,4]){
+     actor.userData.detail(distance,2)
+     const {finish,position}=shirt.geometry.attributes
+     if(distance===4&&!joined(shirt.geometry))throw Error('Detached sleeve '+model)
+     if(female&&distance===4){
+      const targets=shirt.geometry.morphAttributes
+      if(shirt.morphTargetInfluences?.length!==2||targets.position?.length!==2||targets.normal?.length!==2)throw Error('Missing targets '+model)
+      for(const a of [...targets.position,...targets.normal]){
+       if(a.count!==position.count||!a.array.every(Number.isFinite))throw Error('Invalid deformation '+model)
+      }
+     }
+     if(!finish||finish.count!==position.count||finish.array.includes(1)!==female)throw Error('Missing fabric '+model)
+     if(female&&!finish.array.some((v,i)=>v===4&&position.getY(i)>1.05&&position.getY(i)<1.15))throw Error('Missing torso '+model)
+     for(const {geometry,skeleton} of [shirt,arms]){
+      const {position,skinIndex,skinWeight}=geometry.attributes
+      if(!position.array.every(Number.isFinite)||!geometry.index.array.every(k=>k<position.count))throw Error('Invalid mesh '+model)
+      for(let k=0;k<position.count;k++){
+       let total=0
+       for(let i=0;i<4;i++){
+        const w=skinWeight.getComponent(k,i)
+        if(w<0||w>1||skinIndex.getComponent(k,i)>=skeleton.bones.length)throw Error('Invalid binding '+model)
+        total+=w
+       }
+       if(!(Math.abs(total-1)<.0001))throw Error('Invalid weights '+model)
+      }
+     }
+     checked++
+    }
+   }
+   actor.userData.style({})
+   if(shirt.geometry!==original)throw Error('Outfit not restored '+model)
+  }
+  return checked
+ })
+ assert.equal(outfits,11*3*2)
+ console.log('PASS: staff fits, all three cuts, hosiery, sleeve changes and distant models')
  const focusTest=await p.evaluate(()=>{
   const head=qa.drawRig.actor.userData.lip.mesh
   const {animate,gaze}=head.userData
