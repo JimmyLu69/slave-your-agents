@@ -2033,5 +2033,15 @@
  "选择项目和 Agent，确认后再发送。": "Escolha o projeto e o agente. Confira antes de enviar.",
  "查看交付记录，验收或要求返工。": "Confira as entregas, aprove o trabalho ou peça alterações.",
  "连接 Agent": "Conectar um agente",
- "右键查看操作": "Botão direito para ações"
+ "右键查看操作": "Botão direito para ações",
+ "语音喊话": "Falar",
+ "按住 T 喊话": "Segure T para falar",
+ "对准员工或工牌，按住 T 喊话": "Mire no funcionário ou no crachá e segure T para falar",
+ "正在听，松开 T 转成文字。": "Ouvindo. Solte T para transcrever.",
+ "允许顶嘴": "Permitir retrucar",
+ "朗读": "Ler em voz alta",
+ "请员工先回嘴，再拟一句更狠的回怼。核对后才发送。": "Peça uma réplica e uma resposta mais afiada. Revise antes de enviar.",
+ "加码回怼": "Rebater",
+ "等员工回嘴…": "Aguardando réplica…",
+ "未收到回嘴，请查看会话。": "Sem réplica. Veja a conversa."
 }

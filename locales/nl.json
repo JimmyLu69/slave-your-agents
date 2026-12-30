@@ -2033,5 +2033,15 @@
  "选择项目和 Agent，确认后再发送。": "Kies een project en agent. Controleer voor verzending.",
  "查看交付记录，验收或要求返工。": "Bekijk opleveringen, keur ze goed of vraag om wijzigingen.",
  "连接 Agent": "Agent verbinden",
- "右键查看操作": "Rechtsklik voor acties"
+ "右键查看操作": "Rechtsklik voor acties",
+ "语音喊话": "Spreken",
+ "按住 T 喊话": "Houd T vast om te praten",
+ "对准员工或工牌，按住 T 喊话": "Richt op een medewerker of naamkaartje en houd T ingedrukt",
+ "正在听，松开 T 转成文字。": "Ik luister. Laat T los om de tekst te zien.",
+ "允许顶嘴": "Weerwoord toestaan",
+ "朗读": "Voorlezen",
+ "请员工先回嘴，再拟一句更狠的回怼。核对后才发送。": "Vraag om een weerwoord en een scherpere reactie. Controleer de tekst voor je hem verstuurt.",
+ "加码回怼": "Terugkaatsen",
+ "等员工回嘴…": "Wachten op weerwoord…",
+ "未收到回嘴，请查看会话。": "Geen weerwoord ontvangen. Bekijk het gesprek."
 }

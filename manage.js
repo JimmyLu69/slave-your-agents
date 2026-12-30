@@ -139,7 +139,14 @@ const drafts=new Map(),folded=new Set()
 const dispatchFiles=composerFiles($('dispatch'),$('task'))
 const replyFiles=composerFiles($('send'),$('more'))
 const localWrite=!remote&&!recordingMode&&!parked
-const composing=()=>!!current&&($('more').value!==''||document.activeElement===$('more')||replyFiles.has())
+const speech=localWrite?(await import('./voice-input.js')).voiceInput('manageMic',$('more'),{
+ changed:busy=>{$('send').querySelector('.ink').disabled=busy||working}
+}):null
+if(speech){
+ $('more').before(speech.status)
+ $('send').querySelector('.ink').before(speech.mic)
+}
+const composing=()=>!!current&&($('more').value!==''||document.activeElement===$('more')||speech?.busy||replyFiles.has())
 function recipient(node,parts){
  const addr=parts.filter(Boolean).join(' · ')
  if(node.dataset.addr===addr)return
@@ -373,6 +380,8 @@ function paint(){
  }
  for(const b of people.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.id===current&&!creating))
  $('create').hidden=!creating;$('view').hidden=creating||!t;$('empty').hidden=creating||!!t
+ speech?.bind(!creating&&t?.steer&&!working?JSON.stringify([t.id,t.key,t.ref]):'')
+ if(speech)$('send').querySelector('.ink').disabled=working||speech.busy
  if(creating||!t)return
  $('view').dataset.current=t.id;$('view').dataset.kind=kind(t)
  const approvals=filtered.filter(s=>s.approvals?.length).sort(order).flatMap(s=>s.approvals.map(a=>[s.id,a.key]))
@@ -468,6 +477,7 @@ function paint(){
  $('more').placeholder=t.busy?'追加指令或调整方向…':'继续这条会话，补充新要求…'
  $('send').onsubmit=e=>{
   e.preventDefault()
+  if(speech?.busy)return
   if(!t.background||confirm('接续此后台会话？'))execute({action:'steer',id:t.id,ref:t.ref,text:$('more').value},$('more'))
  }
 }

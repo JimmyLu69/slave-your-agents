@@ -23,6 +23,7 @@
     "test:props": "node props-check.mjs",
     "test:penthouse": "node penthouse-check.mjs",
     "test:broadcast": "node broadcast-check.mjs",
+    "test:voice": "node voice-check.mjs",
     "test:circulation": "node circulation-check.mjs",
     "test:portrait": "node portrait-check.mjs",
     "test:projects": "node projects-check.mjs",

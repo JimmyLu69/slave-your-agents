@@ -35,6 +35,17 @@ dialog.actionPanel#employeeMenu{padding:30px;width:min(470px,94vw)}
 #employeeMenu.actionPanel button:enabled:hover{filter:brightness(.94)}
 #employeeMenu textarea{display:block;width:100%;margin:18px 0 0;border:0;background:var(--mist);padding:12px;border-radius:10px;box-sizing:border-box;font:inherit;color:inherit;resize:vertical}
 #employeeMenu output:not(:empty){display:block;margin-top:12px;font-size:13px}
+#employeeMenu .talkOptions{display:flex;flex-wrap:wrap;align-items:center;gap:7px 18px;margin-top:14px;padding:0}
+@media(min-width:880px){
+ dialog.actionPanel#employeeMenu.talkLive{width:min(408px,42vw);padding:24px;margin-inline:auto 28px}
+ dialog.actionPanel#employeeMenu.talkLive::backdrop{background:#151a2110;backdrop-filter:none}
+}
+#employeeMenu .talkOptions label{display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
+#employeeMenu .talkOptions input{accent-color:var(--accent);margin:0;width:16px;height:16px}
+#employeeMenu .talkOptions small{color:var(--muted);font-size:12px;line-height:1.55;flex-basis:100%}
+#employeeMenu #talkReply{margin:14px 0 9px;padding:12px 14px;border-radius:14px 14px 14px 3px;background:var(--mist);font-size:16px;overflow-wrap:anywhere}
+#employeeMenu #talkCounter{min-height:32px;color:var(--accent);font-size:14px;background:none;padding:4px 0}
+#employeeMenu #talkCounter bdi{margin-inline-start:8px;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--muted)}
 #safeHits b{font-weight:500;color:var(--muted)}
 #safeHits[aria-pressed=true] b{color:var(--accent)}
 @media(max-width:470px){

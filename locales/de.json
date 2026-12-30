@@ -2033,5 +2033,15 @@
  "选择项目和 Agent，确认后再发送。": "Projekt und Agent wählen, dann vor dem Senden prüfen.",
  "查看交付记录，验收或要求返工。": "Lieferungen prüfen, annehmen oder Änderungen anfordern.",
  "连接 Agent": "Agent verbinden",
- "右键查看操作": "Rechtsklick für Aktionen"
+ "右键查看操作": "Rechtsklick für Aktionen",
+ "语音喊话": "Sprechen",
+ "按住 T 喊话": "T zum Sprechen halten",
+ "对准员工或工牌，按住 T 喊话": "Auf Mitarbeiter oder Namensschild zielen und T gedrückt halten",
+ "正在听，松开 T 转成文字。": "Aufnahme läuft. T zum Transkribieren loslassen.",
+ "允许顶嘴": "Widerworte erlauben",
+ "朗读": "Vorlesen",
+ "请员工先回嘴，再拟一句更狠的回怼。核对后才发送。": "Um Widerworte und einen schärferen Konter bitten. Vor dem Senden prüfen.",
+ "加码回怼": "Kontern",
+ "等员工回嘴…": "Warte auf Widerworte…",
+ "未收到回嘴，请查看会话。": "Keine Widerworte erhalten. Sieh im Chat nach."
 }

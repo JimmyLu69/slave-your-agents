@@ -1,4 +1,6 @@
 import {tr,ask} from './language.js'
+import {voiceInput} from './voice-input.js'
+import {challenge,readReply,speakReply} from './office-talk.js'
 const $=id=>document.getElementById(id)
 function el(tag,text,cls){
  const n=document.createElement(tag)
@@ -183,15 +185,36 @@ export function employeeMenu(board,prepare,show,scene){
  message.placeholder='追加指令或调整方向…';message.maxLength=6000;message.rows=3
  message.setAttribute('aria-label','追加任务')
  const send=el('button','发送消息');send.type='submit';send.className='mainAction'
- const abort=button('取消',()=>{form.hidden=true;actions.hidden=false;more.focus()})
- line.append(abort,send);form.append(message,line)
- let id,turn,sending=false,owner
- const stamp=t=>JSON.stringify([t.id,t.project.key,t.round??t.version??t.turnKey,t.status])
- const view=button('查看进度',()=>{if(board.get(id)){dialog.close();show(id)}})
- const more=button('追加任务',()=>{
-  if(!valid('steer'))return
-  actions.hidden=true;form.hidden=false;message.focus()
+ const abort=button('取消',()=>{
+  voice.clear();endTalk()
+  spoken=false;message.value=''
+  form.hidden=true;actions.hidden=false;sync();more.focus()
  })
+ const options=el('section',null,'talkOptions')
+ options.innerHTML='<label><input type="checkbox" id="talkBack">允许顶嘴</label><label hidden><input type="checkbox" id="readReply" checked>朗读</label><small hidden>请员工先回嘴，再拟一句更狠的回怼。核对后才发送。</small>'
+ const enabled=options.querySelector('#talkBack'),read=options.querySelector('#readReply')
+ const bubble=original('blockquote',''),counter=button('加码回怼',()=>{
+  if(!answer?.draft||!valid('steer')||voice.busy)return
+  const next=message.value?message.value+'\n'+answer.draft:answer.draft
+  if(next.length>message.maxLength){note.textContent='文本过长，请缩短原文后重试。';return}
+  message.value=next
+  message.dispatchEvent(new Event('input',{bubbles:true}))
+  counter.hidden=true
+  message.focus()
+ })
+ const intensity=el('bdi')
+ intensity.dir='ltr'
+ bubble.id='talkReply';bubble.setAttribute('role','status');counter.id='talkCounter';counter.append(intensity)
+ line.append(abort,send);form.append(options,bubble,counter,message,line)
+ let id,turn,sending=false,owner
+ const stamp=t=>JSON.stringify([t.id,t.project.key,t.provider,t.round??t.turnKey??t.version,t.status])
+ const view=button('查看进度',()=>{if(board.get(id)){dialog.close();show(id)}})
+ function compose(){
+  if(!valid('steer'))return false
+  actions.hidden=true;form.hidden=false
+  return true
+ }
+ const more=button('追加任务',()=>{if(compose())message.focus()})
  const stop=button('中断工作',()=>dispatch('stop'))
  const screen=button('查看屏幕',()=>jump(screen,scene.screen))
  const assign=button('派单',()=>jump(assign,scene.assign))
@@ -203,23 +226,98 @@ export function employeeMenu(board,prepare,show,scene){
   dialog.close();go(id)
  }
  view.className='mainAction'
- dialog.append(close,context,name,brief,actions,form,note)
+ let spoken=false,exchange,answer,level=0,timeout,stopSpeech,gesture
+ function hush(){
+  stopSpeech?.();stopSpeech=null
+  clearTimeout(gesture);scene.replying('')
+ }
+ function resetReply(){
+  clearTimeout(timeout);hush()
+  exchange=answer=null
+  bubble.hidden=counter.hidden=true;bubble.textContent=''
+ }
+ function endTalk(){
+  resetReply();level=0;enabled.checked=false
+  options.lastChild.hidden=read.parentElement.hidden=true
+  note.textContent=''
+ }
+ enabled.onchange=()=>{
+  options.lastChild.hidden=read.parentElement.hidden=!enabled.checked
+  if(enabled.checked)window.speechSynthesis?.getVoices()
+  else endTalk()
+  sync()
+ }
+ read.onchange=()=>{if(!read.checked)hush()}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)hush()})
+ function checkReply(t){
+  if(!exchange)return
+  if(!t||t.id!==exchange.id||t.project.key!==exchange.project||t.provider!==exchange.provider)return resetReply()
+  const result=readReply(t,exchange)
+  const last=t.messages?.findLast(m=>m.role==='user')?.text?.trim()
+  if(!result&&last!==exchange.text){
+   if(exchange.matched&&last)resetReply()
+   return
+  }
+  // A live harness may rotate its version when the same turn finishes.
+  // Keep following only our own message or its uniquely tagged reply.
+  exchange.matched=true
+  turn=stamp(t)
+  if(result&&!answer){
+   clearTimeout(timeout)
+   answer=result
+   bubble.textContent=result.reply;bubble.hidden=false
+   counter.hidden=!result.draft
+   note.textContent=''
+   if(!document.hidden){
+    scene.replying(id)
+    gesture=setTimeout(hush,Math.min(15000,1700+result.reply.length*290))
+    if(read.checked)stopSpeech=speakReply(result.reply,()=>{stopSpeech=null;hush()})
+   }
+   if(document.activeElement===send||document.activeElement===document.body)voice.mic.focus()
+  }
+  if(!answer&&['已停止','出错','等待确认','已完成'].includes(t.status)){
+   resetReply()
+   note.textContent='未收到回嘴，请查看会话。'
+  }
+ }
+ const voice=voiceInput('employeeMic',message,{
+  before:()=>{hush();return compose()},changed:sync,accepted:()=>{spoken=true}
+ })
+ dialog.addEventListener('keydown',e=>{
+  if(e.code!=='KeyT'||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.target===message)return
+  e.preventDefault()
+  if(!e.repeat)voice.hold()
+ })
+ dialog.append(close,context,name,brief,actions,voice.mic,voice.status,form,note)
  function sync(){
   if(!dialog.open)return
   const t=board.get(id)
   close.disabled=abort.disabled=sending
+  if(!sending)checkReply(t)
+  const waiting=!!exchange&&!answer
+  enabled.disabled=read.disabled=sending||waiting||voice.busy
+  message.readOnly=sending||waiting
+  counter.disabled=sending||voice.busy
+  if(sending||waiting){
+   voice.bind('')
+   send.disabled=more.disabled=recall.disabled=stop.disabled=true
+   return
+  }
   if(!t||stamp(t)!==turn){
+   voice.bind('')
+   counter.disabled=true
    note.textContent='会话已变化，请重新选择。'
    screen.disabled=assign.disabled=recall.disabled=more.disabled=stop.disabled=send.disabled=true;view.disabled=!t||sending
    return
   }
   context.textContent=[t.project.name,t.provider,t.number?'#'+t.number:null,tr(board.label(t))].filter(Boolean).join('  ·  ')
-  brief.textContent=(t.current||t.title||t.messages?.findLast(m=>m.role==='user')?.text||'').slice(0,180)
+  brief.textContent=(t.current||t.title||t.messages?.findLast(m=>m.role==='user')?.text||'').split('\n\n')[0].slice(0,180)
   more.disabled=recall.disabled=!board.canSteer(t)||sending
   screen.disabled=sending
   assign.disabled=sending||!board.canAssign?.(id)
   stop.disabled=!board.canStop(t)||sending
-  send.disabled=more.disabled||!message.value.trim()
+  voice.bind(more.disabled?'':turn)
+  send.disabled=more.disabled||voice.busy||!message.value.trim()
   view.disabled=sending
  }
  function valid(action){
@@ -229,24 +327,41 @@ export function employeeMenu(board,prepare,show,scene){
  async function dispatch(action){
   if(!valid(action))return
   if(action!=='stop'){
-   if(action==='steer'&&!message.value.trim())return message.focus()
+   if(action==='steer'&&(voice.busy||!message.value.trim()))return message.focus()
    if(action==='recall'&&!ask(owner+' · '+tr('向此会话发送「继续干活」')+'?'))return
    if(board.get(id).mode==='background'&&!ask('接续此后台会话？'))return
   }else if(!ask(tr('中断工作')+' · '+owner+'?'))return
-  sending=true;sync()
+  const request=action==='steer'&&enabled.checked?challenge(board.get(id),message.value.trim(),level):null
+  if(request&&request.text.length>message.maxLength){note.textContent='文本过长，请缩短原文后重试。';return}
+  sending=true;hush();sync()
   try{
    if(action==='recall'){
     await board.send('steer',id,'继续干活')
     scene.recalled(id)
-   }else await board.send(action,id,action==='stop'?'':message.value.trim())
+   }else{
+    await board.send(action,id,request?.text??(action==='stop'?'':message.value.trim()))
+    if(action==='steer'&&(spoken||request))scene.recalled(id,true)
+    if(request&&dialog.open){
+     resetReply()
+     exchange=request
+     intensity.textContent=(level+1)+' / 3'
+     level=Math.min(2,level+1)
+     message.value='';spoken=false
+     note.textContent='等员工回嘴…'
+     timeout=setTimeout(()=>{
+      resetReply();note.textContent='未收到回嘴，请查看会话。';sync()
+     },90000)
+     return
+    }
+   }
    dialog.close()
   }catch(e){note.textContent=e.message}
   finally{sending=false;sync()}
  }
  form.onsubmit=e=>{e.preventDefault();dispatch('steer')}
- message.oninput=sync
+ message.oninput=()=>{if(!message.value.trim())spoken=false;sync()}
  dialog.oncancel=e=>{if(sending)e.preventDefault()}
- dialog.onclose=()=>{message.value='';brief.textContent='';note.textContent=''}
+ dialog.onclose=()=>{if(dialog.open)return;voice.bind('');endTalk();spoken=false;message.value='';brief.textContent=''}
  // Keep the popover in reach after text wraps, editing, zoom or resizing.
  let anchor
  function place(){
@@ -263,20 +378,27 @@ export function employeeMenu(board,prepare,show,scene){
   const b=dialog.getBoundingClientRect()
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dialog.close()
  })
- return {sync,open(next,point){
+ return {sync,open(next,point,hold=false){
   const t=board.get(next)
   if(!t||dialog.open)return
   if(prepare()===false)return
   id=next;turn=stamp(t);owner=board.who(t)||t.hireName||t.provider
+  endTalk();spoken=false;message.value='';voice.bind('')
   name.textContent=owner;form.hidden=true;actions.hidden=false;note.textContent=''
   anchor=scene&&point
   dialog.classList.toggle('employeeContext',!!anchor)
+  dialog.classList.toggle('talkLive',hold)
   if(anchor)actions.replaceChildren(view,screen,assign,more,recall,stop)
   else{
    dialog.style.left=dialog.style.top=''
    actions.replaceChildren(view,more,stop)
   }
-  dialog.showModal();sync();place();view.focus()
+  dialog.showModal();sync();place()
+  if(hold&&!voice.mic.disabled)voice.hold()
+  else{
+   if(hold)note.textContent='当前连接不支持发消息'
+   view.focus()
+  }
  }}
 }
 

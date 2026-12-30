@@ -3888,6 +3888,14 @@ onkeydown=e=>{
   if(exitShot?.started&&!staff.exits.some(e=>e.id===exitShot.id))exitShot=null
   if(exitShot){if(e.key==='Escape')exitShot=null;return}
   if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+   if(e.code==='KeyT'&&target?.type!=='flush'&&!popup&&!e.isComposing&&!uiActive()&&!e.target.closest?.('input,textarea,select,[contenteditable=true]')){
+    e.preventDefault()
+    if(maskDisplays)return say('录屏模式 · 只读')
+    const id=badges.pick(innerWidth/2,innerHeight/2)
+    if(!id)return say('对准员工或工牌，按住 T 喊话')
+    quickEmployee.open(id,null,true)
+    return
+   }
    if(e.code==='F8'){e.preventDefault();company?.show('radio','');return}
    if(e.code==='KeyO'){company?.show('overview',building.floor());return}
    if(e.code==='KeyP'&&drink.action?.type!=='toilet'){company?.show('phone',building.floor());return}
@@ -4758,7 +4766,7 @@ function employeeLabels(){
  }
  for(const r of rows)if(r.tag.hidden===r.draw)r.tag.hidden=!r.draw
  }
- // Hit-test the animated skeleton and visible labels only on right-click.
+ // Hit-test the animated skeleton and visible labels on right-click or push-to-talk.
  // A visitor can borrow another rig, so use the live session, never the chair.
  function pick(x,y){
   const view=drink.camera||cam,b=canvas.getBoundingClientRect(),cast=new T.Raycaster()
@@ -6402,7 +6410,7 @@ function frame(ms){
  const menuHint=!maskDisplays&&!drink.gear&&!drink.look&&(target?.employee?.live||target?.name==='Alex'&&drink.hasLead)
  const affordance=$('#prompt')
  if(menuHint){
-  const tip=tr('右键查看操作')
+  const tip=tr('右键查看操作')+' · '+tr('按住 T 喊话')
   if(affordance.dataset.menu!==tip)affordance.dataset.menu=tip
  }else if(affordance.hasAttribute('data-menu'))delete affordance.dataset.menu
  if(target)$('#prompt').lastChild.textContent='　'+(pendingUse?'正在让出位置…':occupying?'优先使用 · '+(target.machine?.name||target.name)+'　/　'+occupying+' 让位':target.name==='Alex'?(drink.hasLead?'与'+(drink.leadName||'陈致远 · Alex')+' 对话　/　I 查验':'打开工作台　/　I 查验'):target.name)
@@ -6456,7 +6464,7 @@ function frame(ms){
  updateFootShadows(drink.camera||cam)
  effects(dt)
  showThrow()
- drink.viewingSession=drawer.hidden?'':taskBoard?.selected()||''
+ drink.viewingSession=drawer.hidden?drink.replying||'':taskBoard?.selected()||''
  drawRig.render(renderer,cam,t,dt,!!(a||b),!!drink.viewingSession&&drink.viewingSession===taskBoard?.lead(),busy||['wait','error','report'].includes(drink.workPhase))
  badges.draw();reviews.afterFrame();building?.update(ms)
  window.officeFrame?.(ms)
@@ -6873,11 +6881,12 @@ window.addEventListener('office-cards',()=>queueMicrotask(updateExecutive))
 window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')queueMicrotask(updateExecutive)})
 const quickEmployee=maskDisplays?{open:showTeam,sync(){}}:employeeMenu(taskBoard,releaseForMenu,id=>{taskBoard.select(id);openPanel(true)},{
  screen:id=>toolsUI.watchDesk(id),
+ replying(id){drink.replying=id},
  assign(id){openPanel(true);taskBoard.assign(id)},
- recalled(id){
+ recalled(id,voice=false){
   const seat=currentSeats().find(s=>s.id===id)
   if(seat)returnToDesk(seat.m)
-  say('「继续干活」已发送')
+  say(voice?'操作已提交':'「继续干活」已发送')
  }
 })
 if(!maskDisplays)commandMenu(()=>({

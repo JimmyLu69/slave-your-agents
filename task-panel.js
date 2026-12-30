@@ -1,4 +1,5 @@
 import {composerFiles} from './attachment.js'
+import {voiceInput} from './voice-input.js'
 import {recordingMode,recordingPacket} from './focus.js'
 import {tr,currentLanguage,preserveName,ask as confirm} from './language.js'
 import {diagnose,isRunning as active,labels,sessionState} from './session-state.js'
@@ -174,6 +175,11 @@ export function taskPanel(change,seatName){
  const label=t=>labels[group(t)]
  const writable=t=>!!(!recordingMode&&t&&online&&!pending.has(t.id)&&(t.number||t.control))
  const canSteer=t=>writable(t)&&!t.stopOnly&&!t.tempJob&&group(t)!=='wait'&&(!active(t)||t.status==='工作中'&&t.canSteer!==false)
+ const voice=voiceInput('taskMic',input,{
+  changed:active=>{$('#steer').disabled=active||!canSteer(get(selected))}
+ })
+ $('#receiver').append(voice.mic)
+ input.before(voice.status)
  const canStop=t=>writable(t)&&(t.mode!=='queue'||!!t.desktopStop)&&(active(t)||!!t.worker)&&!!(t.worker||t.status==='工作中'||t.status==='等待确认')
  function flag(t,reason){
   const changed=(t.officeSignal||'')!==reason
@@ -337,7 +343,9 @@ export function taskPanel(change,seatName){
   }
   const waiting=group(task)==='wait',problem=group(task)==='issue'&&diagnose(task)
   $('#steer').hidden=newTask||readOnly||!!task?.stopOnly||waiting||!!task?.tempJob
-  $('#steer').disabled=!canSteer(task)
+  voice.bind(canSteer(task)?JSON.stringify([task.id,task.project.key,task.round??task.turnKey??task.version,task.status]):'')
+  voice.mic.hidden=newTask||recordingMode||!canSteer(task)
+  $('#steer').disabled=voice.busy||!canSteer(task)
   $('#steer').textContent=(queueOnly||working&&queued)?'排队追加':background&&busy?'中断并追加':'发送消息'
   $('#stop').hidden=queueOnly&&!task?.desktopStop||readOnly||!(busy||task?.worker)
   $('#stop').textContent=task?.desktopStop&&pending.has(selected)?'处理中…':'中断'
@@ -355,7 +363,8 @@ export function taskPanel(change,seatName){
   recipient.hidden=input.hidden
   const labelParts=newTask?[workspaceLabel,name]:task?[who(task),task.provider,task.number?'#'+task.number:task.ref,task.project.name]:[]
   const identity=labelParts.filter(Boolean).join('  /  ')
-  if(recipient.lastElementChild.textContent!==identity)recipient.lastElementChild.textContent=identity
+  const address=recipient.querySelector('bdi')
+  if(address.textContent!==identity)address.textContent=identity
   recipient.title=task?.project.cwd||project()?.cwd||''
   $('#urge').hidden=input.hidden||newTask
   input.placeholder=readOnly?'':newTask?'写下要交给 '+name+' 的任务…':working&&queued?'追加指令，将在本轮结束后发送…':'给 '+(who(task)||name)+' 发消息…'
@@ -594,6 +603,7 @@ export function taskPanel(change,seatName){
   }catch(e){$('#error').textContent=e.message}
  }
  for(const action of ['run','steer','stop','resume','closeTask'])$('#'+action).onclick=async()=>{
+  if(action==='steer'&&voice.busy)return
   const id=selected,target=bound,typed=input.value,needsText=['run','steer'].includes(action)
   if(needsText&&!typed.trim()){
    if(files.has())$('#error').textContent='请写明如何处理附件。'

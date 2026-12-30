@@ -1,8 +1,10 @@
 import cp from 'node:child_process'
 import {syncBuiltinESMExports} from 'node:module'
+import {fileURLToPath} from 'node:url'
 const spawn=cp.spawn
 cp.spawn=(bin,args,opts)=>{
  if(bin==='powershell.exe'&&args.at(-1)==='meter.ps1')return spawn(bin,args,opts)
+ if(process.env.SYA_SPEECH_SAMPLE&&bin==='powershell.exe'&&args.at(-2)===fileURLToPath(new URL('./dictation.ps1',import.meta.url)))return spawn(bin,args,opts)
  if(bin!=='codex')throw Error(bin)
  return spawn(process.execPath,['-e',`
  const send=data=>console.log(JSON.stringify(data))
@@ -29,6 +31,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
  send({id,result:{thread:{id:'test'},turn:{id:String(current)}}})
  if(method==='turn/interrupt')return complete('interrupted')
  if(!s)return
+ const reply=s.match(/\\[REPLY-[0-9a-f]{8}\\]/),boss=s.match(/\\[BOSS-[0-9a-f]{8}\\]/)
+ if(reply&&boss){
+  return setTimeout(()=>{
+   const text=reply[0]+' 老板，编译器可不听我的。\\n'+boss[0]+' 那你嘴上的进度条怎么跑这么快？'
+   send({method:'item/completed',params:{item:{type:'agentMessage',text}}})
+   if(method!=='turn/steer')complete('completed')
+  },180)
+ }
  if(s.includes('OFFLINE_PIPELINE_')){
   const reply=s.startsWith('你是主管。')?'["OFFLINE_PIPELINE_OK"]':'OFFLINE_PIPELINE_OK'
   return setTimeout(()=>{
