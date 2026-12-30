@@ -15,13 +15,14 @@ dist=Path(__file__).resolve().parents[1]/'dist'
 version=json.loads((dist.parent/'package.json').read_text(encoding='utf-8'))['version']
 client_files=['attachment.js','desk-tools.js','desk-tools.css','session-state.js','office-actions.js','office-actions.css','office-life.js']
 client_files+=['dispatch-desk.js','dispatch-desk.css','focus.js','feedback.js','feedback.css','desk-feed.js','dynamics.js']
-runtime_files=client_files+['desk-tools.mjs','dependencies.mjs','dispatch-desk.mjs','away.mjs','feedback.mjs']
+client_files+=['broadcast.js','voice-input.js','voice-pcm.js','office-talk.js']
+runtime_files=client_files+['dictation.mjs','dictation.ps1','desk-tools.mjs','dependencies.mjs','dispatch-desk.mjs','away.mjs','feedback.mjs']
 for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
     with zipfile.ZipFile(dist/('Slave-Your-Agents-darwin-'+arch+'.zip')) as z:
         assert not z.testzip()
         root='Slave Your Agents.app/Contents/'
         plist=plistlib.loads(z.read(root+'Info.plist'))
-        assert plist['CFBundleVersion']=='10'
+        assert plist['CFBundleVersion']=='11'
         for name in runtime_files:
             assert z.read(root+'Resources/'+name)==(dist.parent/name).read_bytes(), name
         assert plist['CFBundleShortVersionString']==json.loads(z.read(root+'Resources/package.json'))['version']==version
@@ -31,7 +32,7 @@ for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
             assert z.getinfo(entry).external_attr>>16 & 0o111 == 0o111
         with z.open(root+'Resources/node') as f:
             assert struct.unpack('<II',f.read(8))==(0xfeedfacf,cpu)
-        for name in ['fonts/latin.woff2','fonts/display.woff2','fonts/hans.woff2','fonts/song.woff2','language.js','locales/en.json','locales/zh-TW.json','locales/ja.json','locales/ko.json','locales/es.json','locales/pt-BR.json','locales/fr.json','locales/de.json','locales/nl.json','locales/pl.json','locales/ar.json','locales/he.json','theme.css','workbench.css','manage.css','projects.js','desktop.mjs','server.mjs','native-wall.mjs','exe-games.mjs','workflow.mjs','company.js','director.js','premises.js','atrium.js','gallery.js','tube.js','spiral.js','tower-lift.js','interiors.js','circulation.js','behavior.js','workspace-props.js','penthouse.js','broadcast.js','voice-input.js','office-talk.js','voice-pcm.js','dictation.mjs','dictation.ps1','performance.js','node_modules/ws/wrapper.mjs','portraits.js','male-hair.js','male-ears.js','assets/portrait-man.glb','assets/portrait-woman.glb','assets/office-profiles.bin']:
+        for name in ['fonts/latin.woff2','fonts/display.woff2','fonts/hans.woff2','fonts/song.woff2','language.js','locales/en.json','locales/zh-TW.json','locales/ja.json','locales/ko.json','locales/es.json','locales/pt-BR.json','locales/fr.json','locales/de.json','locales/nl.json','locales/pl.json','locales/ar.json','locales/he.json','theme.css','workbench.css','manage.css','projects.js','desktop.mjs','server.mjs','native-wall.mjs','exe-games.mjs','workflow.mjs','company.js','director.js','premises.js','atrium.js','gallery.js','tube.js','spiral.js','tower-lift.js','interiors.js','circulation.js','behavior.js','workspace-props.js','penthouse.js','performance.js','node_modules/ws/wrapper.mjs','portraits.js','male-hair.js','male-ears.js','assets/portrait-man.glb','assets/portrait-woman.glb','assets/office-profiles.bin']:
             assert root+'Resources/'+name in z.namelist()
         assert not any(n.endswith(('/operator.glb','/.env')) or '/studio/' in n for n in z.namelist())
         print('PASS macOS package structure:',arch)

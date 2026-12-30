@@ -1,7 +1,7 @@
 {
   "name": "slave-your-agents",
-  "version": "1.7.1",
-  "description": "Manage local Codex, Claude Code, Antigravity and DeepSeek sessions in a 3D office or a lightweight dashboard. See live tasks above each desk, assign work, attach screenshots, review changes and play agent-built games. Windows, macOS and 13 languages.",
+  "version": "1.8.0",
+  "description": "按住 T 语音骂 Agent，它能顶嘴，你能加码回怼。Manage local Codex, Claude Code, Antigravity and DeepSeek sessions in a 3D office. Roast an Agent by voice and hear it talk back. Assign tasks, approve actions and review changes. Windows, macOS · 13 languages.",
   "scripts": {
     "start": "node server.mjs",
     "setup": "node launch.mjs",

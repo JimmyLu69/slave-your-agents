@@ -50,12 +50,24 @@ try{
  assert.equal(info.app,'slave-your-agents')
  assert.equal(info.projects,1)
  assert.equal(info.activity,false)
+ for(const file of ['voice-input.js','voice-pcm.js','office-talk.js']){
+  const response=await fetch(address+'/'+file)
+  assert.equal(response.status,200,file)
+  assert.equal(await response.text(),readFileSync(file,'utf8'),file)
+ }
  console.log('PASS cold start, locked dependencies and isolated studio on v'+version)
  await stop()
  await launch(new URL(address).port)
  const {chromium}=await import('playwright-core')
  browser=await chromium.launch({channel:process.env.SYA_BROWSER||'msedge'})
  const page=await browser.newPage({viewport:{width:1360,height:850}})
+ await page.addInitScript(()=>{
+  window.micRequests=0
+  if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=async()=>{
+   window.micRequests++
+   throw new Error('Unexpected mic request during installation')
+  }
+ })
  page.setDefaultTimeout(45000)
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
@@ -98,7 +110,9 @@ try{
  await page.keyboard.press('e')
  await page.waitForSelector('dialog[open] > canvas')
  await page.keyboard.press('Escape')
+ assert.equal(await page.evaluate(()=>window.micRequests),0)
  assert.deepEqual(errors,[])
+ console.log('PASS voice modules, no microphone requests on first run')
  console.log('PASS: legacy launch, default studio, port conflict, SYA_PORT, first-run steps, studio recipient, attachments, Tab providers, G meeting, O operations and game wall')
 }finally{
  await browser?.close()
