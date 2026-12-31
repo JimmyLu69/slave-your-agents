@@ -104,8 +104,14 @@ function tailoredSuit(base,palette){
    const x=w*Math.sin(theta),vent=.006*(1-blend(y,.854,.988))*blend(u,.9,1)
    const hem=(1-blend(y,.854,.977))*blend(u,.1,.53)
    const z=v>0?depth(row,x):v*(row[3]+.023*(x/w)**2)
-   const seam=1-.23*bell((u-.517)/.012)-.31*blend(u,.97,1)-.24*(1-blend(u,0,.053))
-   vertex(side*(x+vent),neckline(y,z)-.011*hem,z,cloth,seam*(r===0?.76:1))
+   // Shape the back over the shoulder blades, with two waist darts
+   // fading out before the split vent. Keep the front lapels untouched.
+   const rear=blend(-z,0,.077)
+   const dart=bell((u-.773-.019*bell((y-1.19)/.18))/.015)*bell((y-1.192)/.212)
+   const blade=bell((x-.104)/.063)*bell((y-1.373)/.108)
+   const back=rear*(.009*blade-.0038*dart-.0025*blend(u,.949,1))
+   const seam=1-.23*bell((u-.517)/.012)-.31*blend(u,.97,1)-.24*(1-blend(u,0,.053))-.124*dart
+   vertex(side*(x+vent),neckline(y,z)+.033*(1-blend(y,.854,1.052))-.009*hem,z-back,cloth,seam*(r===0?.76:1))
   },side<0)
   tailRanges.push([first,first+(columns+1)*(start+1)])
   // The lapel folds back onto the coat. Roll and piped edge are separate
@@ -147,6 +153,15 @@ function tailoredSuit(base,palette){
    const a=u*Math.PI,[w,drop,shade]=band[r],z=.001+(w+.002)*Math.cos(a)
    vertex(side*w*Math.sin(a),1.554-.32*z-drop,z,shirt,shade)
   },side<0)
+  // Follow the shoulder panels round the nape, turning in at the stand.
+  panel(5,24,(r,u)=>{
+   const [y,w,,back]=cut[r+24]
+   const t=u*lerp(.79,.986,r/5),x=w*t
+   const base=-Math.sqrt(1-t*t)*(back+.023*t*t)
+   const roll=[.001,.006,.008,.007,.004,.001][r]
+   const z=base-roll*(1-blend(u,.74,1))
+   vertex(side*x,neckline(y,base),z,lapel,[.67,.95,1.09,1.12,1,.78][r])
+  },side<0)
   function pocket(lo,hi,rowIndex,height,square){
    panel(5,14,(r,u)=>{
     const x=lerp(lo,hi,u),row=cut[rowIndex],t=r/5
@@ -171,7 +186,7 @@ function tailoredSuit(base,palette){
    const crease=.0021*Math.cos(x*233+2.5*Math.sin(a))*bell((x-.447)/.054)
    const size=rad*(1+.013*Math.cos(3*a+x*9))+crease
    const skin=x<.28?[3,arm,blend(x,.128,.247)]:x<.461?[arm,roll,blend(x,.388,.461)]:[roll,elbow,blend(x,.461,.534)]
-   const drop=.0035*blend(x,.52,.67)+.008*bell((x-.199)/.036)
+   const drop=.0035*blend(x,.52,.67)-.0045*bell((x-.193)/.044)
    vertex(side*x,1.453+size*Math.sin(a)-drop,size*Math.cos(a),r>=27?shirt:cloth,r===26||r===30?.51:1,skin)
   },side<0)
   for(let i=0;i<3;i++)stud(side*(.644+.013*i),1.47,.036,.0055,button,[elbow,elbow,0])
@@ -795,7 +810,7 @@ export function figure(id,player=false){
  root.updateMatrixWorld(true)
  const skeleton=new T.Skeleton(bones)
  const palette=[skinTone(id),shirts[id]]
- if(player)palette.push(0,0,0,0,0,0x2c2d31,0xc6bfb6,0x404351)
+ if(player)palette.push(0,0,0,0,0,0x302b29,0x241e1d,0x493a36)
  const style=id===1||(!player&&[6,7,13].includes(id))?1:(id+Math.floor(id/3))%3
  root.userData.cut=style
  const outfit=player?tailoredSuit(wardrobe.outfits[style],palette):uniform(id,style,palette)

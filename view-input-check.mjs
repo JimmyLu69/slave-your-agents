@@ -51,6 +51,41 @@ try{
      canvas.dispatchEvent(new PointerEvent('pointermove',args))
      canvas.dispatchEvent(new MouseEvent('mousemove',args))
     },
+    headings(){
+     const old=[cam.position.clone(),yaw,pitch,drink.third,drink.action,drink.kind,drink.stairs,drink.gear,drink.rise,orbit,elevation,drag]
+     const sample=new T.Vector3(),cases={}
+     const check=(key,angle)=>{
+      const view=thirdView(1/60)
+      const heading=view.getWorldDirection(sample)
+      const delta=Math.atan2(-heading.x,-heading.z)-angle
+      const error=Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)))
+      cases[key]=Math.max(cases[key]||0,error*180/Math.PI)
+     }
+     drink.third=true;drink.gear=drink.kind=drink.stairs=null;drink.rise=0
+     cam.position.set(-4.94,1.58,.45)
+     drag=false;orbit=0
+     for(const type of ['free','rest','lift','eat','wash','run','toilet','executive','drink','free']){
+      drink.action=['free','drink'].includes(type)?null:{type,sit:1}
+      drink.kind=type==='drink'?'water':null
+      for(let i=0;i<36;i++)check(type,yaw=i*.18)
+     }
+     // Check an actual held orbit and the first second after release.
+     drag={orbit:true};orbit=Math.PI;check('held',yaw)
+     drag=false
+     for(let i=0;i<60;i++)thirdView(1/60)
+     check('released',yaw)
+     orbit=0
+     for(const d of [-1,1])for(let i=0;i<=16;i++){
+      drink.stairs=stairs.at(i/16);drink.stairs.dir=d
+      const p=drink.stairs.pos
+      drink.rise=p.y;cam.position.set(p.x,p.y+1.58,p.z)
+      for(let j=0;j<24;j++)check('stairs',yaw=p.yaw+j*Math.PI/12)
+     }
+     cam.position.copy(old[0])
+     ;[,yaw,pitch,drink.third,drink.action,drink.kind,drink.stairs,drink.gear,drink.rise,orbit,elevation,drag]=old
+     lastMode='';chaseReach=Infinity
+     return cases
+    },
     scan(){
      const old=[...cam.position.toArray(),yaw,pitch,drink.third]
      let turns=0,worst=0,vertical=0
@@ -96,7 +131,9 @@ try{
  await p.evaluate(()=>{viewTest.firstOrbit(15,2)})
  const orbit=await read()
  near(orbit.orbit,-15*.007);near(orbit.yaw,after.yaw)
- await p.mouse.up({button:'middle'});await p.keyboard.press('v')
+ await p.mouse.up({button:'middle'})
+ await p.waitForFunction(()=>!viewTest.read().orbit,null,{timeout:6000})
+ await p.keyboard.press('v')
  await p.keyboard.press('Tab')
  await p.waitForSelector('aside:not([hidden])')
  await p.waitForFunction(()=>!document.pointerLockElement)
@@ -107,13 +144,17 @@ try{
  assert(!(await read()).freeMouse)
  console.log('PASS real lock, one turn per event, third-person orbit, Tab release and stale lock errors')
 
+ // An ordinary drag turns the avatar. Only the middle button can
+ // leave the character facing the viewer while it is held.
+ await p.keyboard.press('v')
  await p.mouse.down({button:'right'})
  await p.mouse.move(440,350)
  const drag=await read()
- near(drag.yaw,after.yaw-10*.005);near(drag.pitch,after.pitch-10*.005)
+ near(drag.yaw,after.yaw-10*.005);near(drag.pitch,after.pitch-10*.005);near(drag.orbit,0)
  await p.evaluate(()=>viewTest.move(74,0,0,514,350))
  assert(!(await read()).drag);still(drag,await read())
  await p.mouse.up({button:'right'})
+ await p.keyboard.press('v')
  for(const type of ['lostpointercapture','pointercancel']){
   await p.mouse.down({button:'right'})
   assert((await read()).drag)
@@ -151,6 +192,10 @@ try{
  assert(!restored.freeMouse&&!restored.pending&&!restored.locked&&!restored.ui)
  still(fallback,restored)
  console.log('PASS denied lock, focus loss, map and late browser rejection')
+ const headings=await p.evaluate(()=>viewTest.headings())
+ console.log('Third-person heading error in degrees',headings)
+ assert(headings.held>170&&headings.released<1)
+ for(const [name,angle] of Object.entries(headings))if(name!=='held')assert(angle<50,name+' '+angle)
  const scan=await p.evaluate(()=>viewTest.scan())
  assert.equal(scan.turns,3768)
  assert(scan.worst<.01001&&scan.vertical<.12,JSON.stringify(scan))

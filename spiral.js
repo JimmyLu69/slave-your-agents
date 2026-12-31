@@ -111,10 +111,22 @@ function walk(state,p,mx,mz,yaw,level,top,cross){
 
 // Look back along the arc rather than putting a straight camera boom through
 // the central column. Keep the eye below the underside of the following flight.
-function chase(state,aimPoint,camera){
- const {d,dir,base}=state
- const behind=path(d-dir*1.73)
- camera.position.set(behind.x,behind.y-base+1.75,behind.z)
+function chase(state,aimPoint,camera,heading){
+ const {d,dir,base,pos}=state
+ if(heading==null){
+  // The meeting cutaway follows the guest along the whole flight.
+  const behind=path(d-dir*1.73)
+  camera.position.set(behind.x,behind.y-base+1.75,behind.z)
+ }else{
+  // Entry direction is not the player's heading. Follow the bend when
+  // aligned, shorten the boom to turn across the narrow flight.
+  const dx=Math.sin(heading),dz=Math.cos(heading)
+  const along=dx*pos.dx+dz*pos.dz
+  const follow=T.MathUtils.smoothstep(Math.abs(along),.78,1)
+  const behind=path(d+along*1.68,state.side)
+  const x=aimPoint.x+.55*dx,z=aimPoint.z+.55*dz
+  camera.position.set(x+follow*(behind.x-x),pos.y-base+1.82+follow*(behind.y-pos.y),z+follow*(behind.z-z))
+ }
  camera.fov=72
  camera.lookAt(aimPoint)
  return camera

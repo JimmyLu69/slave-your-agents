@@ -135,6 +135,7 @@ function record(g,phase,i){
 function gait(actor,legs,takes,distance,dt,enabled=true,belt=false,stairs=null){
  const g=actor.userData.gait??={phase:actor.userData.female!=null&&Math.sin(actor.id*1.71)<0?.5:0,weight:0,speed:0,feet:[{},{}],bias:Math.sin(actor.id*1.71),style:Math.cos(actor.id*.964)}
  g.female=actor.userData.female
+ g.player=!!actor.userData.player
  g.free=enabled
  const speed=Math.min(8,Math.abs(distance)/Math.max(dt,.00001))
  if(!enabled){g.weight=0;g.speed=0;g.look=g.shoulders=g.bank=0}
@@ -147,7 +148,7 @@ function gait(actor,legs,takes,distance,dt,enabled=true,belt=false,stairs=null){
   g.surge=enabled?T.MathUtils.damp(g.surge||0,clamp((target-trend)*.107,-.103,.094),14,dt):0
   g.velocity=enabled?T.MathUtils.damp(trend,target,6,dt):0
  }
- g.weight=T.MathUtils.damp(g.weight,moving?1:0,g.female==null?16:moving?12:13,dt)
+ g.weight=T.MathUtils.damp(g.weight,moving?1:0,g.player?(moving?13:10):g.female==null?16:moving?12:13,dt)
  if(g.weight<.002)g.weight=0
  if(g.weight>.999)g.weight=1
  if(!g.weight){
@@ -157,13 +158,24 @@ function gait(actor,legs,takes,distance,dt,enabled=true,belt=false,stairs=null){
  }
  if(moving)g.speed=g.speed?T.MathUtils.damp(g.speed,speed,15,dt):speed
  const v=g.speed
- g.run=smooth(v,1.75,2.55)
- const lengthScale=Math.sqrt(legs.length/.89)*(g.female&&!stairs?1-.037*(1-g.run):1)
- // cadence in steps/min, stride in metres (same foot to same foot).
- g.cadence=mix(clamp(114+34*(v-1.3),85,134),clamp(164+12*(v-3),152,225),g.run)/lengthScale
- if(g.female!=null&&!stairs)g.cadence*=1+.034*g.style
+ // Retargeting should not switch both elbows to the sprint take on a
+ // single Shift frame. Blend effort independently of travel distance.
+ const effort=smooth(v,1.75,2.55)
+ if(g.player&&!stairs){
+  g.run=T.MathUtils.damp(g.run??effort,effort,11,dt)
+  if(Math.abs(effort-g.run)<.001)g.run=effort
+ }else g.run=effort
+ // Cadence in steps/min, stride in metres (same foot to same foot).
+ if(g.player&&!stairs){
+  g.cadence=mix(clamp(119+32*(v-1.3),88,137),clamp(164+9*(v-3),156,208),g.run)
+ }else{
+  const lengthScale=Math.sqrt(legs.length/.89)*(g.female&&!stairs?1-.037*(1-g.run):1)
+  g.cadence=mix(clamp(114+34*(v-1.3),85,134),clamp(164+12*(v-3),152,225),g.run)/lengthScale
+  if(g.female!=null&&!stairs)g.cadence*=1+.034*g.style
+ }
  g.stride=stairs?stairs.step*(v>1.5?4:2):v*120/g.cadence
- g.phase=(1+g.phase+(moving?distance/Math.max(.15,g.stride):0))%1
+ const advance=g.player&&!stairs?Math.sign(distance)*dt*g.cadence/120:distance/Math.max(.15,g.stride)
+ g.phase=(1+g.phase+(moving?advance:0))%1
  g.walk=takes['07_01'];g.jog=takes['09_01']
  g.belt=belt
  g.stance=mix(.60,clamp(.745/g.stride,.17,.39),g.run)
@@ -173,12 +185,19 @@ function gait(actor,legs,takes,distance,dt,enabled=true,belt=false,stairs=null){
  const support=mix(.255,.5*g.stance,g.run)
  g.sway=Math.cos((g.phase-support)*2*Math.PI)*g.weight*(1-.38*g.run)
  g.twist=Math.cos(g.phase*2*Math.PI)*g.weight
- const step=Math.cos(4*Math.PI*(g.phase-g.stance*.5))
- // Low at double support in walking, low at mid-stance when running.
- const half=g.phase%.5
- const spring=half<g.stance?-.061-.019*Math.sin(Math.PI*half/Math.min(.5,g.stance))**2:
- -.061+.076*smooth(.5-g.stance,0,.23)*Math.sin(Math.PI*(half-g.stance)/(.5-g.stance))**2
- g.bob=mix(-.037+.027*step,spring,g.run)*g.weight
+ if(g.player&&!stairs){
+  // A continuous compression/rebound curve keeps the pelvis level across
+  // toe-off, double support and the circular boundary of the clip.
+  g.stance=mix(Math.min(.57,.881/g.stride),clamp(.703/g.stride,.165,.39),g.run)
+  const step=Math.cos(4*Math.PI*(g.phase-g.stance*.5))
+  g.bob=mix(-.041+.018*step,-.045-.032*step,g.run)*g.weight
+ }else{
+  // Low at double support in walking, low at mid-stance when running.
+  const step=Math.cos(4*Math.PI*(g.phase-g.stance*.5)),half=g.phase%.5
+  const spring=half<g.stance?-.061-.019*Math.sin(Math.PI*half/Math.min(.5,g.stance))**2:
+  -.061+.076*smooth(.5-g.stance,0,.23)*Math.sin(Math.PI*(half-g.stance)/(.5-g.stance))**2
+  g.bob=mix(-.037+.027*step,spring,g.run)*g.weight
+ }
  return g
 }
 function balance(j,base,g,local,lean){
@@ -416,6 +435,64 @@ function strideArm(dirs,g,s){
  dirs[4].normalize().lerp(dir(lower,inside),g.weight)
  dirs[5].normalize().lerp(dir(hand,palm),g.weight)
 }
+// Contrapposto: the right leg carries the weight, the left foot leads.
+// Keep both soles stationary while the upper body breathes and looks around.
+function standAtEase(b,g,local,t){
+ const k=g.relax
+ if(!k)return
+ const breath=Math.sin(1.63*t+.21*Math.sin(.72*t))
+ const u=t%12.4
+ const glance=smooth(u,2.65,3.37)-smooth(u,5.5,6.31)
+ const shift=(.045+.005*Math.sin(t*.86))*k
+ const pelvis=pos(b.Hips).add(local(new V(-shift,0,-.008*k)))
+ b.Hips.position.copy(b.Hips.parent.worldToLocal(pelvis))
+ b.Hips.rotateY(-.138*k)
+ b.Hips.rotateZ(-.078*k)
+ b.Spine.rotateZ(.044*k)
+ b.Spine1.rotateZ((.082+.006*breath)*k)
+ b.Spine1.rotateY(.139*k)
+ b.Spine2.rotateY((.121-.081*glance)*k)
+ b.Spine2.rotateZ(.035*k)
+ b.Neck.rotateZ(-.062*k)
+ b.Neck.rotateX((-.036+.012*breath)*k)
+ b.Neck.rotateY((.18-.37*glance+.016*Math.sin(t*1.27))*k)
+}
+function easeFoot(s,y){
+ return s===1?new V(.147,y,.122):new V(-.121,y,-.082)
+}
+function playerStrideArm(dirs,g,s,t){
+ const activity=g.weight,running=g.run*activity
+ const breath=.017*Math.sin(1.68*t+s*.9)*(1-activity)
+ if(activity){
+  strideArm(dirs,g,s)
+  // Retarget the two recorded arm arcs to the jacket. Bring the running
+  // take forward at the shoulder, preserving the elbow and wrist phase lag.
+  const elevation=d=>Math.atan2(d.z,-d.y)
+  const upper=elevation(dirs[3]),fore=elevation(dirs[4])
+  const angle=mix(.73*upper-.044,1.19*upper+.292*activity,g.run)-.061*(1-activity)
+  const bend=clamp(fore-upper,0,2.2)
+  const flex=mix(.173+.41*bend,1.27+.198*bend+.12*angle,g.run)
+  const pitch=angle+mix(.23,flex,activity)
+  const cross=smooth(pitch,.27,1.43)*activity
+  const wrist=pitch+.61*(elevation(dirs[5])-fore)-.069
+  dirs[3].set(s*(.151+.048*running),-Math.cos(angle),Math.sin(angle))
+  dirs[4].set(s*(.041-.356*cross),-Math.cos(pitch),Math.sin(pitch))
+  dirs[5].set(s*(.025-.31*cross),-Math.cos(wrist),Math.sin(wrist))
+ }else{
+  dirs[3].set(s*.151,-1,-.08)
+  dirs[4].set(s*.041,-1,.15)
+  dirs[5].set(s*.025,-1,.084)
+ }
+ if(g.relax){
+  // One elbow rests further back, with a soft wrist beside the pocket.
+  const lead=s===1
+  dirs[3].lerp(new V(s*(lead?.247:.13),-.963,lead?.112:-.04),g.relax)
+  dirs[4].lerp(new V(s*(lead?-.503:.012),lead?-.546:-.975,lead?.671:.186),g.relax)
+  dirs[5].lerp(new V(-s*(lead?.365:.137),-.936,lead?.171:.113),g.relax)
+ }
+ dirs[3].z+=breath
+ dirs[4].z+=breath
+}
 // Solve in the actor's unscaled frame. Some staff have different horizontal
 // and vertical scales, so extracting a world quaternion alone skews the knee.
 function direct(bone,child,dir,actor){
@@ -435,38 +512,45 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0,stairs=null,byChair=false){
  for(const [i,f] of g.feet.entries()){
  const s=i?-1:1,n=i?'Right':'Left',k=15*i
  const hip=j[n+'UpLeg']
+ if(g.relax&&!w){
+  const start=actor.worldToLocal(pos(hip)),target=easeFoot(s,(floor-actor.position.y)/sy+ankle)
+  Object.assign(f,{s,start,target,ground:floor,planted:true,roll:0,pivot:s===1?.145:-.298,fk:false})
+  continue
+ }
  const ph=(phase+i*.5)%1,planted=ph<=stance
  const u=clamp((ph-stance)/(1-stance),0,1)
  const mixFK=smooth(u,0,.29)*(1-smooth(u,.68,1))
  const contact=ph/stance
  // Heel strike, flat support, toe-off. Continue the rocking motion into swing.
- const heelUp=mix(.21,.163,g.run),toeOff=mix(.66,.73,g.run)
- const rollIK=planted?heelUp*(1-smooth(contact,0,.24))-toeOff*smooth(contact,.64,1):mix(-toeOff,heelUp,smooth(u,.2,.8))
+ const heelUp=mix(.21,.163,g.run),toeOff=mix(.66,g.player&&!stairs?.714:.73,g.run)
+ const push=g.player&&!stairs?.64-.2*g.run:.64
+ const rollIK=planted?heelUp*(1-smooth(contact,0,.24))-toeOff*smooth(contact,push,1):mix(-toeOff,heelUp,smooth(u,.2,.8))
  const src=(idx)=>record(g,phase,k+idx)
  const pitch=Math.atan2(src(7),src(8))-Math.atan(legs.toe)
  const roll=clamp(mix(rollIK,pitch,mixFK),-1.22,.39)*w
  const pivot=roll<0?tip:heel
  const baseY=ankle*Math.cos(roll)-pivot*Math.sin(roll)
  const changeZ=pivot*(1-Math.cos(roll))-ankle*Math.sin(roll)
- const lead=mix(.242*stride,.408*stance*stride,g.run)
+ const lead=g.player&&!stairs?mix(Math.min(.349,.235*stride),.406*stance*stride,g.run):mix(.242*stride,.408*stance*stride,g.run)
  const offset=planted?lead-stride*ph:lead-stride*ph+stride*smooth(u,0,1)
  const root=actor.position
  // The torso can face the view while the footfalls still follow travel.
  const sideways=offset*Math.sin(sideAngle)
- const narrow=g.female==null||stairs?0:((g.female?.032:.023)-.006*g.style)*(1-g.run)
+ const narrow=stairs?0:g.player?(.022+.013*g.run)*w:g.female==null?0:((g.female?.032:.023)-.006*g.style)*(1-g.run)
  const track=s*(legs.track-narrow)+sideways
  const nominal=new V(s*Math.max(.047,s*track),0,offset*Math.cos(sideAngle)).applyAxisAngle(upAxis,yaw).add(root)
- if(!planted||g.belt||!f.anchor||Math.abs(ph-f.ph)>.18||f.anchor.distanceToSquared(nominal)>.16){
+ if(!planted||g.belt||!f.anchor||Math.abs(ph-f.ph)>.18||f.anchor.distanceToSquared(nominal)>(g.player?.52:.16)){
  f.anchor=planted?nominal.clone():null
  f.heading=yaw
  }
  // A turn starts at the pelvis. Hold the shoe's heading through midstance,
  // then release at toe-off. Limit torsion on abrupt camera reversals.
  const delta=f.heading-yaw
- const swivel=byChair?.12:g.female!=null?.205:.43
+ const swivel=byChair?.12:g.female!=null?.205:g.player?.31:.43
  const turn=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-swivel,swivel)
  f.heading=yaw+turn
  f.pivot=planted?turn*(1-smooth(contact,.64,1))*w:0
+ if(g.player&&!stairs)f.pivot+=sideAngle*.47*w
  f.ph=ph
  const target=(f.anchor||nominal).clone()
  // The camera travels on a smooth incline. A planted shoe stays on
@@ -484,6 +568,10 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0,stairs=null,byChair=false){
  const bend=clamp(thigh-Math.atan2(src(5),-src(4)),5*rad,137*rad)
  const upper=new V(s*.019,-Math.cos(thigh),Math.sin(thigh)).normalize()
  const lower=new V(s*.016,-Math.cos(thigh-bend),Math.sin(thigh-bend)).normalize()
+ if(g.player&&sideAngle&&!stairs){
+  upper.applyAxisAngle(upAxis,sideAngle*.8)
+  lower.applyAxisAngle(upAxis,sideAngle*.8)
+ }
  const swing=start.clone().addScaledVector(upper,A).addScaledVector(lower,B)
  target.lerp(swing,mixFK)
  const minimum=(ground-root.y)/sy+baseY+(stairs?.142:mix(.024,.085,g.run))*Math.sin(Math.PI*u)**2
@@ -492,7 +580,8 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0,stairs=null,byChair=false){
  // In flight lift the recovering ankle instead of pushing the whole body
  // down to reach an airborne foot. Ease into extension before heel contact.
  const preparation=80*(1-smooth(u,.64,.948))*smooth(u,.43,.64)
- const flex=mix(8,22+19*(1-smooth(u,.25,.7))+preparation+5*smooth(u,.91,.99),g.run)*rad*w
+ const flex=g.player&&!stairs?w*mix(9*rad,clamp(bend,20*rad,118*rad),.87*g.run):
+  mix(8,22+19*(1-smooth(u,.25,.7))+preparation+5*smooth(u,.91,.99),g.run)*rad*w
  const radius=A*A+B*B+2*A*B*Math.cos(flex)
  const limit=start.y-Math.sqrt(Math.max(.04,radius-(target.x-start.x)**2-(target.z-start.z)**2))
  const margin=.029
@@ -504,7 +593,11 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0,stairs=null,byChair=false){
  }
  // The heel/toe pitch already includes the gait fade. Applying that fade
  // again to the pivot height pushes the toe through the floor on take-off.
- const rest=new V(s*(legs.track-narrow)/actor.scale.x,(ground-root.y)/sy+(g.female==null?ankle:baseY),0)
+ const rest=new V(s*(legs.track+(g.player?.014:0)-narrow)/actor.scale.x,(ground-root.y)/sy+(g.female==null&&!g.player?ankle:baseY),0)
+ if(g.relax){
+  rest.copy(easeFoot(s,rest.y))
+  f.pivot+=(s===1?.145:-.298)*g.relax
+ }
  target.lerp(rest,1-w)
  if(g.female!=null){
   // A world-space anchor can end up on the wrong side during a tight
@@ -521,6 +614,19 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0,stairs=null,byChair=false){
   const forward=sy*Math.cos(roll),shift=sy*ankle*Math.sin(roll)
   f.ground=stairs.support(q.x,q.z,yaw+f.pivot,heel*forward+shift,tip*forward+shift)
   target.y=Math.max(target.y,(f.ground-root.y)/sy+baseY)
+ }
+ if(g.player&&!stairs){
+  // A world-locked ankle must not drag the pelvis down on a sharp turn.
+  // Slide only the unreachable part back onto the reach circle.
+  const inset=.051+Math.max(0,-s*Math.sin(f.pivot))*tip
+  target.x=s*clamp(s*target.x,inset,.329)
+  const dx=target.x-start.x,dz=target.z-start.z
+  const span=Math.hypot(dx,dz)
+  const limit=Math.sqrt(Math.max(.002,(L-.002)**2-Math.max(0,start.y-target.y-.009)**2))
+  if(span>limit){
+   target.x=start.x+dx*limit/span
+   target.z=start.z+dz*limit/span
+  }
  }
  const d=target.clone().sub(start)
  // Share one reach correction between both hips before solving either leg.
@@ -550,7 +656,14 @@ function locomotion(actor,j,legs,g,floor,sideAngle=0,stairs=null,byChair=false){
  const fk=f.fk&&sink<.001
  direct(hip,shin,fk?f.upper:knee,actor)
  direct(shin,foot,fk?f.lower:calf,actor)
- if(g.female==null){
+ if(g.player){
+  // Keep the sole flat through a turn; knee twist must not roll the heel.
+  shin.updateWorldMatrix(true,false)
+  foot.quaternion.setFromRotationMatrix(new T.Matrix4().copy(shin.matrixWorld).invert().multiply(actor.matrixWorld))
+  foot.rotateY(f.pivot+s*.021)
+  foot.rotateX(-roll)
+  foot.quaternion.multiply(legs.rest[s===1?0:1])
+ }else if(g.female==null){
   const angle=Math.atan(legs.toe)+roll
   direct(foot,toe,new V(s*.025,Math.sin(angle),Math.cos(angle)).applyAxisAngle(upAxis,f.pivot),actor)
  }else{
@@ -582,13 +695,13 @@ function shoeShadows(scene,actors){
  let count=0
  for(const actor of actors){
  const g=actor.userData.gait
- if(!actor.visible||!g?.weight)continue
+ if(!actor.visible||!g||!g.weight&&!g.relax)continue
  for(const f of g.feet){
  if(!f.target)continue
  const h=Math.max(0,actor.localToWorld(stamp.position.copy(f.target)).y-f.ground-g.ankle)
- const strength=.42*g.weight*Math.exp(-h*10)
+ const strength=.42*(g.relax?1:g.weight)*Math.exp(-h*10)
  if(strength<.01)continue
- stamp.rotation.y=actor.rotation.y
+ stamp.rotation.y=actor.rotation.y+(g.player?f.pivot:0)
  stamp.position.y=f.ground+.004
  stamp.translateZ(.084+.082*Math.sin(-f.roll))
  stamp.scale.set(.248+h,.99,.49+h*.24)
@@ -3127,6 +3240,51 @@ function handContact(body){
  attr.needsUpdate=true
  }
 }
+// Refit only the player. Keep the foot and toe shape intact and move
+// the knee and ankle bind frames with the trousers, including local suits.
+function fitPlayerLegs(player,b,classic){
+ const hip=pos(b.LeftUpLeg).y,ankle=pos(b.LeftFoot).y
+ const extra=classic?.033:.049
+ const stretch=y=>extra*clamp((hip-y)/(hip-ankle),0,1)
+ const visited=new Set()
+ for(const side of ['Left','Right']){
+  const knee=b[side+'Leg'],foot=b[side+'Foot']
+  const k=pos(knee),f=pos(foot)
+  k.y-=stretch(k.y)
+  f.y-=extra
+  knee.position.copy(knee.parent.worldToLocal(k))
+  foot.position.copy(knee.worldToLocal(f))
+ }
+ player.updateMatrixWorld(true)
+ player.traverse(o=>{
+  if(!o.isSkinnedMesh||!o.visible)return
+  const rig=o.skeleton
+  if(!visited.has(rig)){
+   // SkeletonUtils clones share their inverse binds with the source.
+   rig.boneInverses=rig.boneInverses.map((inv,i)=>{
+    const bone=rig.bones[i]
+    return /^(Left|Right)(Leg|Foot|Toe)/.test(bone.name)?bone.matrixWorld.clone().invert():inv
+   })
+   visited.add(rig)
+  }
+  if(!['Office_Outfit','Wolf3D_Outfit_Bottom','Wolf3D_Outfit_Footwear'].includes(o.name))return
+  o.geometry=o.geometry.clone()
+  const g=o.geometry,p=g.attributes.position
+  for(let i=classic?0:player.userData.coatVertices;i<p.count;i++){
+   const x=p.getX(i),y=p.getY(i)
+   if(!classic){
+    // Ease the calf around its axis without scaling the shoes or waist.
+    const narrow=.105*smooth(y,.105,.24)*(1-smooth(y,.44,.61))
+    p.setX(i,x-(x-Math.sign(x)*.105)*narrow)
+    p.setZ(i,p.getZ(i)*(1-.54*narrow))
+   }
+   p.setY(i,y-stretch(y))
+  }
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+ })
+ return extra
+}
 function fitClassicJacket(player,b){
  const jacket=player.getObjectByName('Wolf3D_Outfit_Top')
  // Separate the bow tie and boutonniere by connected component.
@@ -3173,13 +3331,12 @@ function fitClassicJacket(player,b){
  // Leave ease at the waist. The waistband sat outside the back panel when
  // the pelvis twisted, and the coat tails inherited the full thigh swing.
  const pants=player.getObjectByName('Wolf3D_Outfit_Bottom')
- pants.geometry=pants.geometry.clone()
  const beltPos=pants.geometry.attributes.position
  for(let i=0;i<beltPos.count;i++){
  const y=beltPos.getY(i),z=beltPos.getZ(i)
  const ease=smooth(y,.778,.984)*(1-.68*smooth(z,.04,.135))
  beltPos.setX(i,beltPos.getX(i)*(1-.188*ease))
- beltPos.setZ(i,z+(.004-z)*.244*ease)
+ beltPos.setZ(i,z+(.004-z)*.244*ease-.022*smooth(y,.956,1.033)*smooth(z,.035,.104))
  }
  // Blend the waistband into the pelvis instead of letting the raised
  // thigh carry the belt through the front of the jacket.
@@ -3204,7 +3361,9 @@ function fitClassicJacket(player,b){
  // moving forward must not pull its tail forward through the other thigh.
  const tails=[]
  for(let i=0;i<p.count;i++){
- const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+ const x=p.getX(i),z=p.getZ(i)
+ // Keep the split tails, but clear the knee on the back swing.
+ const y=p.getY(i)+Math.max(0,.953-p.getY(i))*.405
  if(y>1.14||Math.abs(x)>.224)continue
  for(let k=0;k<4;k++){
  const n=jacket.skeleton.bones[skinIds.getComponent(i,k)]?.name
@@ -3293,8 +3452,8 @@ function fitOfficeJacket(player,b){
     const hem=free*(1-gather)
     const height=y+((.015*forward+lift)*front+.082*lift*back+.035*side*outer)*hem+Math.max(0,1.101-y)*.931*gather
     const tuck=Math.max(0,seatLine+.059-height)
-    const lateral=side*.146*hem*outer+.015*outer*swing*hem+.041*hem*front*forward
-    const sweep=(.116*forward*front-.085*rear*back)*hem
+    const lateral=side*.146*hem*outer+.017*outer*swing*hem+.041*hem*front*forward
+    const sweep=(.124*forward*front-.085*rear*back)*hem
     p.setXYZ(i,x+s*lateral,height+.92*tuck,z+sweep+.072*tuck*back)
    }
    // Update the light across the lifted fold, not the entire outfit.
@@ -3327,7 +3486,7 @@ function jacketDrape(b,p,tails){
  const leg=s>0?l:r
  const rear=smooth(-z,.002,.081)
  const drop=(1.025-y)*smooth(.974-y,0,.122)
- const bend=rear*(1.13*leg.back+.132)
+ const bend=rear*(.99*leg.back+.106)
  // Gather the front from the waist down. Keep a monotonic vertical
  // profile so adjacent rows cannot fold through each other at deep flexion.
  const gather=leg.fold*smooth(z,-.124,.024)
@@ -3337,15 +3496,15 @@ function jacketDrape(b,p,tails){
  const height=slack*.73*gather
  const crease=.008*Math.sin(slack*66+leg.front*1.35)*smooth(slack,0,.14)
  const side=flank*(drop*leg.out*(1-leg.fold)+gather*(.184-Math.abs(x))*.58*smooth(slack,0,.15))
- const forward=drop*lift*1.25*(1-gather)+gather*(crease+.013)*smooth(slack,0,.11)
- const py=y+height+drop*(1-Math.cos(bend)+.76*lift*lift)*(1-gather)
+ const forward=drop*lift*1.221*(1-gather)+gather*(crease+.013)*smooth(slack,0,.11)
+ const py=y+height+drop*(1-Math.cos(bend)+.709*lift*lift)*(1-gather)
  // Gather the back of the coat on the leather seat instead of letting it
  // hang vertically through the cushion. Keep the fabric rows ordered.
  const tuck=Math.max(0,seatLine+.06-py)
  // Contact envelope of the upper thigh under each coat tail. Preserve
  // the centre vent, where vertices belong to both legs.
  const overlap=smooth(slack,.089,.21)*smooth(Math.abs(x),.013,.062)*(1-smooth(Math.abs(x),.145,.207))
- const guard=overlap*(.016*leg.front*smooth(z,.006,.062)-.017*leg.back*rear)
+ const guard=overlap*(.027*leg.front*smooth(z,.006,.062)-.017*leg.back*rear)
  p.setXYZ(i,x+s*side,py+.86*tuck,z-sweep+forward+.071*tuck*rear+guard)
  }
  p.needsUpdate=true
@@ -3373,6 +3532,7 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  }
  player.updateMatrixWorld(true)
  const classic=!!player.getObjectByName('Wolf3D_Outfit_Top')
+ const extension=fitPlayerLegs(player,b,classic)
  const body=player.getObjectByName(classic?'Wolf3D_Body':'Office_Body')
  if(classic)refineFingers(body)
  const nailFit=manicure(body,nailBones,true)
@@ -3421,12 +3581,15 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  try{reflect.call(this,renderer,scene,camera,...args)}finally{player.visible=show;head.visible=showHead}
  }
  const Y=new V(0,1,0)
+ const strideLift=extension*player.scale.y
  const legs=deskLegs(player,b,classic?'classic':'player',0)
+ player.userData.player=true
+ legs.rest=[b.LeftFoot,b.RightFoot].map(foot=>player.getWorldQuaternion(new Q()).invert().multiply(foot.getWorldQuaternion(new Q())))
  const hipHeight=pos(b.Hips).y
  const handRoots={Left:b.LeftHand.position.clone(),Right:b.RightHand.position.clone()}
  const armRoots={Left:b.LeftArm.position.clone(),Right:b.RightArm.position.clone()}
  const handling={held:null,lastYaw:0,lastPitch:0}
- let strafe=0
+ let strafe=0,reversing=false
  return (cam,t,dt)=>{
  updateCarry(handling,cam,drink,dt)
  boss.animate(t,cam.rotation.x,drink.gear?.firearm)
@@ -3440,12 +3603,17 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  for(const bell of weights)bell.visible=third&&lifting
  waterCup.visible=third&&holding
  const damp=(v,target)=>T.MathUtils.damp(v,target,13,dt)
- const backward=drink.forward<-.001&&!belt
+ // Small wall deflections near a pure strafe should not alternate the
+ // leading foot or reverse the playback direction every other frame.
+ if(!motion||belt)reversing=false
+ else if(Math.abs(drink.forward)>.16*drink.travel)reversing=drink.forward<0
+ const backward=reversing
  const sideways=belt||!motion?0:Math.atan2(-drink.lateral*(backward?-1:1),Math.abs(drink.forward))
  strafe=damp(strafe,sideways)
  const travel=belt?a.speed/3.6*dt:(backward?-1:1)*(drink.travel||0)
  const g=gait(player,legs,takes,travel,dt,belt||(!a&&!drink.crouch&&drink.jumpFrame==null),belt,drink.stairs)
  const activity=g.weight,running=g.run*activity
+ g.relax=g.free&&!a&&!drink.stairs&&!drink.gear&&!holding&&!drink.monitorCarry&&!drink.air?smooth(1-activity,.02,.998):0
  const east=cam.position.x>17.67
  mirror.visible=cam.position.x>11.54&&cam.position.z>6.7&&cam.position.z<11.5
  mirror.position.set(east?20.827:11.573,1.78,east?9.14:8.36)
@@ -3453,21 +3621,22 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  mirror.scale.x=east?.71:1
  player.visible=third||armedSeat||wash||belt||(!a&&!drink.kind&&(!drink.inspect||!!drink.gear))
  head.visible=third
- const pivot=activity*strafe*(drink.gear?.305:.57)
+ const pivot=activity*strafe*(drink.gear?.34:.688)
  const twist=armedSeat&&!atChair?T.MathUtils.euclideanModulo(cam.rotation.y-a.view[3]+Math.PI,2*Math.PI)-Math.PI:0
  const yaw=cam.rotation.y+Math.PI+pivot-twist
  const local=v=>v.applyAxisAngle(Y,yaw)
- player.position.copy(cam.position);player.position.y=(belt?.306:0)+g.bob+(drink.air||0)+(drink.rise||0)
+ player.position.copy(cam.position);player.position.y=strideLift+(belt?.306:0)+g.bob-.021*g.relax+(drink.air||0)+(drink.rise||0)
  const lather=a?.lather||0
  player.position.add(new V(0,0,wash?-.113:drink.gear?-.038:-.148).applyAxisAngle(Y,cam.rotation.y+Math.PI))
  player.rotation.y=yaw
  if(atChair){
- player.position.set(cam.position.x+.094*Math.sin(cam.rotation.y)*sit,(.667-hipHeight)*sit,cam.position.z+.094*Math.cos(cam.rotation.y)*sit)
+ player.position.set(cam.position.x+.094*Math.sin(cam.rotation.y)*sit,strideLift*(1-sit)+(.667-hipHeight)*sit,cam.position.z+.094*Math.cos(cam.rotation.y)*sit)
  }else if(seated){
  player.position.set(a.view[0],a.type==='toilet'?-.231:a.type==='eat'?-.37:cushion+.205-hipHeight,a.view[2])
  }
  for(const k of ['Hips','Spine','Spine1','Spine2','Neck'])b[k].quaternion.copy(rest[k])
  balance(b,rest,g,local,0)
+ standAtEase(b,g,local,t)
  if(twist){
  b.Spine.rotateY(twist*.35);b.Spine1.rotateY(twist*.35);b.Spine2.rotateY(twist*.30)
  }
@@ -3540,9 +3709,9 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  for(const k of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])joint(k).quaternion.copy(rest[side+k])
  if(atChair){
  const dirs=[new V(),new V(),new V()]
- foldLeg(dirs,s,legs,seatedTransfer(legs,hipHeight-.046,sit))
+ foldLeg(dirs,s,legs,seatedTransfer(legs,hipHeight+strideLift-.046,sit))
  for(const [idx,from,to] of [[0,'UpLeg','Leg'],[1,'Leg','Foot'],[2,'Foot','ToeBase']])aim(joint(from),joint(to),local(dirs[idx]))
- }else if(!activity)for(const [i,from,to,v] of [[0,'UpLeg','Leg',new V(s*.062,-1,.036)],[1,'Leg','Foot',new V(0,-1,-.03)],[2,'Foot','ToeBase',new V(0,-.55,1)]]){
+ }else if(!activity&&!g.relax)for(const [i,from,to,v] of [[0,'UpLeg','Leg',new V(s*.062,-1,.036)],[1,'Leg','Foot',new V(0,-1,-.03)],[2,'Foot','ToeBase',new V(0,seated||take?-.55:legs.toe,1)]]){
  if(seated&&i===0)v.set(s*.09,cushion?-.018:-.085,1)
  if(drink.gear&&!drink.gear.firearm&&!take&&i<2){
  const drive=drink.attack?Math.sin(Math.PI*drink.attack.age/drink.attack.duration):0
@@ -3666,34 +3835,15 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  const soap=wash?smooth(age,.32,.68)*(1-smooth(age,1.35,1.89)):0
  const rub=Math.sin((age-1.6)*10.8)*s*lather
  const rinse=wash?smooth(age,3.96,4.4)*reach:0
- if(!wash&&(activity||take||index!=null)&&!seated){
+ if(!wash&&(activity||take||index!=null||!a&&!holding)&&!seated){
  const dirs=[null,null,null,new V(s*.17,-1,.035),new V(-s*.055,-1,.29),new V(-s*.035,-1,.22)]
- if(activity){
- strideArm(dirs,g,s)
- // Bring the forearm up on the forward stroke, with the wrist trailing.
- if(!classic){
-  // Keep a soft elbow on the back swing. Let the wrist lag behind the
-  // upper arm, without unwinding it to a straight arm between footfalls.
-  const upper=Math.atan2(dirs[3].z,-dirs[3].y)
-  const angle=upper*mix(.68,.81,g.run)-.045
-  const flex=mix(.26+.09*Math.sin(2*Math.PI*g.phase)*s,1.51+.213*upper,g.run)
-  const pitch=angle+mix(.24,flex,activity)
-  const cross=smooth(pitch,.26,1.48)*activity
-  dirs[3].set(s*(.18+.043*running),-Math.cos(angle),Math.sin(angle))
-  dirs[4].set(s*(.017-.34*cross),-Math.cos(pitch),Math.sin(pitch))
-  dirs[5].copy(dirs[4])
- }else{
-  const drive=running*smooth(dirs[3].z,-.59,.04)
-  dirs[4].applyAxisAngle(new V(1,0,0),-(s<0?.185:.071)*drive)
-  dirs[5].applyAxisAngle(new V(1,0,0),-(s<0?.16:.057)*drive)
- }
- }
+ if(activity||!take&&index==null)playerStrideArm(dirs,g,s,t)
  for(const [i,from,to] of [[3,'Arm','ForeArm'],[4,'ForeArm','Hand'],[5,'Hand','HandMiddle1']]){
  const d=dirs[i]
  if(take)d.lerp(new V().fromArray(take,start+(i===3?9:12)),weight)
  if(drink.obstructed&&!belt)d.z*=.45
  const toward=local(d).normalize()
- if((activity||take||index!=null)&&!crawl){
+ if(!crawl){
  // Route the swinging wrist around the hip in spine space. The travel
  // direction can be almost perpendicular to the torso during a turn.
  const outward=new V(s,0,0).applyQuaternion(b.Spine.getWorldQuaternion(new Q()))
@@ -3701,7 +3851,9 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  const end=b.Spine.worldToLocal(origin.clone().addScaledVector(toward,length))
  const freedom=smooth(Math.abs(end.z-.015),.14,.33)
  const tight=take?weight:0
- const margin=(i===3?.286:i===4?.278:.226)*(1-(i===3?.23:i===4?.47:.68)*freedom)+tight*(i===4?.091:.04)
+ const clearance=classic?(i===3?.256:i===4?.265:.24):(i===3?.252:i===4?.251:.216)
+ const ease=i===3?.023:s<0?.012:i===4?.104:.131
+ const margin=(clearance-g.relax*ease)*(1-(i===3?.23:i===4?.47:.68)*freedom)+tight*(i===4?.091:.04)
  const lateral=toward.dot(outward)
  const required=clamp(lateral+(margin-s*end.x)*player.scale.x/length,-.86,.68)
  if(lateral<required)toward.projectOnPlane(outward).setLength(Math.sqrt(1-required*required)).addScaledVector(outward,required)
@@ -3746,6 +3898,15 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  }
  wrist.quaternion.slerp(q,1-(wash?smooth(reach,.24,.85):a.grasp))
  }
+ const atPocket=s>0?smooth(g.relax,.23,1):0
+ if(atPocket){
+  // Fade the elbow pole and the palm as well as the wrist position.
+  const elbow=pos(joint('ForeArm')).sub(shoulder).normalize()
+  const hand=pos(wrist),palm=pos(joint('HandMiddle1')).sub(hand).normalize()
+  hand.lerp(world(.167,classic?1.033:.99,classic?.216:.191),atPocket)
+  reachArm(joint,hand,elbow.lerp(local(new V(.83,-.4,-1.15)),atPocket))
+  aim(wrist,joint('HandMiddle1'),palm.lerp(local(new V(-.299,-.928,.248)),atPocket))
+ }
  const stride=2*Math.PI*(g.phase-.075*(g.cadence||0)/120)+(s>0?Math.PI:0)
  const swing=Math.sin(stride)*activity
  const loose=freeHand&&!holding&&!drink.monitorCarry&&(!a||belt)&&!crawl
@@ -3754,9 +3915,10 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
   // shortest-arc wrist solve rolled the palms open on the return stroke.
   const along=pos(wrist).sub(pos(joint('ForeArm'))).normalize()
   const toward=pos(joint('HandMiddle1')).sub(pos(wrist)).normalize()
-  toward.lerp(along,.38+.48*running).normalize()
-  orient(toward,local(new V(-s,-.061,.12+.046*swing)))
-  freeHand(side,.026+.023*Math.sin(t*1.7+s)+.063*activity+running*(.853+.025*swing))
+  const drapeHand=s>0?g.relax:0
+  toward.lerp(along,.38+.48*running-.31*drapeHand).normalize()
+  orient(toward,local(new V(-s+.39*drapeHand,-.061,.12+.046*swing-.95*drapeHand)))
+  freeHand(side,.026+.023*Math.sin(t*1.7+s)+g.relax*(s>0?.154:.185)+.063*activity+running*(.853+.025*swing))
   continue
  }
  if(activity)wrist.rotateY(.11*swing)
@@ -3796,10 +3958,11 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  }
  }
  const beforeFeet=player.position.y
- if(activity&&!atChair)locomotion(player,b,legs,g,belt?.306:(drink.air||0)+(drink.rise||0),activity*strafe-pivot,drink.stairs)
+ if((activity||g.relax)&&!atChair)locomotion(player,b,legs,g,belt?.306:(drink.air||0)+(drink.rise||0),activity*strafe-pivot,drink.stairs)
  else if(!wash&&!seated){
  const floor=belt?.306:0
- const sole=Math.min(...['Left','Right'].flatMap(n=>[pos(b[n+'Foot']).y-(classic?.11:.077),pos(b[n+'ToeBase']).y-(classic?.036:.009)]))
+ // Keep the same calibrated heel height through the last step into idle.
+ const sole=Math.min(...['Left','Right'].flatMap(n=>[pos(b[n+'Foot']).y-legs.sole*player.scale.y,pos(b[n+'ToeBase']).y-(classic?.036:.009)]))
  const knee=Math.min(pos(b.LeftLeg).y,pos(b.RightLeg).y)-.079
  const support=crawl?Math.min(sole,knee):sole
  const step=drink.stairs?.support(player.position.x,player.position.z,yaw,legs.heel*player.scale.y,legs.tip*player.scale.y)??(drink.rise||0)
@@ -3816,8 +3979,8 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  }
  // Check the curled fingers as well. A clear wrist is insufficient when
  // the thumb is opposed or a fist swings past the waist.
- if(activity&&!drink.gear&&!take&&!a&&!holding){
- const spine=classic?b.Spine:b.Hips,torso=spine.getWorldQuaternion(new Q())
+ if((activity||g.relax)&&!drink.gear&&!take&&!a&&!holding){
+ const spine=b.Hips,torso=spine.getWorldQuaternion(new Q())
  for(const [side,s] of [['Left',1],['Right',-1]]){
  const arm=b[side+'Arm'],shoulder=spine.worldToLocal(pos(arm))
  const outward=new V(s,0,0)
@@ -3829,11 +3992,14 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  for(const n of [2,3,4]){
  const pt=spine.worldToLocal(pos(b[side+'Hand'+f+n]))
  // The jacket opens forward and sideways over a raised knee.
- const lower=classic?0:1-smooth(pt.y,.012,.139)
- const depth=(pt.z-.017-.052*advance*lower)/(.182+.074*advance*lower)
+ const lower=1-smooth(pt.y,.012,.139)
+ // The split tails cover more of the back swing than the shorter suit.
+ // Measure both in the same hip space as the cloth deformation.
+ const depth=classic?(pt.z-.026*advance*lower)/(.222+.051*advance*lower):
+  (pt.z-.017-.052*advance*lower)/(.182+.074*advance*lower)
  if(Math.abs(depth)>1)continue
- const width=.214+lower*(.009+.056*advance+.12*flare)
- const margin=classic?.214*Math.sqrt(1-depth*depth)+.009-s*pt.x:width*Math.sqrt(1-depth**4)+.012-s*pt.x
+ const width=classic?.217+lower*(.009+.017*advance+.089*flare):.214+lower*(.009+.056*advance+.12*flare)
+ const margin=width*Math.sqrt(1-depth**4)+.012-s*pt.x
  if(margin>0){
  const lever=axis.clone().cross(pt.sub(shoulder)).dot(outward)
  angle=Math.max(angle,margin/Math.max(.22,lever))
@@ -3842,7 +4008,7 @@ function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  }
  if(angle>0){
  axis.applyQuaternion(torso).applyQuaternion(arm.getWorldQuaternion(new Q()).invert())
- arm.rotateOnAxis(axis,Math.min(angle,.39))
+ arm.rotateOnAxis(axis,Math.min(angle,.39)*(s===1?1-smooth(g.relax,.8,1):1))
  }
  }
  }

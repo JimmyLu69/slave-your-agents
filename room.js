@@ -3823,7 +3823,8 @@ document.addEventListener('pointerlockchange',()=>{
  }
 })
 window.addEventListener('resize',()=>motion.reset())
-let oldAngle=null,orbit=0,elevation=.23
+const trailElevation=.136
+let oldAngle=null,orbit=0,elevation=trailElevation
 function focusMirror(enable){
  if(enable){oldAngle=[yaw,pitch];yaw=cam.position.x>17.67?-Math.PI/2:Math.PI/2;pitch=.007}
  else if(oldAngle){[yaw,pitch]=oldAngle;oldAngle=null}
@@ -3832,7 +3833,7 @@ function focusMirror(enable){
 }
 function resetHeight(){Object.assign(drink,{rise:0,stairs:null,jumpFrame:null,driftX:0,driftZ:0,air:0,vy:0,crouch:0,crawl:0,crawlCycle:0})}
 resetHeight()
-function reset(){resetHeight();orbit=0;elevation=.23;cam.position.set(-4.94,1.58,.45);yaw=-.456;pitch=-.031}
+function reset(){resetHeight();orbit=0;elevation=trailElevation;cam.position.set(-4.94,1.58,.45);yaw=-.456;pitch=-.031}
 reset()
 // Start in the atrium. R returns to the main aisle by the lead table.
 cam.position.set(5.77,1.58,-7.81);yaw=1.54;pitch=.214
@@ -4093,7 +4094,7 @@ onkeydown=e=>{
  }
  if(e.code==='KeyV'&&drawer.hidden&&!$('#viewer').open&&tour.hidden){
  if(!e.repeat){
- focusMirror(false);drink.third=!drink.third;orbit=0;elevation=.23;drag=false;employeePress=null;motion.reset()
+ focusMirror(false);drink.third=!drink.third;orbit=0;elevation=trailElevation;drag=false;employeePress=null;motion.reset()
  say(drink.third?'第三人称 · 按住鼠标中键环视':'第一人称')
  }
  return
@@ -4227,7 +4228,7 @@ canvas.onpointerdown=e=>{
  else capturePointer(e)
  attackStart();pressed=true;return
  }
- beginDrag(e,drink.third&&(e.button===1||!drink.gear&&(e.button===2||!!drink.action||!!drink.kind)))
+ beginDrag(e,drink.third&&(e.button===1||!mouse&&!drink.gear&&!!drink.action))
  capturePointer(e)
 }
 canvas.onpointerup=e=>{
@@ -4275,7 +4276,7 @@ canvas.onpointermove=e=>{
  return
  }
  if(drag?.orbit){
-  orbit-=dx*.007*gain.third;elevation=T.MathUtils.clamp(elevation+dy*.005*gain.third,-.12,.72)
+  orbit=T.MathUtils.euclideanModulo(orbit-dx*.007*gain.third+Math.PI,Math.PI*2)-Math.PI;elevation=T.MathUtils.clamp(elevation+dy*.005*gain.third,-.12,.72)
  }else if(!drink.look&&!drink.stationView&&(!drink.action||seatReady())){
   const scale=(drag ? .005 : .00235)*T.MathUtils.lerp(drink.third?gain.third:gain.normal,.48*gain.aim,drink.ads||0)
   yaw-=dx*scale;pitch=T.MathUtils.clamp(pitch-dy*scale,-1.35,1.35)
@@ -5241,12 +5242,19 @@ function thirdView(dt){
   return deskCam
  }
  const mode=drink.action?.type||(drink.kind?'drink':'free')
- // V already resets the orbit. Preserve any input that arrived before its first frame.
- if(mode!==lastMode){if(lastMode)orbit=0;lastMode=mode;chaseReach=Infinity}
+ // A held orbit is temporary. Never restore a front-facing boom from
+ // pointer capture loss, a station view, or an earlier floor visit.
+ if(mode!==lastMode){lastMode=mode;chaseReach=Infinity}
+ if(!drag?.orbit){
+  const settle=Math.exp(-9*dt)
+  orbit=Math.abs(orbit)<.001?0:orbit*settle
+  elevation=trailElevation+(elevation-trailElevation)*settle
+ }
  if(drink.crawl>.5&&bayForView()){
  const l=bayForView()
  chase.aspect=cam.aspect;chase.fov=65;chase.updateProjectionMatrix()
- chase.position.set(cam.position.x,.416,l.z+l.d*2.38)
+ const depth=Math.max(.42,2.38-(cam.position.z-l.z)*l.d)
+ chase.position.set(cam.position.x+depth*Math.sin(yaw),.416,cam.position.z+depth*Math.cos(yaw))
  chase.lookAt(cam.position.x,.33,cam.position.z)
  return chase
  }
@@ -5254,19 +5262,22 @@ function thirdView(dt){
  const seat=mode==='toilet'||mode==='rest'||mode==='eat'||mode==='executive'
  aimPoint.set(cam.position.x,mode==='executive'?.94:seat?.69:mode==='run'?1.23:.926+.72*drink.air-.33*drink.crouch,cam.position.z)
  const armed=armedSeat(),seatZoom=armed?drink.ads:0
- const offset=armed?.57:drink.gear?.27:({executive:-1.23,toilet:2.58,wash:1.14,lift:-2.25,drink:1.22,run:.45,eat:1.25,rest:2.2}[mode]??0)
+ // Keep hands in view over the shoulder. No interaction may take the
+ // camera to the other side of the character on its own.
+ const offset=armed?.48:drink.gear?.24:mode==='free'?0:mode==='executive'?-.34:.39
  const base=yaw+offset+orbit*(1-seatZoom)
  if(armed)aimPoint.y=cam.position.y-.072+.14*seatZoom
  const attention=drink.look?.weight||0
  aimPoint.y+=.31*attention+(drink.rise||0)
  if(drink.stairs){
-  chase.aspect=cam.aspect;stairs.chase(drink.stairs,aimPoint,chase)
+  chase.aspect=cam.aspect;stairs.chase(drink.stairs,aimPoint,chase,base)
   chase.updateProjectionMatrix();return chase
  }
  // The desktop collider ends below the monitor. Clear its top when
  // the camera swings behind the display on the way around the chair.
  const boom=armed?Math.max(elevation,.36+.054*seatZoom,atDesk()?-.43*Math.cos(base):0):elevation
- const desired=2.47-.54*attention-1.28*seatZoom,cos=Math.cos(boom)
+ const trail=!seat&&mode!=='run'&&!drink.gear
+ const desired=(trail?3.02:2.47)-.54*attention-1.28*seatZoom,cos=Math.cos(boom)
  // Preserve the chosen heading. Switching between clear sides of the player
  // made a one-pixel movement at an obstacle reverse the camera.
  const ax=Math.sin(base),az=Math.cos(base),dx=ax*cos,dz=az*cos,dy=Math.sin(boom)
@@ -5297,7 +5308,7 @@ function thirdView(dt){
  chaseReach=chaseReach>safe?safe:T.MathUtils.damp(chaseReach,safe,8,dt)
  const close=1-T.MathUtils.smoothstep(chaseReach,.20,1.55)
  chase.aspect=cam.aspect
- chase.fov=Math.min(94,Math.max(54,2*Math.atan(1.19/chaseReach)*180/Math.PI))
+ chase.fov=Math.min(94,Math.max(trail?42:54,2*Math.atan(1.19/chaseReach)*180/Math.PI))
  chase.fov-=10*seatZoom
  chase.updateProjectionMatrix()
  eyeOffset.set(dx,dy,dz)
@@ -7245,7 +7256,7 @@ const restoreScene=maskDisplays?()=>{}:sceneMemory(taskBoard,()=>{
  const {x,z}=cam.position
  if(!floorsReady||meeting||transit||oldAngle||drink.action||drink.air||drink.crawl||drink.stairs||
     drink.rise||drink.stationView||props.carried||$('#liftTrip').open||!free(x,z,true))return
- return {floor:insidePH(x)?'@roof':building.floor(),x,z,yaw,pitch,third:!!drink.third,orbit,elevation}
+ return {floor:insidePH(x)?'@roof':building.floor(),x,z,yaw,pitch,third:!!drink.third}
 },pose=>{
  if(!drawer.hidden||!tour.hidden||document.querySelector('dialog[open]'))return
  if(pose.floor&&!(pose.floor==='@roof'||building.directory().some(f=>f.key===pose.floor)))return
@@ -7255,8 +7266,7 @@ const restoreScene=maskDisplays?()=>{}:sceneMemory(taskBoard,()=>{
  cam.position.set(pose.x,1.58,pose.z)
  yaw=pose.yaw;pitch=pose.pitch
  drink.third=pose.third===true
- orbit=Number.isFinite(pose.orbit)?pose.orbit:0
- elevation=Number.isFinite(pose.elevation)?T.MathUtils.clamp(pose.elevation,-.48,1.13):.23
+ orbit=0;elevation=trailElevation;chaseReach=Infinity
  cam.rotation.set(pitch,yaw,0,'YXZ')
  target=null;positionUpdate=nextShadow=0
 })

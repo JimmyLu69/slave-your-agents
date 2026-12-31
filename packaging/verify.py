@@ -13,7 +13,7 @@ from pathlib import Path
 
 dist=Path(__file__).resolve().parents[1]/'dist'
 version=json.loads((dist.parent/'package.json').read_text(encoding='utf-8'))['version']
-client_files=['system.js','system.css','index.html','manage.html','manage.css','shift.css','coordination.js','social.js','reel.js','attachment.js','desk-tools.js','desk-tools.css','session-state.js','work-rules.js','office-actions.js','office-actions.css','office-life.js']
+client_files=['rig.js','room.js','spiral.js','wardrobe.js','portraits.js','hands.js','system.js','system.css','index.html','manage.html','manage.css','shift.css','coordination.js','social.js','reel.js','attachment.js','desk-tools.js','desk-tools.css','session-state.js','work-rules.js','office-actions.js','office-actions.css','office-life.js']
 client_files+=['dispatch-desk.js','dispatch-desk.css','focus.js','feedback.js','feedback.css','desk-feed.js','dynamics.js']
 client_files+=['broadcast.js','voice-input.js','voice-pcm.js','office-talk.js','view-input.js','field-tools.js']
 runtime_files=client_files+['updates.mjs','control.mjs','public-assets.mjs','shift.mjs','dictation.mjs','dictation.ps1','desk-tools.mjs','dependencies.mjs','dispatch-desk.mjs','away.mjs','feedback.mjs']
@@ -22,7 +22,7 @@ for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
         assert not z.testzip()
         root='Slave Your Agents.app/Contents/'
         plist=plistlib.loads(z.read(root+'Info.plist'))
-        assert plist['CFBundleVersion']=='16'
+        assert plist['CFBundleVersion']=='17'
         for name in runtime_files:
             assert z.read(root+'Resources/'+name)==(dist.parent/name).read_bytes(), name
         assert plist['CFBundleShortVersionString']==json.loads(z.read(root+'Resources/package.json'))['version']==version
