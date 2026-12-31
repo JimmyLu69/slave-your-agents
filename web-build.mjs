@@ -46,7 +46,7 @@ for(const [url,source] of Object.entries(files)){
  if(/^assets\/portrait-(man|woman)\.glb$/.test(name))bytes=await openingPortrait(posix.basename(name,'.glb'),bytes)
  // These full textures are identical to the previous web version. Small
  // previews are used only until the first interactive frame.
- if(name.endsWith('.jpg')&&!name.endsWith('/driver.jpg')){
+ if(name.endsWith('.jpg')&&!name.startsWith('assets/driver')){
   const skyline=/\/(manhattan|view\d+)\.jpg$/.test(name)
   bytes=await sharp(bytes).resize({width:skyline?2304:768,withoutEnlargement:true})
    .jpeg({quality:skyline?83:80,chromaSubsampling:skyline?'4:2:0':'4:4:4'}).toBuffer()

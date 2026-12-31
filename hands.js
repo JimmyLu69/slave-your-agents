@@ -288,6 +288,8 @@ function skinDetail(mesh,full){
  shader.vertexShader='attribute float handMask; varying float handWeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nhandWeight=handMask;')
  shader.fragmentShader='varying float handWeight;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
  vec3 flesh=texture2D(bumpMap,vBumpMapUv).rgb;
+ // The legacy body carries its complexion on the material instead of in vertex colors.
+ ${full&&!m.vertexColors?'flesh*=diffuse;':''}
  vec2 ridgeUV=vBumpMapUv*vec2(816.,1260.);
  float padRidge=cos(ridgeUV.x+.91*sin(ridgeUV.y*.017)+6.*sin(.004*ridgeUV.y))*(1.-smoothstep(1.,3.1,length(fwidth(ridgeUV))));
  flesh*=1.+.016*padRidge;

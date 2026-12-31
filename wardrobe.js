@@ -39,73 +39,169 @@ const shirts=[0xe7e2d7,0xf1ede5,0x29405b,0x773e47,0x83a69b,0x495869,0xabc3d8,0xe
 // Cut in the rest frame of the office skeleton. Fabric panels, lapels,
 // waistcoat and shirt are skinned together; the cuffs stop at the wrist.
 function tailoredSuit(base,palette){
- const cloth=palette.push(0x413943,0x211c27,0x34243d,0x365577,0x18171b,0x10101a)-6
- const lapel=cloth+1,vest=cloth+2,shirt=cloth+3,button=cloth+4,pants=cloth+5
+ const cloth=palette.push(0x303c50,0x263043,0x222c3e,0xf2f2ed,0x131822,0x242e40,0x793042,0xa1937c,0x455063)-9
+ const lapel=cloth+1,vest=cloth+2,shirt=cloth+3,button=cloth+4,pants=cloth+5,tie=cloth+6,metal=cloth+7,edge=cloth+8
  const out={p:[],i:[],m:[],b:[],w:[],d:[]}
  const joint=name=>wardrobe.joints.findIndex(j=>j[0]===name)
- const blend=T.MathUtils.smoothstep
+ const {smoothstep:blend,lerp}=T.MathUtils
+ const spine=[1.065,1.16,1.31,1.445]
  function vertex(x,y,z,color,light=1,skin){
- const axis=[1,1.15,1.3,1.44],lo=y<axis[1]?0:y<axis[2]?1:2
- const [a,b,t]=skin||[lo,lo+1,blend(y,axis[lo],axis[lo+1])]
- out.p.push(x*50000,y*50000,z*50000)
- out.b.push(a,b);out.w.push(255*t);out.m.push(color);out.d.push(175*light)
+  const lo=y<spine[1]?0:y<spine[2]?1:2
+  const [a,b,t]=skin||[lo,lo+1,blend(y,spine[lo],spine[lo+1])]
+  out.p.push(x*50000,y*50000,z*50000)
+  out.b.push(a,b);out.w.push(255*t);out.m.push(color);out.d.push(175*light)
  }
  function panel(rows,cols,point,flip=false){
- const start=out.m.length
- for(let r=0;r<=rows;r++)for(let k=0;k<=cols;k++){
- point(r,k/cols)
- if(r&&k){
- const d=start+r*(cols+1)+k,c=d-1,b=d-cols-1,a=b-1
- if(flip)out.i.push(a,c,b,b,c,d)
- else out.i.push(a,b,c,b,d,c)
+  const start=out.m.length
+  for(let r=0;r<=rows;r++)for(let k=0;k<=cols;k++){
+   point(r,k/cols)
+   if(r&&k){
+    const d=start+r*(cols+1)+k,c=d-1,b=d-cols-1,a=b-1
+    if(flip)out.i.push(a,c,b,b,c,d)
+    else out.i.push(a,b,c,b,d,c)
+   }
+  }
  }
- }
- }
- // y, half-width, front & back depths, coat opening, lapel edge.
+ // Height, half width, front and back depths, opening and lapel roll.
  const cut=[
- [.86,.222,.157,.161,.139,.14],[.885,.222,.158,.162,.108,.109],
- [.94,.211,.166,.16,.087,.088],[1,.198,.166,.146,.07,.071],
- [1.055,.183,.161,.134,.062,.063],[1.12,.175,.15,.117,.061,.066],
- [1.18,.17,.143,.112,.063,.078],[1.24,.18,.148,.111,.066,.095],
- [1.29,.187,.152,.112,.068,.107],[1.35,.197,.153,.113,.071,.121],
- [1.4,.205,.147,.111,.075,.137],[1.46,.211,.127,.104,.077,.15],
- [1.469,.209,.121,.101,.076,.119],[1.476,.205,.114,.096,.076,.149],
- [1.51,.179,.091,.082,.07,.114],[1.54,.089,.075,.069,.058,.081],
- [1.56,.077,.068,.065,.054,.07]]
+  [.854,.211,.157,.154,.128],[.858,.211,.157,.154,.109],
+  [.869,.211,.158,.154,.085],[.887,.209,.159,.153,.064],
+  [.91,.206,.16,.151,.051],[.936,.202,.16,.149,.043],
+  [.964,.198,.161,.145,.038],[.991,.194,.159,.14,.035],
+  [1.02,.189,.156,.136,.033],[1.047,.183,.152,.129,.032],
+  [1.075,.178,.149,.123,.031],[1.109,.174,.145,.117,.032,.033],
+  [1.145,.17,.144,.112,.034,.043],[1.18,.17,.144,.111,.037,.057],
+  [1.22,.175,.146,.111,.041,.071],[1.265,.183,.15,.113,.046,.087],
+  [1.31,.193,.154,.116,.052,.105],[1.355,.202,.153,.118,.058,.124],
+  [1.397,.209,.148,.115,.063,.139],[1.424,.212,.142,.112,.066,.144],
+  [1.441,.214,.134,.108,.068,.12],[1.446,.214,.132,.107,.069,.119],
+  [1.454,.213,.128,.104,.069,.148],[1.475,.208,.118,.101,.07,.127],
+  [1.494,.19,.108,.095,.07,.107],[1.506,.159,.1,.092,.069,.096],
+  [1.518,.128,.093,.087,.067,.086],[1.531,.086,.083,.079,.058,.076],
+  [1.544,.074,.075,.072,.049,.065],[1.551,.073,.072,.07,.047,.064]]
+ // A flatter chest than an ellipse, with a dart each side of the waist.
+ function depth(row,x){
+  const [y,w,front]=row,s=x/w
+  return Math.sqrt(Math.max(0,1-s*s))*(front+.029*s*s)+
+   .005*bell((x-.091)/.056)*bell((y-1.36)/.078)-.0016*bell((x-.093)/.008)*bell((y-1.176)/.11)
+ }
+ // Rise at the nape and roll down towards the tie. Leave a narrow band
+ // of shirt above the jacket all the way round the neck.
+ const neckline=(y,z)=>y-blend(y,1.465,1.551)*(.008+.294*z)
+ const start=11,columns=44
+ const tailRanges=[]
+ function stud(x,y,z,size,mat=button,skin){
+  panel(6,16,(j,u)=>{
+   const a=Math.PI*j/6,t=2*Math.PI*u
+   vertex(x+size*Math.sin(a)*Math.cos(t),y+size*Math.sin(a)*Math.sin(t),z+size*.41*Math.cos(a),mat,1+.24*Math.sin(a*2),skin)
+  },true)
+ }
  for(const side of [-1,1]){
- panel(cut.length-1,32,(r,u)=>{
- const [y,w,front,back,opening]=cut[r]
- const a=Math.asin(opening/w),theta=a+u*(Math.PI-a),z=Math.cos(theta)
- const vent=(1-blend(y,.86,1))**2*blend(u,.88,1)
- vertex(side*(w*Math.sin(theta)+.008*vent),y-.058*(1-blend(y,.86,.98))*blend(u,.22,.8),z*(z>0?front:back),r>14?lapel:cloth,1-.28*blend(u,.975,1))
- },side<0)
- panel(cut.length-5,7,(r,u)=>{
- const [y,w,front,,inner,outer]=cut[r+4],x=inner+(outer-inner)*u
- vertex(side*x,y,front*Math.sqrt(1-(x/w)**2)+.003+.007*Math.sin(Math.PI*u),lapel,.76+.31*u)
- },side<0)
- // The open waistcoat leaves a V of blue shirt visible above its top button.
- for(const shirtLayer of [true,false])panel(cut.length-5,10,(r,u)=>{
- const [y,w,front,,inner]=cut[r+4]
- const gap=shirtLayer?0:.067*blend(y,1.35,1.55)
- const x=gap+(inner+.009-gap)*u
- vertex(side*x,y,.003*(1-u)+(shirtLayer?-.008:-.002)+front*Math.sqrt(1-(x/w)**2),shirtLayer?shirt:vest,1-.22*blend(u,.74,1))
- },side<0)
- const arm=joint(side>0?'LeftArm':'RightArm'),elbow=arm+1
- const shape=[[.123,.029],[.155,.072],[.185,.082],[.206,.083],[.235,.08],[.29,.076],[.345,.066],[.4,.061],[.427,.062],[.45,.058],[.467,.059],[.49,.06],[.53,.059],[.58,.054],[.633,.05],[.679,.047],[.68,.042],[.68,.038],[.705,.036],[.706,.028]]
- panel(shape.length-1,32,(r,u)=>{
- const [x,rad]=shape[r],a=u*2*Math.PI
- const size=rad*(1+.02*Math.cos(4*a+r*.66))
- const skin=x<.28?[3,arm,blend(x,.124,.256)]:[arm,elbow,blend(x,.411,.51)]
- vertex(side*x,1.453+size*Math.sin(a),size*Math.cos(a),r>=17?shirt:cloth,r===16?.57:1,skin)
- },side<0)
+  const first=out.m.length
+  panel(cut.length-1,columns,(r,u)=>{
+   const row=cut[r],[y,w,,,opening]=row
+   const a=Math.asin(opening/w),theta=a+u*(Math.PI-a),v=Math.cos(theta)
+   const x=w*Math.sin(theta),vent=.006*(1-blend(y,.854,.988))*blend(u,.9,1)
+   const hem=(1-blend(y,.854,.977))*blend(u,.1,.53)
+   const z=v>0?depth(row,x):v*(row[3]+.023*(x/w)**2)
+   const seam=1-.23*bell((u-.517)/.012)-.31*blend(u,.97,1)-.24*(1-blend(u,0,.053))
+   vertex(side*(x+vent),neckline(y,z)-.011*hem,z,cloth,seam*(r===0?.76:1))
+  },side<0)
+  tailRanges.push([first,first+(columns+1)*(start+1)])
+  // The lapel folds back onto the coat. Roll and piped edge are separate
+  // from the gorge, keeping a sharp notch at the collar.
+  panel(cut.length-start-1,14,(r,u)=>{
+   const row=cut[r+start],[y,,,,inner,outer]=row,x=lerp(inner,outer,u)
+   const fold=blend(y,1.11,1.32)
+   vertex(side*x,neckline(y,depth(row,x)),depth(row,x)+.002+.009*Math.sin(Math.PI*u)*fold+.0025*fold*(1-u),
+    u===1?edge:lapel,.78+.29*u+.07*fold)
+  },side<0)
+  // Waistcoat, shirt, and tie share spine weights even on deep turns.
+  for(const layer of ['waistcoat','shirt']){
+   const from=layer==='waistcoat'?10:15
+   panel(cut.length-from-1,12,(r,u)=>{
+    const row=cut[r+from],[y,,,,inner]=row
+    const gap=.067*blend(y,1.263,1.526)
+    if(layer==='waistcoat'){
+     const x=lerp(gap,inner+.013,u)
+     vertex(side*x,neckline(y,depth(row,x))-(r===0?.018*blend(x,0,.03):0),depth(row,x)-.003,vest,1-.19*blend(u,.74,1))
+    }else{
+     const x=(inner+.008)*u
+     vertex(side*x,neckline(y,depth(row,x))+.004*blend(y,1.488,1.55),depth(row,x)-.012,shirt,.92-.32*blend(u,.57,1)-.24*bell((y-1.508)/.027))
+    }
+   },side<0)
+  }
+  // Turned-down collar points and the stand wrapped around the neck.
+  const collar=[[1.451,.05,.051,.127,.127],[1.469,.04,.057,.119,.115],[1.491,.03,.06,.108,.098],
+   [1.51,.02,.056,.095,.074],[1.526,.013,.048,.08,.049],[1.532,.01,.053,.068,.035]]
+  panel(collar.length-1,12,(r,u)=>{
+   const [y,a,b,z0,z1]=collar[r]
+   const z=lerp(z0,z1,u)+.006*Math.sin(Math.PI*u)
+   vertex(side*lerp(a,b,u),y+.009*u*blend(y,1.492,1.532),z,shirt,.95-.19*u-.23*blend(u,.83,1))
+  },side<0)
+  // Rounded fold, inside facing and concealed inner edge. The facing
+  // extends below the neck so high and low views can't see past the band.
+  const band=[[.074,.04,.7],[.069,.022,.86],[.066,.005,.92],[.065,.001,.93],
+   [.063,0,.95],[.06,.001,.68],[.058,.004,.54],[.047,.016,.41],[.04,.039,.35]]
+  panel(band.length-1,36,(r,u)=>{
+   const a=u*Math.PI,[w,drop,shade]=band[r],z=.001+(w+.002)*Math.cos(a)
+   vertex(side*w*Math.sin(a),1.554-.32*z-drop,z,shirt,shade)
+  },side<0)
+  function pocket(lo,hi,rowIndex,height,square){
+   panel(5,14,(r,u)=>{
+    const x=lerp(lo,hi,u),row=cut[rowIndex],t=r/5
+    const y=row[0]+height*t+(x-lo)*.078
+    const z=lerp(depth(row,x),depth(cut[rowIndex+1],x),(y-row[0])/(cut[rowIndex+1][0]-row[0]))
+    vertex(side*x,y,z+.003+.002*Math.sin(t*Math.PI),r>=4&&square?shirt:cloth,[.45,.82,1.08,1.16,.88,.99][r])
+   },side<0)
+  }
+  pocket(.086,.166,12,.021,false)
+  if(side===1)pocket(.112,.184,18,.015,true)
+  // A sloping sleeve head and a separate elbow bisector keep the
+  // upper sleeve round when the arm bends. The shirt shows 11 mm.
+  const arm=joint(side>0?'LeftArm':'RightArm'),elbow=arm+1
+  const roll=wardrobe.joints.length+(side>0?0:5)
+  const shape=[[.125,.028],[.151,.052],[.174,.063],[.187,.063],[.202,.064],[.217,.066],[.236,.067],
+   [.264,.065],[.292,.062],[.332,.059],[.365,.055],[.397,.052],[.421,.05],[.44,.049],
+   [.451,.048],[.46,.049],[.475,.048],[.496,.05],[.521,.05],[.555,.047],[.591,.044],
+   [.629,.041],[.666,.0395],[.678,.039],[.686,.0385],[.687,.034],[.684,.032],
+   [.685,.031],[.696,.031],[.698,.03],[.697,.018]]
+  panel(shape.length-1,28,(r,u)=>{
+   const [x,rad]=shape[r],a=u*2*Math.PI
+   const crease=.0021*Math.cos(x*233+2.5*Math.sin(a))*bell((x-.447)/.054)
+   const size=rad*(1+.013*Math.cos(3*a+x*9))+crease
+   const skin=x<.28?[3,arm,blend(x,.128,.247)]:x<.461?[arm,roll,blend(x,.388,.461)]:[roll,elbow,blend(x,.461,.534)]
+   const drop=.0035*blend(x,.52,.67)+.008*bell((x-.199)/.036)
+   vertex(side*x,1.453+size*Math.sin(a)-drop,size*Math.cos(a),r>=27?shirt:cloth,r===26||r===30?.51:1,skin)
+  },side<0)
+  for(let i=0;i<3;i++)stud(side*(.644+.013*i),1.47,.036,.0055,button,[elbow,elbow,0])
  }
- for(const r of [5,7,9]){
- const [y,,z]=cut[r]
- panel(8,14,(j,u)=>{
- const a=Math.PI*j/8,t=2*Math.PI*u
- vertex(.011*Math.sin(a)*Math.cos(t),y+.011*Math.sin(a)*Math.sin(t),z+.003+.006*Math.cos(a),button)
- },true)
+ for(const r of [11,13,15]){
+  const [y,,z]=cut[r]
+  stud(0,y,z+.0005,.007)
  }
+ for(const r of [12,15]){
+  const row=cut[r],x=row[4]+.015
+  stud(-x,row[0],depth(row,x)+.004,.0095)
+ }
+ // A continuous silk blade with a dimple below the knot.
+ panel(11,14,(r,u)=>{
+  const row=cut[r+15],[y]=row,v=u*2-1
+  const x=v*lerp(.029,.012,blend(y,1.285,1.52))
+  const rib=.0024*(1-v*v)-.002*bell(v/.23)*bell((y-1.488)/.023)
+  vertex(x,y-.011*blend(y,1.45,1.518),depth(row,x)-.006+rib,tie,.79+.16*(1-v*v))
+ })
+ const knot=[[1.492,.011,.096],[1.494,.011,.104],[1.5,.014,.107],[1.521,.021,.094],[1.53,.019,.084],[1.534,.017,.068]]
+ panel(knot.length-1,14,(r,u)=>{
+  const [y,w,z]=knot[r],v=u*2-1
+  vertex(w*v,y-.002*v*v,z-.006*v*v,tie,.72+.33*u)
+ })
+ panel(4,12,(r,u)=>{
+  const x=.02-.026*u
+  vertex(x,1.388+.0009*r,.148-.085*x+.00065*Math.sin(Math.PI*r/4),metal,.78+.2*r)
+ })
+ out.tailRanges=tailRanges
+ out.tailStride=columns+1
  // Retain the rig's fitted trousers, narrowing the waistband under the jacket.
  const legs={p:[],i:[],m:[],b:[],w:[],d:[]},remap=new Map()
  function trouser(k){
@@ -119,8 +215,15 @@ function tailoredSuit(base,palette){
  }
  for(let k=0;k<base.i.length;k+=3)if(base.m[base.i[k]]===2)legs.i.push(trouser(base.i[k]),trouser(base.i[k+1]),trouser(base.i[k+2]))
  for(let i=0;i<legs.p.length;i+=3){
- const ease=blend(legs.p[i+1]/50000,.815,1.04)
- legs.p[i]*=1-.135*ease;legs.p[i+2]*=1-.2*ease
+ const y=legs.p[i+1]/50000,ease=blend(y,.745,1.03)
+ legs.p[i]*=1-.138*ease;legs.p[i+2]*=1-.185*ease
+ // Transfer the waistband progressively to the pelvis. Preserve the
+ // trouser crease below the hip instead of pinning the entire thigh.
+ const k=i/3,hold=blend(y,.792,.973)
+ if(hold){
+  if(legs.b[k*2+1]===0)legs.w[k]+=hold*(255-legs.w[k])
+  else if(legs.b[k*2]===0)legs.w[k]*=1-hold
+ }
  }
  return [out,legs]
 }
@@ -688,7 +791,7 @@ export function figure(id,player=false){
   const inv=wrist.quaternion.clone().invert()
   for(const digit of wrist.children)digit.traverse(b=>b.position.applyQuaternion(inv))
  }
- if(!player)armBones(nodes,bones)
+ armBones(nodes,bones)
  root.updateMatrixWorld(true)
  const skeleton=new T.Skeleton(bones)
  const palette=[skinTone(id),shirts[id]]
@@ -696,12 +799,18 @@ export function figure(id,player=false){
  const style=id===1||(!player&&[6,7,13].includes(id))?1:(id+Math.floor(id/3))%3
  root.userData.cut=style
  const outfit=player?tailoredSuit(wardrobe.outfits[style],palette):uniform(id,style,palette)
- if(player)root.userData.coatVertices=outfit[0].m.length
- for(const [name,parts] of [['Office_Outfit',player?[...outfit,...wardrobe.shoes]:outfit],['Office_Body',wardrobe.hands]]){
+ if(player){
+  root.userData.coatVertices=outfit[0].m.length
+  root.userData.tailRanges=outfit[0].tailRanges
+  root.userData.tailStride=outfit[0].tailStride
+ }
+ for(const [name,parts] of [['Office_Outfit',player?[...outfit,...wardrobe.shoes]:outfit],['Office_Body',player?wardrobe.hands.map((p,s)=>armSurface(p,s,true,false)):wardrobe.hands]]){
   const mat=new T.MeshStandardMaterial({roughness:.81,vertexColors:true,side:T.DoubleSide})
   const arms=!player&&name==='Office_Body'
   if(arms){mat.color.copy(palette[0]);mat.roughness=.6}
-  const mesh=new T.SkinnedMesh(arms?officeArms(style,id):surface(parts,palette),mat)
+  // The player skin shader already supplies the complexion.
+  const surfacePalette=player&&name==='Office_Body'?[0xdec5ba]:palette
+  const mesh=new T.SkinnedMesh(arms?officeArms(style,id):surface(parts,surfacePalette),mat)
   mesh.name=name
   mesh.bind(skeleton)
   root.add(mesh)

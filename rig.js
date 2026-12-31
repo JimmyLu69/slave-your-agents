@@ -1,9 +1,9 @@
 import {poseInterval} from './performance.js'
 import {workHabits} from './behavior.js'
-import {loadPortraits,portrait} from './portraits.js'
+import {loadPortraits,portrait,executivePortrait} from './portraits.js'
 import {loadWardrobe,figure,femaleFits,maleFits,officeArms,poseForearms,skinTone,officeOutfit,distantUniform} from './wardrobe.js'
 import {clone} from './SkeletonUtils.js'
-import {playerHands,weight,manicure,refineFingers,closeArms,armSkin,prepareSkin} from './hands.js'
+import {playerHands,weight,manicure,refineFingers,closeArms,armSkin} from './hands.js'
 import * as T from './three.module.js'
 import {GLTFLoader} from './GLTFLoader.js'
 
@@ -2278,10 +2278,10 @@ export function loadCast(startup){
  const request=startup?.response||fetch
  return Promise.all([
   ...['left.glb','right.glb'].map(f=>startup?startup.model(loader,'/assets/'+f):loader.loadAsync('/assets/'+f)),
-  request('/assets/motion.json').then(r=>r.json()),loadPortraits(loader,startup),localSuit(loader),loadWardrobe(request)])
+  request('/assets/motion.json').then(r=>r.json()),loadPortraits(loader,startup),localSuit(loader),executivePortrait(loader,startup),loadWardrobe(request)])
 }
 export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel,startup,cast){
- const [{scene:left},{scene:right},takes,shapes,suit]=await (cast||loadCast())
+ const [{scene:left},{scene:right},takes,shapes,suit,boss]=await (cast||loadCast())
  if(startup)await startup.checkpoint('正在准备员工与动作',24)
  const person=suit||figure(1,true)
  let drawHands
@@ -2292,7 +2292,7 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  else prepareHands()
 
  let focus
- const reflect=await reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup)
+ const reflect=reflectedPlayer(person,mirror,scene,drink,takes,boss)
  // Build a source rig once, and only when a seat actually requests that fit.
  const templates=new Map()
  const library={get(id){
@@ -3222,16 +3222,97 @@ function fitClassicJacket(player,b){
  jacket.material.color.set(0x657d99);jacket.material.roughness=.84
  return jacketDrape(b,p,tails)
 }
-function fitOfficeJacket(player,b){
- const p=player.getObjectByName('Office_Outfit').geometry.attributes.position
- const tails=[]
- for(let i=0;i<player.userData.coatVertices;i++){
- const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
- if(y<1.14&&(y<1.05||Math.abs(x)>.062))tails.push({i,x,y,z,s:x<0?-1:1,flank:smooth(Math.abs(x),.066,.156)})
+// Rebase each phalanx to the same flexion plane. In the scan the fingers
+// fan out in the bind pose, so curling each around its own X leaves gaps.
+function walkingHands(b){
+ const poses={}
+ for(const [side,s] of [['Left',1],['Right',-1]]){
+  const joints=[]
+  for(const [i,finger] of ['Index','Middle','Ring','Pinky','Thumb'].entries()){
+   const parent=[new Q(),new Q()]
+   for(let n=1;n<=3;n++){
+    const key=side+'Hand'+finger
+    const axis=b[key+(n+1)].position.clone().normalize()
+    const pose=[0,1].map(run=>{
+     let q
+     if(finger==='Thumb'){
+      // Oppose into the space just outside the index, then fold the tip.
+      const [x,y,z]=(run?[[-16,18,8],[-8,31,13],[8,18,9]]:[[-15,20,4],[-10,34,6],[1,21,5]])[n-1]
+      q=new Q().setFromUnitVectors(axis,new V(s*x,y,z).normalize())
+     }else{
+      const spread=(run?[.081,.007,-.045,-.087]:[.045,-.025,-.074,-.088])[i]
+      const bend=(run?[.85,2.17,2.91]:[.16,.47,.66])[n-1]+i*(run?.023:.063)
+      q=new Q().setFromUnitVectors(axis,new V(s*spread,1,0).normalize())
+      q.premultiply(new Q().setFromAxisAngle(new V(1,0,0),bend))
+     }
+     const local=parent[run].clone().invert().multiply(q)
+     parent[run]=q
+     return local
+    })
+    joints.push({joint:b[key+n],pose})
+   }
+  }
+  poses[side]=joints
  }
- return jacketDrape(b,p,tails,true)
+ return (side,effort)=>{
+  for(const {joint,pose} of poses[side])joint.quaternion.slerpQuaternions(pose[0],pose[1],effort)
+ }
 }
-function jacketDrape(b,p,tails,bundled=false){
+function fitOfficeJacket(player,b){
+ const {position:p,normal}=player.getObjectByName('Office_Outfit').geometry.attributes
+ const columns=player.userData.tailStride
+ const du=new V(),dv=new V(),point=new V()
+ const bindHip=b.Hips.matrixWorld.clone(),toHip=new T.Matrix4(),knee=new V()
+ // Only the lower rows are free cloth. Evaluate each panel in hip space
+ // after the feet have settled, including lateral motion on a turn.
+ const panels=player.userData.tailRanges.map(([lo,hi],index)=>{
+  const s=index?1:-1,side=index?'Left':'Right',rows=[]
+  for(let i=lo;i<hi;i++){
+   const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+   rows.push({i,x,y,z,front:smooth(z,-.042,.103),back:smooth(-z,-.036,.094),
+    outer:smooth(Math.abs(x),.078,.183),free:smooth(1.08-y,0,.222)})
+  }
+  return {s,lo,hi,rows,leg:b[side+'Leg'],elbow:b[side+'ForeArm'],roll:b[side+'Roll0']}
+ })
+ return (seatLine=0)=>{
+  toHip.copy(b.Hips.matrixWorld).invert().premultiply(bindHip)
+  p.clearUpdateRanges()
+  normal.clearUpdateRanges()
+  for(const {s,lo,hi,rows,leg,elbow,roll} of panels){
+   roll.quaternion.identity().slerp(elbow.quaternion,.5)
+   roll.updateMatrixWorld()
+   knee.setFromMatrixPosition(leg.matrixWorld).applyMatrix4(toHip)
+   const stride=clamp((knee.z-.006)/.452,-1,1)
+   const lift=clamp((knee.y-.516)*.493,0,.205)
+   const side=clamp((s*knee.x-.105)/.452,0,1)
+   const high=smooth(knee.y,.683,.88)
+   const forward=Math.max(0,stride),rear=Math.max(0,-stride)
+   for(const {i,x,y,z,front,back,outer,free} of rows){
+    const swing=front*forward+back*rear
+    const gather=high*smooth(z,-.108,-.008)
+    const hem=free*(1-gather)
+    const height=y+((.015*forward+lift)*front+.082*lift*back+.035*side*outer)*hem+Math.max(0,1.101-y)*.931*gather
+    const tuck=Math.max(0,seatLine+.059-height)
+    const lateral=side*.146*hem*outer+.015*outer*swing*hem+.041*hem*front*forward
+    const sweep=(.116*forward*front-.085*rear*back)*hem
+    p.setXYZ(i,x+s*lateral,height+.92*tuck,z+sweep+.072*tuck*back)
+   }
+   // Update the light across the lifted fold, not the entire outfit.
+   // One-sided differences at the front opening and the centre vent.
+   for(let i=lo;i<hi;i++){
+    const col=(i-lo)%columns
+    du.fromBufferAttribute(p,col===columns-1?i:i+1).sub(point.fromBufferAttribute(p,col?i-1:i))
+    dv.fromBufferAttribute(p,i+columns).sub(point.fromBufferAttribute(p,i-lo<columns?i:i-columns))
+    du.cross(dv).normalize()
+    normal.setXYZ(i,du.x*s,du.y*s,du.z*s)
+   }
+   p.addUpdateRange(lo*3,(hi-lo)*3)
+   normal.addUpdateRange(lo*3,(hi-lo)*3)
+  }
+  p.needsUpdate=normal.needsUpdate=true
+ }
+}
+function jacketDrape(b,p,tails){
  const bindHip=b.Hips.matrixWorld.clone()
  const relativeHip=new T.Matrix4()
  const knee=new V()
@@ -3249,11 +3330,11 @@ function jacketDrape(b,p,tails,bundled=false){
  const bend=rear*(1.13*leg.back+.132)
  // Gather the front from the waist down. Keep a monotonic vertical
  // profile so adjacent rows cannot fold through each other at deep flexion.
- const gather=leg.fold*smooth(z,-.124,bundled?-.018:.024)
+ const gather=leg.fold*smooth(z,-.124,.024)
  const lift=leg.front*(.34+.66*smooth(leg.front,.17,.63))*smooth(z,-.02,.088)
  const sweep=drop*Math.sin(bend)
  const slack=Math.max(0,1.14-y)
- const height=slack*(bundled?.84:.73)*gather
+ const height=slack*.73*gather
  const crease=.008*Math.sin(slack*66+leg.front*1.35)*smooth(slack,0,.14)
  const side=flank*(drop*leg.out*(1-leg.fold)+gather*(.184-Math.abs(x))*.58*smooth(slack,0,.15))
  const forward=drop*lift*1.25*(1-gather)+gather*(crease+.013)*smooth(slack,0,.11)
@@ -3271,14 +3352,8 @@ function jacketDrape(b,p,tails,bundled=false){
  }
  return drape
 }
-async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
- const tex=new T.TextureLoader()
- const face=await (startup?startup.texture(tex,'/assets/driver.jpg'):tex.loadAsync('/assets/driver.jpg'))
- prepareSkin(face.image)
- const boss=portrait(shapes,73,false,1,new T.Color(0xf0b998),new T.Color(0x1f1716),true)
+function reflectedPlayer(person,mirror,scene,drink,takes,boss){
  const head=boss.mesh
- head.name='Executive portrait'
- head.geometry=head.geometry.clone()
  const player=clone(person),b=bones(player),neck=new T.Group()
  b.Head.add(neck);neck.quaternion.copy(b.Head.getWorldQuaternion(new Q()).invert())
  player.traverse(o=>{
@@ -3287,7 +3362,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
  o.frustumCulled=false
  o.material=o.material.clone()
  if(o.name.includes('Bottom'))o.material.color.set(0x1e2130)
- if(o.name.includes('Body'))o.material.color.set(0xfff4ef)
+ if(o.name.includes('Body'))o.material.color.set(o.name==='Wolf3D_Body'?0xd6b9b1:0xfff4ef)
  })
  const nailBones=[]
  for(const side of ['Left','Right']){
@@ -3303,8 +3378,10 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
  const nailFit=manicure(body,nailBones,true)
  const fitHand=handContact(body)
  const drape=classic?fitClassicJacket(player,b):fitOfficeJacket(player,b)
+ const freeHand=classic?null:walkingHands(b)
  player.userData.seatDrape=drape
  const jacket=player.getObjectByName(classic?'Wolf3D_Outfit_Top':'Office_Outfit')
+ if(!classic)jacket.material.defines={...jacket.material.defines,TAILORED_SUIT:1}
  jacket.material.onBeforeCompile=shader=>{
   shader.vertexShader='varying vec3 fabricPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n fabricPoint=position;')
   shader.fragmentShader='varying vec3 fabricPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
@@ -3312,25 +3389,23 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
    vec2 twill=vec2(fabricPoint.x+.45*fabricPoint.z,fabricPoint.y)*3120.;
    float visibleThread=1.-smoothstep(1.8,4.2,length(fwidth(twill)));
    diffuseColor.rgb*=1.+.083*visibleThread*sin(twill.x)*sin(twill.y+.5*twill.x);
+   #ifdef TAILORED_SUIT
+    // Keep the broader wool weave readable at the third-person distance.
+    vec2 weave=twill*.285;
+    float resolved=1.-smoothstep(1.5,3.8,length(fwidth(weave)));
+    float yarn=sin(weave.y+weave.x*.43)*cos(weave.x)+.24*sin(weave.y*.4-weave.x*.23);
+    float arm=abs(fabricPoint.x);
+    float crease=1.-smoothstep(.009,.094,abs(arm-.44));
+    float wrinkle=sin(arm*164.+fabricPoint.z*38.+3.*sin(fabricPoint.y*49.));
+    float stitch=smoothstep(.56,.64,arm)*(1.-smoothstep(.676,.692,arm));
+    diffuseColor.rgb*=1.+.067*resolved*yarn+.163*crease*wrinkle+.044*stitch*sin(arm*292.);
+   #endif
   `)
  }
  neck.add(head)
  player.scale.setScalar(.938)
  scene.add(player);drink.avatar=player
- // Keep the neck seam inside the moving shirt, even when the head turns.
- const neckBase=[]
- const neckSurface=head.geometry.attributes.position
- player.updateMatrixWorld(true)
- if(neckSurface)for(let i=0;i<neckSurface.count;i++){
- const v=new V().fromBufferAttribute(neckSurface,i)
- if(v.y>=-118)continue
- const blend=T.MathUtils.smoothstep(-v.y,118,180)
- const fit=player.worldToLocal(head.localToWorld(v.clone()))
- fit.z=T.MathUtils.clamp(fit.z,-.04,.029)
- fit.x=T.MathUtils.clamp(fit.x,-.05,.05)
- neckBase.push([i,v,b.Spine2.worldToLocal(player.localToWorld(fit)),blend])
- }
- const fitMatrix=new T.Matrix4(),tmp=new V()
+ const followCollar=boss.fitCollar(player,b.Spine2,classic)
  const rest={}
  for(const [name,o] of Object.entries(b))rest[name]=o.quaternion.clone()
  const weights=[weight(),weight()],waterCup=tumbler()
@@ -3354,10 +3429,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
  let strafe=0
  return (cam,t,dt)=>{
  updateCarry(handling,cam,drink,dt)
- head.userData.animate(t,false,.6,null,null)
- const focus=drink.gear?.firearm ? .35 : 1
- boss.look.y*=focus
- boss.look.z=clamp(boss.look.z*.5+.31*cam.rotation.x,-.24,.21)
+ boss.animate(t,cam.rotation.x,drink.gear?.firearm)
  const a=drink.action,wash=a?.type==='wash',belt=a?.type==='run'
  const atChair=a?.type==='executive',sit=atChair?a.sit:0
  const lifting=a?.type==='lift',seated=atChair||a?.type==='toilet'||a?.type==='rest'||a?.type==='eat'
@@ -3455,12 +3527,7 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
  player.position.addScaledVector(ahead,-Math.max(0,lead)*smooth(squat,0,.43))
  }
  head.updateWorldMatrix(true,false)
- fitMatrix.copy(head.matrixWorld).invert().multiply(b.Spine2.matrixWorld)
- for(const [i,bind,fit,blend] of neckBase){
- tmp.copy(fit).applyMatrix4(fitMatrix).lerp(bind,1-blend)
- neckSurface.setXYZ(i,tmp.x,tmp.y,tmp.z)
- }
- if(neckSurface)neckSurface.needsUpdate=true
+ followCollar()
  const age=a?.age||0
  const reach=wash?T.MathUtils.smoothstep(age,0,.55)*(1-T.MathUtils.smoothstep(age,5.45,6)):0
  const food=a?.type==='eat'&&third?a.foodView.clone().applyQuaternion(cam.quaternion).add(cam.position):null
@@ -3604,9 +3671,22 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
  if(activity){
  strideArm(dirs,g,s)
  // Bring the forearm up on the forward stroke, with the wrist trailing.
- const drive=running*smooth(dirs[3].z,-.59,.04)
- dirs[4].applyAxisAngle(new V(1,0,0),-(s<0?.185:.071)*drive)
- dirs[5].applyAxisAngle(new V(1,0,0),-(s<0?.16:.057)*drive)
+ if(!classic){
+  // Keep a soft elbow on the back swing. Let the wrist lag behind the
+  // upper arm, without unwinding it to a straight arm between footfalls.
+  const upper=Math.atan2(dirs[3].z,-dirs[3].y)
+  const angle=upper*mix(.68,.81,g.run)-.045
+  const flex=mix(.26+.09*Math.sin(2*Math.PI*g.phase)*s,1.51+.213*upper,g.run)
+  const pitch=angle+mix(.24,flex,activity)
+  const cross=smooth(pitch,.26,1.48)*activity
+  dirs[3].set(s*(.18+.043*running),-Math.cos(angle),Math.sin(angle))
+  dirs[4].set(s*(.017-.34*cross),-Math.cos(pitch),Math.sin(pitch))
+  dirs[5].copy(dirs[4])
+ }else{
+  const drive=running*smooth(dirs[3].z,-.59,.04)
+  dirs[4].applyAxisAngle(new V(1,0,0),-(s<0?.185:.071)*drive)
+  dirs[5].applyAxisAngle(new V(1,0,0),-(s<0?.16:.057)*drive)
+ }
  }
  for(const [i,from,to] of [[3,'Arm','ForeArm'],[4,'ForeArm','Hand'],[5,'Hand','HandMiddle1']]){
  const d=dirs[i]
@@ -3668,6 +3748,17 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
  }
  const stride=2*Math.PI*(g.phase-.075*(g.cadence||0)/120)+(s>0?Math.PI:0)
  const swing=Math.sin(stride)*activity
+ const loose=freeHand&&!holding&&!drink.monitorCarry&&(!a||belt)&&!crawl
+ if(loose){
+  // Direct the palm towards the hip, with the thumb leading. The old
+  // shortest-arc wrist solve rolled the palms open on the return stroke.
+  const along=pos(wrist).sub(pos(joint('ForeArm'))).normalize()
+  const toward=pos(joint('HandMiddle1')).sub(pos(wrist)).normalize()
+  toward.lerp(along,.38+.48*running).normalize()
+  orient(toward,local(new V(-s,-.061,.12+.046*swing)))
+  freeHand(side,.026+.023*Math.sin(t*1.7+s)+.063*activity+running*(.853+.025*swing))
+  continue
+ }
  if(activity)wrist.rotateY(.11*swing)
  const grasp=a?.type==='eat'?a.grasp:a?.rub&&s<0?a.rub:0
  const fold=(.17+.024*Math.sin(t*1.8+s)+.048*swing+.42*running+.08*squat)*(1-.84*crawl)*(1-.61*weight*(index!=null?1:0))
@@ -3704,33 +3795,6 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
  joint('HandThumb2').quaternion.slerp(q,1-smooth(grasp,.63,1))
  }
  }
- // Check the curled fingers as well. A clear wrist is insufficient when
- // the thumb is opposed or a fist swings past the waist.
- if(activity&&!drink.gear&&!take&&!a&&!holding){
- const spine=b.Spine,torso=spine.getWorldQuaternion(new Q())
- for(const [side,s] of [['Left',1],['Right',-1]]){
- const arm=b[side+'Arm'],shoulder=spine.worldToLocal(pos(arm))
- const outward=new V(s,0,0)
- let angle=0
- const axis=spine.worldToLocal(pos(b[side+'Hand'])).sub(shoulder).cross(outward).normalize()
- for(const f of ['Thumb','Index','Middle','Ring','Pinky']){
- for(const n of [2,3,4]){
- const pt=spine.worldToLocal(pos(b[side+'Hand'+f+n]))
- const depth=(pt.z-.017)/.182
- if(Math.abs(depth)>1)continue
- const margin=.214*Math.sqrt(1-depth*depth)+.009-s*pt.x
- if(margin>0){
- const lever=axis.clone().cross(pt.sub(shoulder)).dot(outward)
- angle=Math.max(angle,margin/Math.max(.22,lever))
- }
- }
- }
- if(angle>0){
- axis.applyQuaternion(torso).applyQuaternion(arm.getWorldQuaternion(new Q()).invert())
- arm.rotateOnAxis(axis,Math.min(angle,.39))
- }
- }
- }
  const beforeFeet=player.position.y
  if(activity&&!atChair)locomotion(player,b,legs,g,belt?.306:(drink.air||0)+(drink.rise||0),activity*strafe-pivot,drink.stairs)
  else if(!wash&&!seated){
@@ -3747,6 +3811,38 @@ async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
  hand.y=T.MathUtils.lerp(hand.y,.107,crawl)
  reachArm(joint,hand,local(new V(s*.45,-.5,-.6)))
  aim(joint('Hand'),joint('HandMiddle1'),local(new V(0,-.26,1)))
+ }
+ }
+ }
+ // Check the curled fingers as well. A clear wrist is insufficient when
+ // the thumb is opposed or a fist swings past the waist.
+ if(activity&&!drink.gear&&!take&&!a&&!holding){
+ const spine=classic?b.Spine:b.Hips,torso=spine.getWorldQuaternion(new Q())
+ for(const [side,s] of [['Left',1],['Right',-1]]){
+ const arm=b[side+'Arm'],shoulder=spine.worldToLocal(pos(arm))
+ const outward=new V(s,0,0)
+ const knee=spine.worldToLocal(pos(b[side+'Leg']))
+ const advance=clamp(knee.z/.452,0,1),flare=clamp((s*knee.x-.105)/.452,0,1)
+ let angle=0
+ const axis=spine.worldToLocal(pos(b[side+'Hand'])).sub(shoulder).cross(outward).normalize()
+ for(const f of ['Thumb','Index','Middle','Ring','Pinky']){
+ for(const n of [2,3,4]){
+ const pt=spine.worldToLocal(pos(b[side+'Hand'+f+n]))
+ // The jacket opens forward and sideways over a raised knee.
+ const lower=classic?0:1-smooth(pt.y,.012,.139)
+ const depth=(pt.z-.017-.052*advance*lower)/(.182+.074*advance*lower)
+ if(Math.abs(depth)>1)continue
+ const width=.214+lower*(.009+.056*advance+.12*flare)
+ const margin=classic?.214*Math.sqrt(1-depth*depth)+.009-s*pt.x:width*Math.sqrt(1-depth**4)+.012-s*pt.x
+ if(margin>0){
+ const lever=axis.clone().cross(pt.sub(shoulder)).dot(outward)
+ angle=Math.max(angle,margin/Math.max(.22,lever))
+ }
+ }
+ }
+ if(angle>0){
+ axis.applyQuaternion(torso).applyQuaternion(arm.getWorldQuaternion(new Q()).invert())
+ arm.rotateOnAxis(axis,Math.min(angle,.39))
  }
  }
  }

@@ -33,6 +33,7 @@
     "test:voice": "node voice-check.mjs",
     "test:circulation": "node circulation-check.mjs",
     "test:portrait": "node portrait-check.mjs",
+    "test:boss": "node boss-check.mjs",
     "test:projects": "node projects-check.mjs",
     "test:update": "node update-check.mjs",
     "test:control": "node control-check.mjs",

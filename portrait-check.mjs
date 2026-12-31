@@ -32,7 +32,7 @@ try{
  })
  await p.route('**/rig.js',async r=>{
   const res=await r.fetch()
-  await r.fulfill({response:res,body:(await res.text()).replace('const head=boss.mesh','window.qaLids=boss.look;const head=boss.mesh').replace('alex.visible=!!drink.hasLead','alex.visible=true').replace('staff.update(t,dt,cam)','if(window.qa){Object.assign(window.qa,{pose,b,legs,takes,gait,locomotion,balance,rest,desk:desks[14],serveArm,cup,poseForearms});return}')})
+  await r.fulfill({response:res,body:(await res.text()).replace('const head=boss.mesh','window.qaLids=boss.blink;const head=boss.mesh').replace('alex.visible=!!drink.hasLead','alex.visible=true').replace('staff.update(t,dt,cam)','if(window.qa){Object.assign(window.qa,{pose,b,legs,takes,gait,locomotion,balance,rest,desk:desks[14],serveArm,cup,poseForearms});return}')})
  })
  await p.goto('http://127.0.0.1:'+port+'/')
  const ready=()=>p.waitForFunction(()=>window.qa&&document.querySelector('#workspace').options.length===2,null,{timeout:60000})
@@ -789,9 +789,9 @@ try{
   boss.rotation.y=0
   boss.updateMatrixWorld(true)
   const target=skin.getWorldPosition(v())
-  window.qaLids.x=0
+  window.qaLids.value=0
   snap('boss',target.clone().add(v(.16,.02,.65)),target)
-  window.qaLids.x=1
+  window.qaLids.value=1
   snap('blink',target.clone().add(v(.16,.02,.65)),target)
   return {frames,results:{strokes,planted,slip}}
  },process.argv.includes('--gallery')?'gallery':null)

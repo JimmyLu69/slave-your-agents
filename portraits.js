@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import {skinShader} from './hands.js'
+import {skinShader,prepareSkin} from './hands.js'
 import {fitMaleHair,maleFringe,maleFade,maleFadeShader,maleHairNormals} from './male-hair.js'
 import {fitMaleEars,maleEarShader} from './male-ears.js'
 
@@ -1838,4 +1838,209 @@ function createGaze(id){
  }
  function sinDrift(t){return Math.sin(t*8.3)+.4*Math.sin(19.1*t)}
  return {state,update}
+}
+
+// Fit the neck to the shirt in the suit's rest frame. The jaw follows the
+// head, the base follows the upper spine, and the area in between can twist.
+function collarFit(head,geometry,frame,player,spine,classic){
+ const toBody=new T.Matrix4().copy(player.matrixWorld).invert().multiply(head.matrixWorld)
+ const toHead=toBody.clone().invert()
+ const bind=new T.Matrix4().copy(spine.matrixWorld).invert().multiply(head.matrixWorld)
+ const pos=geometry.attributes.position,weights=new T.BufferAttribute(new Float32Array(2*pos.count),2)
+ const v=new V()
+ for(let i=0;i<pos.count;i++){
+  v.fromBufferAttribute(pos,i)
+  const {x,y,z}=v
+  // Round the crease on the underside of the jaw without moving the
+  // chin, ears or facial landmarks. Coordinates here are centimetres.
+  const under=(1-smooth(Math.abs(x),.7,4.1))*Math.exp(-(((y+12.95)/1.12)**2+((z-6.67)/1.22)**2))
+  v.y-=.61*under
+  v.z+=.43*under
+  const throat=1-smooth(z,6.76,9.26)
+  const back=1-smooth(z,-3.5,2.1)
+  const soft=throat*smooth(-y,8.5-3.3*back,13.65-4.2*back)
+  if(!soft)continue
+  v.applyMatrix4(toBody)
+  const rim=classic?1.601-.68*v.z:1.554-.32*v.z
+  const above=v.y-rim
+  const anchor=soft*(1-smooth(above,-.002,.065))
+  // Preserve the shape of the tendons above the band, blending to an
+  // oval at the neckline. The lower rings are tucked under the shirt.
+  const a=Math.atan2(x,z+.48),front=Math.cos(a),side=Math.sin(a)
+  const tuck=smooth(-above,0,.049)
+  const width=(classic?.048:.055)-.012*tuck
+  const depth=(classic?.043:.060)-.016*tuck
+  const center=classic?.003:.001
+  const fit=soft*(1-smooth(above,-.001,.051))*throat
+  // A slight taper under the jaw, with the muscle running diagonally
+  // from below the ear to the inner end of the collarbone.
+  const along=smooth(-y,7.6,16.8)
+  const ridge=Math.exp(-(((Math.abs(a)-1.57+along)/.26)**2))
+  const rise=soft*smooth(above,0,.021)
+  const hollow=Math.exp(-(((y+11.75)/3.1)**2))
+  v.x=mix(v.x,side*width,fit)+side*rise*(.0026*ridge-.0048*hollow)
+  v.z=mix(v.z,center+front*depth,fit)+front*rise*(.002*ridge-.003*hollow)
+  v.applyMatrix4(toHead)
+  pos.setXYZ(i,v.x,v.y,v.z)
+  const collar=1-smooth(above,-.004,.027)
+  const jaw=smooth(z,1.2,6.7)*smooth(y,-16,-12)
+  weights.setXY(i,anchor,soft*(.41*collar+.29*jaw))
+ }
+ geometry.setAttribute('neckFit',weights)
+ geometry.computeVertexNormals()
+ return ()=>frame.copy(head.matrixWorld).invert().multiply(spine.matrixWorld).multiply(bind)
+}
+
+// The executive is a separate multi-mesh head. Keep the eye and lip
+// landmarks in the model's native centimetres, independent of staff IDs.
+export async function executivePortrait(loader,startup){
+ const tex=new T.TextureLoader()
+ const [driver,face,normal,eyebrows,hair,eye,iris]=await Promise.all([
+ startup?startup.model(loader,'/assets/driver.glb'):loader.loadAsync('/assets/driver.glb'),
+ ...['','Normal','Brow','Hair','Eye','Iris'].map(n=>{
+  const path='/assets/driver'+n+'.jpg'
+  return startup?startup.texture(tex,path):tex.loadAsync(path)
+ })
+ ])
+ for(const map of [face,normal,eyebrows,hair,eye,iris])map.flipY=false
+ for(const map of [face,eye,iris])map.colorSpace=T.SRGBColorSpace
+ prepareSkin(face.image)
+ const head=driver.scene
+ head.name='Executive portrait'
+ head.scale.setScalar(.00935)
+ const faceGeometry=head.getObjectByName('MI_Face').geometry
+ const neckMatrix=new T.Matrix4()
+ function fitCollar(player,spine,classic){
+  head.position.set(0,classic?.092:.107,classic?-.009:-.003)
+  player.updateMatrixWorld(true)
+  return collarFit(head,faceGeometry,neckMatrix,player,spine,classic)
+ }
+
+ const material=opts=>new T.MeshStandardMaterial(opts)
+ const eyes=material({map:eye,roughness:.31})
+ const irisShift=new T.Vector2(),blink={value:0}
+ eyes.onBeforeCompile=shader=>{
+ shader.uniforms.iris={value:iris};shader.uniforms.irisShift={value:irisShift}
+ shader.uniforms.blink=blink
+ shader.vertexShader='uniform float blink;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.z-=.29*blink;')
+ shader.fragmentShader='uniform sampler2D iris; uniform vec2 irisShift;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+ #include <map_fragment>
+ vec2 d=vMapUv-vec2(.5)-irisShift;
+ float r=length(d);
+ vec3 pigment=texture2D(iris,d*3.1+.5).rgb*vec3(1.28,1.45,1.61);
+ pigment=mix(vec3(.004),pigment,smoothstep(.054,.067,r));
+ vec3 sclera=mix(diffuseColor.rgb,vec3(.64,.595,.535),.46);
+ diffuseColor.rgb=mix(pigment,sclera,smoothstep(.139,.157,r));
+ vec2 catchlight=d+irisShift*.75-vec2(.045,-.06);
+ diffuseColor.rgb+=vec3(.65,.71,.81)*(1.-smoothstep(.008,.025,length(catchlight)));
+ diffuseColor.rgb+=vec3(.26,.22,.18)*(1.-smoothstep(.004,.014,length(catchlight-vec2(-.046,.018))));
+ `)
+ }
+ const mats={
+ MI_Face:material({map:face,normalMap:normal,normalScale:new T.Vector2(.55,-.55),roughness:.62}),
+ MI_EyeL:eyes,MI_EyeR:eyes,MI_Teeth_Baked:material({color:0xb0a498}),
+ M_Brow:material({color:0x382922,alphaMap:eyebrows,side:T.DoubleSide,alphaTest:.016,transparent:true,depthWrite:false,roughness:.83}),
+ M_Hair:material({color:0x30231e,alphaMap:hair,side:T.DoubleSide,alphaTest:.128,alphaToCoverage:true,roughness:.76}),
+ M_Shell:material({color:0x2e211c,roughness:.85,transparent:true,depthWrite:false,vertexColors:true})}
+ // The card coverage is packed into red in both driver atlases.
+ for(const mat of [mats.M_Hair,mats.M_Brow]){
+  mat.onBeforeCompile=shader=>{
+   shader.vertexShader='varying float strandFade;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    strandFade=smoothstep(-12.1,-7.4,position.y-.43*abs(position.x));
+   `)
+   shader.fragmentShader='varying float strandFade;\n'+shader.fragmentShader.replace('#include <alphamap_fragment>',
+    'diffuseColor.a *= smoothstep(.025,.59,texture2D(alphaMap,vAlphaMapUv).r)*strandFade;').replace('#include <alphatest_fragment>',`
+     #include <alphatest_fragment>
+     #ifdef ALPHA_TO_COVERAGE
+      diffuseColor.a*=strandFade;
+     #endif
+    `)
+  }
+ }
+ // Taper the root layer back from the hairline. The strand cards carry
+ // the visible edges, including the temples and the sideburns.
+ const cap=head.getObjectByName('M_Shell').geometry
+ const roots=cap.attributes.position,edge=new Map(),points=[],ids=[],weld=new Map()
+ for(let i=0;i<roots.count;i++){
+  const p=new V().fromBufferAttribute(roots,i)
+  const key=p.toArray().map(n=>Math.round(n*1000)).join()
+  if(!weld.has(key))weld.set(key,i)
+  ids.push(weld.get(key))
+  points.push(p)
+ }
+ const tri=cap.index.array
+ for(let i=0;i<tri.length;i++){
+  const a=ids[tri[i]],b=ids[tri[i%3===2?i-2:i+1]]
+  const key=Math.min(a,b)*roots.count+Math.max(a,b)
+  if(!edge.delete(key))edge.set(key,[a,b])
+ }
+ const border=[...new Set([...edge.values()].flat())].map(i=>points[i])
+ const coverage=new Float32Array(4*roots.count).fill(1)
+ for(const [i,v] of points.entries()){
+  let d=Infinity
+  for(const p of border)d=Math.min(d,p.distanceToSquared(v))
+  const weight=smooth(Math.sqrt(d),1.04,3.65)
+  // At the nape fade into the short hairs already present on the skin.
+  // The shell has very few vertices here, so keep its tips inside the scalp.
+  const nape=smooth(v.y-.46*Math.abs(v.x),-10.1,-5.6)
+  coverage[4*i+3]=weight*nape
+  roots.setXYZ(i,v.x*(.923+.053*weight)*(.9+.1*nape),v.y-.28*(1-weight),v.z*(.915+.064*weight)*(.87+.13*nape))
+ }
+ cap.setAttribute('color',new T.BufferAttribute(coverage,4))
+ mats.MI_Face.color.setRGB(1.36,1.57,1.62)
+ mats.MI_Face.onBeforeCompile=shader=>{
+  skinShader(shader)
+  shader.uniforms.blink=blink
+  shader.uniforms.neckMatrix={value:neckMatrix}
+  shader.vertexShader=`
+   varying vec3 faceBind;
+   varying float lidSeam,collarShade;
+   uniform float blink;
+   uniform mat4 neckMatrix;
+   attribute vec2 neckFit;
+  `+shader.vertexShader.replace('#include <beginnormal_vertex>',`
+   #include <beginnormal_vertex>
+   objectNormal=normalize(mix(objectNormal,mat3(neckMatrix)*objectNormal,neckFit.x));
+  `).replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   faceBind=position;
+   transformed=mix(position,(neckMatrix*vec4(position,1.)).xyz,neckFit.x);
+   collarShade=neckFit.y;
+   float x=abs(position.x)-3.26;
+   float aperture=(1.-smoothstep(1.11,1.84,abs(x)))*(1.-smoothstep(.61,1.21,abs(position.y+.12)))*smoothstep(9.1,10.42,position.z);
+   float crease=-.345+.065*x+.047*x*x;
+   float closure=aperture*(.103+.897*blink);
+   transformed.y+=closure*(crease-position.y);
+   transformed.z+=.128*closure;
+   lidSeam=transformed.y-crease;
+  `)
+  shader.fragmentShader='varying vec3 faceBind; varying float lidSeam,collarShade; uniform float blink;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+   #include <map_fragment>
+   diffuseColor.rgb*=1.-collarShade;
+   float lidRadius=abs(abs(faceBind.x)-3.26);
+   float rim=(1.-smoothstep(1.,1.56,lidRadius))*smoothstep(9.45,10.6,faceBind.z);
+   float lashes=exp(-pow(abs(lidSeam)/.057,2.));
+   diffuseColor.rgb*=1.-.82*lashes*rim*blink;
+   float arch=abs(faceBind.x)-3.75;
+   float shade=exp(-pow(abs(arch)/2.06,4.)-pow(abs(faceBind.y-1.78+.137*arch*arch)/.42,2.));
+   diffuseColor.rgb*=1.-.42*shade*smoothstep(7.,9.,faceBind.z);
+   vec2 mm=vMapUv*vec2(242.,319.);
+   vec4 pores=skinTexture(mm);
+   diffuseColor.rgb*=skinTint(pores);
+  `).replace('#include <normal_fragment_maps>',`
+   #include <normal_fragment_maps>
+   normal=skinNormal(normal,-vViewPosition,mm,pores.xy*.59);
+  `).replace('#include <roughnessmap_fragment>',`
+   #include <roughnessmap_fragment>
+   roughnessFactor=clamp(roughnessFactor+.19*pores.z,.35,.79);
+  `)
+ }
+ head.traverse(o=>{if(o.isMesh)o.material=mats[o.name]})
+ const gaze=createGaze(73)
+ return {mesh:head,fitCollar,blink,point:new V(0,-7.45,12.45),animate(t,pitch,armed){
+  const eyes=gaze.update(t,null,false,head,null)
+  blink.value=eyes.blink
+  irisShift.set(eyes.yaw*(armed?.037:.112),-.083*eyes.pitch-.023*pitch)
+ }}
 }
