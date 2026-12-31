@@ -5,10 +5,11 @@
 <div id="demoIntro" class="booting">
  <section aria-labelledby="demoTitle">
   <span>MANHATTAN　/　68 F</span>
+  <select data-language id="demoLanguage" aria-label="Language"></select>
   <h1 id="demoTitle">Slave Your Agents</h1>
-  <p>走进办公室，看看不同的 Agent 如何一起工作。</p>
+  <p>打开工作台，派发任务，验收第一份交付。</p>
   <div class="demoKeys"><b>W A S D</b> 移动　 <b>M</b> 楼层导航　 <b>E</b> 互动<br><b>G</b> 召集会议　 <b>V</b> 切换视角　 <b>Tab</b> 员工</div>
-  <p class="demoNote">网页版使用 12 位演示员工，不读取电脑或账号。指挥真实会话，请安装本地版。建议使用电脑与键鼠。</p>
+  <p id="touchTip">左侧移动，滑动转向，轻点员工。</p><p class="demoNote">12 位模拟员工，任务只在本页运行。</p>
   <div id="loadStatus">
    <div><span id="loadStage" role="status">正在准备办公室</span><span id="loadValue">0%</span></div>
    <progress id="loadMeter" max="100" value="0" aria-labelledby="loadStage"></progress>
@@ -19,5 +20,6 @@
   </div>
  </section>
 </div>
+<div id="touchPad"><div id="walkStick" role="group" aria-label="移动"><i></i></div><button type="button" id="touchUse">互动</button></div>
 <noscript>请启用 JavaScript 来加载 3D 办公室。</noscript>
 <script type="module" src="/demo.js"></script>

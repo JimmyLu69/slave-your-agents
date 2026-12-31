@@ -1479,3 +1479,54 @@ dialog.actionPanel#employeeMenu.employeeContext::backdrop{background:#18181c26;b
  #welcome.firstVisit #startSteps,#welcome.firstVisit .choosePath{margin-top:8px}
  #welcome.firstVisit #startSteps>button,#welcome.firstVisit #startSteps #connectDetails>summary{padding-block:5px}
 }
+
+.lookSettings{font:500 13px/1.5 var(--sans);padding:8px 10px;min-width:0;color:inherit}
+.lookSettings summary{cursor:pointer;list-style:revert;display:list-item}
+.lookSettings label{display:grid;grid-template-columns:minmax(54px,1fr) minmax(56px,1.35fr) 40px;gap:6px;align-items:center;margin:10px 0}
+.lookSettings input{width:100%;accent-color:#495b70;min-width:0;padding:0}
+.lookSettings output{text-align:end;font-variant-numeric:tabular-nums}
+#demoIntro .lookSettings{margin-top:14px;padding:0;color:#525257}
+#demoIntro .lookSettings button{background:transparent;color:inherit;font:inherit;border:0;cursor:pointer}
+
+.toolEntry details{flex:1 0 100%;overflow-wrap:anywhere}
+.toolEntry details summary{cursor:pointer;font-weight:550}
+.toolEntry details>div{margin-block:5px}
+
+#hitReport,.fieldPatrol{position:fixed;z-index:22;inset-block-start:96px;left:50%;transform:translateX(-50%);max-width:92vw;background:#1d1d20ee;color:white;border-radius:16px;padding:14px 20px;box-shadow:0 12px 48px #19191918;font-size:14px}
+#hitReport{pointer-events:none;width:max-content}
+.fieldPatrol{width:min(430px,92vw);line-height:1.5;inset-block-start:max(14px,env(safe-area-inset-top))}
+@media(max-width:1150px){.fieldPatrol{inset-block-start:max(60px,env(safe-area-inset-top));padding:10px 12px}}
+.fieldPatrol :is(strong,span){display:block;overflow-wrap:anywhere}
+.fieldPatrol span{font-size:13px;color:#e2e3e5;margin-block:6px 10px;max-height:4.5em;overflow:auto}
+.fieldPatrol button{border:0;border-radius:18px;padding:7px 12px;color:white;background:#ffffff24;cursor:pointer;margin:3px}
+.fieldDialog{width:min(910px,94vw);max-height:87dvh;background:#fff;color:#1d1d20;font:500 14px/1.5 var(--sans);border:none;border-radius:22px;box-shadow:0 20px 90px #0b0b102f;padding:clamp(16px,3vw,30px)}
+.fieldDialog::backdrop{background:#18191b6b}
+.fieldDialog .fieldTop,.fieldDialog .fieldControls{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;position:static}
+.fieldDialog .fieldTop strong{font-size:21px;letter-spacing:-.02em}
+.fieldDialog :is(button,select),.employeeTrait select{font:inherit;background:#f3f3f5;color:#252529;border:none;border-radius:18px;padding:8px 14px;cursor:pointer;max-width:100%}
+.fieldDialog button:is(:hover,[aria-current=true]){background:#e1e3e6}
+.fieldDialog .journalBody{display:grid;grid-template-columns:minmax(118px,23%) 1fr;gap:18px;margin:18px 0}
+.fieldDialog article{min-width:0}
+.fieldDialog .journalSteps{overflow:auto;max-height:45dvh}
+.fieldDialog .journalSteps button{width:100%;text-align:start;margin-bottom:5px}
+.fieldDialog article pre,.fieldDialog .shelf pre{font:13px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#27272b}
+.fieldDialog article pre{height:39dvh;overflow:auto;background:#f4f4f6;border-radius:12px;padding:15px}
+.fieldDialog .fieldControls{margin-bottom:0;color:#48484c;font-size:13px}
+.fieldDialog .fieldControls input{flex:1;min-width:38px;accent-color:#34373b}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(218px,100%),1fr));gap:16px;margin-top:16px}
+.shelf button{padding:0 0 16px;background:#f7f7f8;text-align:start;border-radius:16px;overflow:hidden}
+.shelf button>div{height:142px;overflow:hidden;display:grid;place-items:center;background:#e7e8ec}
+.shelf button>div b{font-size:36px;color:#646b76;letter-spacing:.05em}
+.shelf :is(img,pre){width:100%;object-fit:contain;height:142px;margin:0}
+.shelf pre{padding:16px}
+.shelf :is(strong,small){display:block;margin:8px 14px 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.shelf small{color:#68686c}
+#employeeMenu .employeeTrait:not([hidden]){display:flex;gap:14px;align-items:center;margin-block:10px;font-size:13px}
+@media(max-width:570px){
+ .fieldDialog .journalBody{grid-template-columns:100%}
+ .fieldDialog .journalSteps{display:flex;gap:5px}
+ .fieldDialog .journalSteps button{width:auto;white-space:nowrap}
+}
+
+body:has(#fieldPatrol:not([hidden])) #patrol{display:none}
+.fieldDialog .journalSteps button[aria-current=true]{color:white;background:#34373b}

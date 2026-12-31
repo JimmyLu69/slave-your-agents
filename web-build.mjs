@@ -62,7 +62,7 @@ for(const [url,source] of Object.entries(files)){
 for(const [url,source] of Object.entries(modules)){
  build.set(url.slice(1),readFileSync('node_modules/three/examples/jsm/'+source,'utf8').replaceAll("from 'three'","from '/three.module.js'"))
 }
-for(const name of ['demo.js','demo.css','LICENSE','SCENE-CREDITS.md'])build.set(name,readFileSync(name))
+for(const name of ['demo.js','demo-desk.js','demo.css','LICENSE','SCENE-CREDITS.md'])build.set(name,readFileSync(name))
 for(const name of ['assets/webxr-LICENSE.md','assets/office-people-CREDITS.txt',...['latin','display','hans','song'].map(f=>'fonts/'+f+'-OFL.txt')])build.set(name,readFileSync(name))
 for(const name of ['three','@fontsource-variable/fraunces','@fontsource-variable/manrope']){
  build.set('licenses/'+name.split('/').pop()+'.txt',readFileSync('node_modules/'+name+'/LICENSE'))
@@ -94,6 +94,7 @@ build.set('office-app.js',runtime.outputFiles[0].contents)
 const assetSizes={},preloads=[
  '<link rel="icon" href="data:,">',
  '<link rel="modulepreload" fetchpriority="high" href="/demo.js">',
+ '<link rel="modulepreload" href="/demo-desk.js">',
  '<link rel="modulepreload" fetchpriority="high" href="/office-app.js">',
  '<link rel="preload" href="/demo-cover.jpg" as="image">',
  ...['manrope','fraunces','fonts/latin'].map(f=>'<link rel="preload" href="/'+f+'.woff2" as="font" type="font/woff2" crossorigin>')

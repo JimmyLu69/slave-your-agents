@@ -84,3 +84,26 @@ export async function dispatch(provider,prompt,cwd,signal,append,options={}){
  })
  })
 }
+
+// The explicit rescan probes only the vendor's local sign-in status. Never
+// include CLI output (which can contain an account or token) in diagnostics.
+export async function loginStatus(name,bin=resolveBinary(name)){
+ if(!bin||!['Codex','Claude'].includes(name))return 'unknown'
+ return new Promise(resolve=>{
+  const child=spawn(bin,name==='Codex'?['login','status']:['auth','status','--json'],
+   {windowsHide:true,stdio:['ignore','pipe','pipe'],timeout:4000})
+  let output=''
+  for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{output=(output+chunk).slice(-4096)})
+  child.once('error',()=>resolve('unknown'))
+  child.once('close',code=>{
+   if(name==='Claude'){
+    try{
+     const {loggedIn}=JSON.parse(output)
+     if(typeof loggedIn==='boolean')return resolve(loggedIn?'yes':'no')
+    }catch{}
+   }
+   resolve(/not logged in|not authenticated|please log in/i.test(output)?'no':
+    code===0&&/logged in|authenticated/i.test(output)?'yes':'unknown')
+  })
+ })
+}

@@ -44,7 +44,8 @@ try{
   const res=await r.fetch()
   await r.fulfill({response:res,body:(await res.text())+`
    window.viewTest={
-    canvas,read:()=>({yaw,pitch,orbit,drag:!!drag,locked,freeMouse,pending:!!lockRequest,ui:!!uiActive()}),
+    canvas,firstOrbit(x,y){lastMode='';this.move(x,y,4);thirdView(1/60)},
+    read:()=>({yaw,pitch,orbit,drag:!!drag,locked,freeMouse,pending:!!lockRequest,ui:!!uiActive()}),
     move(dx,dy,buttons=0,x=440,y=330){
      const args={pointerId:1,isPrimary:true,pointerType:'mouse',clientX:x,clientY:y,buttons,bubbles:true,movementX:dx,movementY:dy}
      canvas.dispatchEvent(new PointerEvent('pointermove',args))
@@ -91,7 +92,8 @@ try{
  still(after,await read())
  await p.keyboard.press('v')
  await p.mouse.down({button:'middle'})
- await p.evaluate(()=>viewTest.move(15,2,4))
+ // Deliberately exercise the first frame between switching views and rendering.
+ await p.evaluate(()=>{viewTest.firstOrbit(15,2)})
  const orbit=await read()
  near(orbit.orbit,-15*.007);near(orbit.yaw,after.yaw)
  await p.mouse.up({button:'middle'});await p.keyboard.press('v')

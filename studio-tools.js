@@ -411,6 +411,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   screen.showModal();display()
  }
  $('watchDesk').onclick=()=>watchDesk(board.selected())
+ $('replayDesk').onclick=()=>window.dispatchEvent(new CustomEvent('office-replay',{detail:watch}))
  $('jumpSession').onclick=()=>viewSession(watch)
  screen.onclose=()=>{watch='';frame.removeAttribute('src');img.removeAttribute('src');code.textContent='';photo.classList.remove('zoom')}
  for(const b of screen.querySelectorAll('[data-mode]'))b.onclick=()=>{mode=b.dataset.mode;display()}

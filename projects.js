@@ -767,11 +767,17 @@ export function openProjects(api,initial,views={}){
   }
   const nav=group('prReviewNav',step(-1,'上一份'),node('small',(index+1)+' / '+state.reports.length),step(1,'下一份'))
   const decisions=group('prReviewDecisions')
+  const runs=r.testRuns
+  const passed=runs?.passed&&!runs.unknown&&!runs.failed
+  const evidence=node('strong',runs?.failed?'测试失败':passed?'测试命令通过':'未验证','prEvidence')
+  evidence.dataset.verdict=runs?.failed?'fail':passed?'pass':'unknown'
+  nav.append(evidence)
   reviewActions.append(nav,decisions)
   if(fromBoard)head.prepend(button('返回任务看板',()=>go(0)))
   if(r.status==='已完成'&&!r.rolled&&!r.reworked)decisions.append(button(ok?'撤回验收':'接受',()=>submit(async()=>{
+   if(!ok&&runs?.failed&&!confirm('有测试失败，仍要接受吗？'))return
    await action('accept',{ref:openedRef,accepted:!ok});mark(r,!ok);await go(3)
-  }),'primary'))
+  }),!ok&&passed?'primary':''))
   body.append(head,verbatim('p',r.title),node('h3','交付内容'),r.text?verbatim('pre',r.text):node('p','没有文本回复'))
   compare(r,stamp)
   const live=state.tasks.find(t=>t.id===r.id)
@@ -795,6 +801,15 @@ export function openProjects(api,initial,views={}){
    text.oninput=()=>revisions.set(revisionKey,text.value)
    text.setAttribute('aria-label','返工意见')
    body.append(node('h3','返工意见'),text)
+   if(!ok&&!r.rolled&&!passed){
+    const retest=button('补测',()=>submit(async()=>{
+     if(!confirm(live?'请原员工补测并回传结果？':'原会话已释放，新建会话补测？'))return
+     await action('rework',{ref:openedRef,text:'只补充验证，不修改源代码。运行与本轮交付相关的现有测试，回传实际运行命令、退出码和失败项。条件不足时说明阻塞。',newSession:!live})
+     mark(r,false,true);await go(0)
+    }),'primary')
+    retest.id='prRetest'
+    decisions.append(retest)
+   }
    decisions.prepend(button(live?'提交返工':'新建会话返工',()=>submit(async()=>{
     if(!text.value.trim()){text.focus();throw Error('请填写意见')}
     if(!confirm(live?'发送给原员工？':'原会话已释放，将新建真实会话并传入上次任务和交付摘要。继续？'))return

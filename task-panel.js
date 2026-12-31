@@ -1,6 +1,6 @@
 import {composerFiles} from './attachment.js'
 import {voiceInput} from './voice-input.js'
-import {recordingMode,recordingPacket} from './focus.js'
+import {recordingMode,recordingPacket,publicDemo} from './focus.js'
 import {tr,currentLanguage,preserveName,ask as confirm} from './language.js'
 import {diagnose,isRunning as active,labels,sessionState} from './session-state.js'
 const $=s=>document.querySelector(s)
@@ -216,7 +216,8 @@ export function taskPanel(change,seatName){
   for(const b of document.querySelectorAll('#filters button')){
    const key=b.dataset.status
    if(!b.firstElementChild)b.replaceChildren(({all:'全部',...labels})[key],element('span',''))
-   if(b.lastChild.textContent!==String(counts[key]))b.lastChild.textContent=counts[key]
+   const total=counts[key]+' 人'
+   if(b.lastChild.textContent!==tr(total))b.lastChild.textContent=total
    b.hidden=key!=='all'&&key!==filter&&!counts[key]
    b.setAttribute('aria-pressed',String(key===filter))
   }
@@ -229,7 +230,7 @@ export function taskPanel(change,seatName){
    for(const t of tasks){
     const seat=who(t)
     const tag=[t.provider,mode(t),t.ref].filter(Boolean).join(' · ')
-    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),label(t)+(t.queued?' +'+t.queued:''),tag,shortTime(t.updatedAt||t.startedAt),group(t),seat])
+    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),label(t)+(t.approvals?.length>1?' ×'+t.approvals.length:t.queued?' +'+t.queued:''),tag,shortTime(t.updatedAt||t.startedAt),group(t),seat])
    }
   }
   $('#revealSession').hidden=!get(selected)||entries.some(([id])=>id===selected)
@@ -719,6 +720,7 @@ export function taskPanel(change,seatName){
   catch{events.onerror()}
   finally{scanning--}
  }
+ if(publicDemo)window.addEventListener('demo-change',pollActivity)
  if(recordingMode)queueMicrotask(pollActivity)
  setInterval(pollActivity,3000)
  document.addEventListener('visibilitychange',pollActivity)
@@ -815,12 +817,12 @@ export function management(board,tools,scene){
  }
  function updateInbox(){
   const queue=pending(board.all())
-  const n=recordingMode?board.all().filter(t=>['issue','wait','review'].includes(board.state(t))).length:queue.length
+  const n=publicDemo?board.all().filter(t=>t.demoReview).length:recordingMode?board.all().filter(t=>['issue','wait','review'].includes(board.state(t))).length:queue.length
   const top=$('#attention'),button=$('#openOps')
   top.hidden=!board.connected()||!n
-  top.textContent=n?n+' 待处理':''
+  top.textContent=n?n+' 项待处理':''
   button.dataset.attention=String(!!n)
-  button.textContent='待处理'+(n?' · '+n:'')
+  button.textContent=n?n+' 项待处理':'待处理'
   if(dialog.open)render(queue)
  }
  const count=n=>n==null?'—':n.toLocaleString(currentLanguage())

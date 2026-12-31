@@ -85,6 +85,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
   send({method:'item/completed',params:{item:{type:'fileChange',id:'change1',changes:[{kind:{type:'update'},path,diff:'@@ -2 +2 @@\\n-let old = 1\\n+let old = 2\\n'}]}}})
   send({method:'item/completed',params:{item:{type:'commandExecution',id:'verify1',command:'node --test',aggregatedOutput:'1 test passed',exitCode:0}}})
  }
+ if(s==='qa-failed')send({method:'item/completed',params:{item:{type:'commandExecution',id:'failed-test',command:'node --test',aggregatedOutput:'test failed',exitCode:1}}})
  if(s==='error-check')return complete('failed')
  if((s.includes('[office-feedback]')||s.includes('[office-files]'))&&params.input[1]?.type==='localImage'){
   const content=require('node:fs').readFileSync(params.input[1].path)

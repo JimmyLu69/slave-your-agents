@@ -157,7 +157,7 @@ export function operations({projects,available,fixture,home=homedir()}){
   const result={ref,key,id:t.id,round:t.round,name:person.name,status:t.status,at:t.endedAt,provider:t.provider,
    started:t.startedAt,changes,usage:delta,skill:turn.skill,worktree:t.worktree,
    image:image?{url:image.url,name:image.name,shared:!delivery.image}:undefined,
-   title:turn.request.slice(0,2000),text:t.answer||t.problem||'',terminal:t.terminal,patch:t.patch,job:t.tempJob}
+   title:turn.request.slice(0,2000),text:t.answer||t.problem||'',terminal:t.terminal,testRuns:t.testRuns,patch:t.patch,job:t.tempJob}
   if(t.external){
    if(preview)observedReports.set(key+'/'+ref,{key,id:t.id,round:t.round,title:turn.request.slice(0,130),changes})
    if(observedReports.size>240)observedReports.delete(observedReports.keys().next().value)

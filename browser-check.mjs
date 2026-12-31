@@ -358,10 +358,15 @@ try{
   await p.waitForFunction(()=>document.querySelector('aside pre').textContent.includes('fixture long'))
  }
  await newJob(0,1)
+ // The management overlay suspends animation, but still receives live work.
+ assert.equal(await p.getAttribute('body','data-scene-paused'),'true')
+ await p.click('#close')
  // Wait for the actual walk from the elevator before checking keyboard animation.
  await p.waitForFunction(()=>!qa.staff.arrivals.has(qa.board.lead()),null,{timeout:75000})
  // The first occupant of the initially empty lead seat must animate physical keys.
  await p.waitForFunction(()=>qa.desks[14].lastStrike!=null&&qa.desks[14].keyboard.depth>0)
+ await p.keyboard.press('Tab')
+ await p.waitForSelector('aside:not([hidden])')
  await newJob(0,2)
  await newJob(1,3)
  const ids=await p.locator('#taskRows button').evaluateAll(bs=>bs.map(b=>b.dataset.task))
@@ -435,7 +440,7 @@ try{
  console.log('PASS: chair, lamp, skeletal hand pose, seated task switching and controls, stand up')
  await p.reload();await ready();await active(2)
  await p.evaluate(id=>qa.converse(qa.staff.team.find(m=>m.live===id)),ids[2])
- assert.deepEqual(await p.locator('#employeeMenu .employeeActions button').allTextContents(),['查看进度','追加任务','中断工作'])
+ assert.deepEqual(await p.locator('#employeeMenu .employeeActions button').allTextContents(),['查看进度','工作回放','追加任务','中断工作'])
  await p.click('#employeeMenu .mainAction')
  await p.waitForFunction(id=>qa.drink.viewingSession===id,ids[2])
  assert.equal(await p.getAttribute('#taskRows [aria-pressed=true]','data-task'),ids[2])
@@ -619,8 +624,9 @@ try{
   {id:'member',provider:'Claude',model:'fixture-sonnet',project:studio,busy:!finished,status:finished?'出错':'工作中',stage:'test'}
  ]}})
  await p.route('**/activity',signals)
- await p.waitForFunction(()=>qa.drawRig.actor.userData.deskPose?.wait>.65&&qa.staff.team[0]?.sessionView?.status==='运行测试')
+ await p.waitForFunction(()=>qa.staff.team[0]?.sessionView?.status==='运行测试')
  await p.click('#close')
+ await p.waitForFunction(()=>qa.drawRig.actor.userData.deskPose?.wait>.65)
  // A model name must not replace the harness badge. Look at the
  // actor rather than relying on any particular project allocation.
  await p.evaluate(()=>{
@@ -633,7 +639,7 @@ try{
  assert.equal(await badge.locator('strong').textContent(),'Claude')
  assert.equal(await badge.locator('small').textContent(),'fixture-sonnet')
  await p.waitForSelector('#officeReports .wait')
- assert.match(await p.textContent('#attention'),/1 待处理/)
+ assert.match(await p.textContent('#attention'),/1 项待处理/)
  await p.keyboard.press('j')
  await p.waitForSelector('[data-task="lead"][aria-pressed=true]')
  assert.equal(await p.locator('#officeReports .wait').count(),0)

@@ -67,7 +67,7 @@ try{
  await page.goto(base)
  const count=n=>page.waitForFunction(n=>{
   const el=document.querySelector('#attention')
-  return n?el.textContent===n+' 待处理'&&!el.hidden:el.hidden&&document.querySelector('#openOps').dataset.attention==='false'
+  return n?el.textContent===n+' 项待处理'&&!el.hidden:el.hidden&&document.querySelector('#openOps').dataset.attention==='false'
  },n,{timeout:80000})
  const rows=page.locator('#opsList button')
  const item=(kind,text)=>page.locator('#opsList button[data-kind='+kind+']').filter({hasText:text})

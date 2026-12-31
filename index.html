@@ -105,6 +105,7 @@
 <button data-meeting title="全员会议 G"><span>全员会议</span><kbd>G</kbd></button>
 <button data-broadcast>全员广播<kbd>F8</kbd></button>
 <button id="inspect" title="查验成果 I">项目成果<kbd>I</kbd></button>
+<button id="exhibit">交付展示厅</button><button id="rounds">自动巡视</button>
 <button id="showWall">项目进度墙</button>
 <button id="coMenu"><span id="coBadge">公司运营</span><kbd>O</kbd></button><button id="coMobile">工作手机<kbd>P</kbd></button><button id="staffOffice">招聘与考核<kbd>K</kbd></button>
 </div>
@@ -157,7 +158,7 @@
 </section>
 <section id="caseBar" hidden aria-label="机箱特写"><span>拖动旋转　滚轮缩放</span><button>1　正面</button><button>2　侧透</button><button>3　全景</button><button id="caseReview">E　成果</button><button id="caseExit">F　返回</button></section>
 <div id="officeNotices"><div id="officeReports" aria-live="polite"></div></div>
-<div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
+<output hidden id="hitReport" role="status"></output><div id="confirmed" hidden></div><div id="reticle"  hidden></div><aside hidden aria-label="工作会话">
 <div class="boardTop">
 <svg class="brand" aria-hidden="true"><use href="#brand"/></svg><h2>工作台</h2><small id="taskCount" aria-live="polite"></small>
 <button id="boardBack" hidden><svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
@@ -189,7 +190,7 @@
 <label>工作目录<select id="workspace"></select></label>
 <label>本机 Agent<select id="deskAgent"><option value="Codex">Codex</option><option value="Claude">Claude</option><option value="Antigravity">Antigravity</option><option value="DeepSeek">DS · DeepSeek</option></select></label>
 </div>
-<div id="taskTabs"><button class="active" id="messages">会话</button><button id="watchDesk">实时屏幕 ↗</button><button id="log">运行日志</button><button id="diff">项目改动</button><button id="inspectAlex">项目成果</button></div>
+<div id="taskTabs"><button class="active" id="messages">会话</button><button id="taskReplay">工作回放</button><button id="watchDesk">实时屏幕 ↗</button><button id="log">运行日志</button><button id="diff">项目改动</button><button id="inspectAlex">项目成果</button></div>
 <pre aria-label="最近的会话内容"></pre>
 <button hidden id="output"></button>
 <small id="agentInfo"></small><div id="receipt" role="status"></div><div id="error" role="alert"></div>
@@ -263,7 +264,7 @@
 <label>负责人<select id="ticketOwner"></select></label><small id="ticketNote"></small><div class="ticketActions"><button id="deleteTicket">删除</button><button id="saveTicket">存为待办</button><button class="ink" id="sendTicket">确认发送</button></div></section></dialog>
 <dialog id="liveDesk" class="studioDialog" aria-label="放大工位屏幕">
 <div class="studioBar"><strong id="screenName"></strong><span id="screenPhase"></span><button id="jumpSession">打开会话</button><button class="exitStudio" aria-label="关闭屏幕">×</button></div>
-<div id="monitorModes"><button data-mode="auto">实时</button><button data-mode="patch">代码</button><button data-mode="terminal">终端</button><button data-mode="image">图片</button><button data-mode="web">网页预览</button><button id="reloadPreview">刷新网页</button></div>
+<div id="monitorModes"><button data-mode="auto">实时</button><button data-mode="patch">代码</button><button data-mode="terminal">终端</button><button data-mode="image">图片</button><button data-mode="web">网页预览</button><button id="replayDesk">工作回放</button><button id="reloadPreview">刷新网页</button></div>
 <pre id="liveText"></pre><div id="livePhoto" hidden><img alt="最新图片"></div><iframe hidden title="已绑定的本机项目" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
 <div class="planNotice" id="displayInfo"></div></dialog>
 <dialog id="viewer"><button id="dismiss">关闭</button><img id="result" hidden><pre id="content"></pre></dialog>

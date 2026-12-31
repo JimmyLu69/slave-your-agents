@@ -322,6 +322,18 @@ export function manicure(skin,segments,followSkin=false){
  const f=[0,1,2].map(k=>local[indices?indices[i+k]:i+k])
  if(f.some(v=>Math.abs(v.x)<width*1.55&&v.y>-.006&&v.y<reach+.018&&v.z>-.004))faces.push(f)
  }
+ // A vertical probe can intersect only triangles overlapping its XY cell.
+ // Insert into all touched cells in face order to preserve identical hits on
+ // shared edges, including the outlying probes that measure the fingertip.
+ const cells=Array.from({length:256},()=>[])
+ const cellX=x=>Math.max(0,Math.min(15,Math.floor(8+8*x/width)))
+ const cellY=y=>Math.max(0,Math.min(15,Math.floor(16*y/(reach+.018))))
+ for(const face of faces){
+  const [a,b,c]=face
+  const left=cellX(Math.min(a.x,b.x,c.x)),right=cellX(Math.max(a.x,b.x,c.x))
+  const low=cellY(Math.min(a.y,b.y,c.y)),high=cellY(Math.max(a.y,b.y,c.y))
+  for(let i=left;i<=right;i++)for(let j=low;j<=high;j++)cells[i+16*j].push(face)
+ }
  const ray=new T.Ray(new V(),new V(0,0,-1)),hit=new V()
  const anchors=[]
  let best
@@ -329,7 +341,7 @@ export function manicure(skin,segments,followSkin=false){
  ray.origin.set(x,y,.014)
  let height=-1
  best=null
- for(const face of faces){
+ for(const face of cells[cellX(x)+16*cellY(y)]){
  const [a,b,c]=face
  if(ray.intersectTriangle(a,b,c,false,hit)&&hit.z>height){height=hit.z;best=face}
  }

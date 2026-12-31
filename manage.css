@@ -303,3 +303,7 @@ header #local{flex-wrap:wrap;justify-content:flex-end}
 header #local #recording,header #local #readDigest{white-space:nowrap}
 .recording :is(#add,#actions,#send,#commandButton,#systemMenu,#readDigest,#openProjects,#create,#detail button){display:none!important}
 .recording #recording{color:var(--ink);background:var(--mist)}
+
+#filters span[data-unit]::after{content:attr(data-unit);margin-inline-start:2px}
+#queue .otherFlows{background:transparent;color:var(--muted);text-align:start}
+#queue details[hidden]{display:none}

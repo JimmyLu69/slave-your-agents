@@ -165,10 +165,20 @@ export async function chooseLanguage(id){
  window.dispatchEvent(new CustomEvent('office-language',{detail:id}))
  return true
 }
+export function preferredLanguage(tags){
+ for(const tag of tags){
+  const code=tag.toLowerCase().replaceAll('_','-')
+  if(/^zh(-|$)/.test(code))return /-(hant|tw|hk|mo)(-|$)/.test(code)?'zh-TW':source
+  const main=code.split('-')[0]
+  if(main==='pt')return 'pt-BR'
+  if(Object.hasOwn(languages,main))return main
+ }
+ return 'en'
+}
 export async function initLanguage(){
  controls=[...document.querySelectorAll('[data-language]')]
  for(const select of controls){
-  addTypefacePicker(select)
+  if(select.id!=='demoLanguage')addTypefacePicker(select)
   select.translate=false
   select.dir='auto'
   for(const [id,label] of Object.entries(languages)){
@@ -180,6 +190,7 @@ export async function initLanguage(){
  try{saved=localStorage.getItem(setting);font=localStorage.getItem('officeTypeface')}catch{}
  applyTypeface(font)
  window.addEventListener('storage',e=>{if(e.key==='officeTypeface')applyTypeface(e.newValue)})
- await chooseLanguage(saved||source)
+ const preferred=preferredLanguage(navigator.languages?.length?navigator.languages:[navigator.language||''])
+ if(!await chooseLanguage(Object.hasOwn(languages,saved)?saved:preferred))await chooseLanguage(source)
  window.addEventListener('storage',e=>{if(e.key===setting&&lang!==e.newValue)chooseLanguage(e.newValue)})
 }

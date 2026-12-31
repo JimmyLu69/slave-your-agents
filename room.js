@@ -1,6 +1,8 @@
+import {tools as fieldTools,receipts,hitSummary} from './field-tools.js'
+import {lookSettings} from './view-input.js'
 import {tr,currentLanguage,canvasSans,typographyKey} from './language.js'
 import {capture,highlight} from './reel.js'
-import {incident,pressure,approvalLine} from './social.js'
+import {incident,pressure,approvalLine,profile as personality,reaction} from './social.js'
 import {commandMenu,employeeMenu,sceneMemory,hitSafety} from './office-actions.js'
 import {district,avenue,annexX,destinations,exchanges} from './immersion.js'
 import {impactPose} from './dynamics.js'
@@ -29,6 +31,7 @@ import {Reflector} from './Reflector.js'
 import {furnish,tumbler,loadCast} from './rig.js'
 import * as T from './three.module.js'
 const startup=publicDemo?window.officeStartup:null
+const sceneFonts=Promise.all([document.fonts.load('500 64px Fraunces'),document.fonts.load('600 48px Manrope')])
 let initialCast=startup?loadCast(startup):null
 // Loading can fail before the scene reaches furnish(). Retain the rejection for that await.
 initialCast?.catch(()=>{})
@@ -126,7 +129,7 @@ const shade=panel(128,128,g=>{
 })
 shade.depthWrite=false
 function shadow(x,y,z,w,d){const o=mesh(new T.PlaneGeometry(w,d),shade,x,y,z);o.rotation.x=-Math.PI/2}
-await Promise.all([document.fonts.load('500 64px Fraunces'),document.fonts.load('600 48px Manrope')])
+await sceneFonts
 const icon=document.createElement('canvas')
 icon.width=icon.height=64
 const ink=icon.getContext('2d')
@@ -251,7 +254,7 @@ function block(x,y,z,w,h,d,c,r=0){
 // Printed enamel and desk inserts use scene lighting, including shadows.
 function printSign(text,w,h,paper=false){
  const width=1024,height=Math.round(width*h/w)
- const {map}=panel(width,height,g=>{
+ const {map}=text===null?panel(1,1,()=>{}):panel(width,height,g=>{
  const gradient=g.createLinearGradient(0,0,width,height*.75)
  const colors=paper?['#efe8d7','#fffdf6','#eee5d6']:['#b69a6b','#eddbb1','#c7ac7d','#f5e4bc','#bda173']
  colors.forEach((c,i)=>gradient.addColorStop(i/(colors.length-1),c))
@@ -1974,15 +1977,26 @@ function syncConversationDesk(m,t){
  }
  redraw()
 }
+// Only powered islands need display buffers. Stowed screens keep the same
+// material and UVs but allocate their full canvas on the first paint.
+function deskSurface(mat,w,h){
+ const dst=mat.map.image
+ if(dst.width===1){
+  dst.width=w;dst.height=h
+ }
+ return dst.getContext('2d')
+}
+function blankDisplay(){return panel(1,1,()=>{})}
 function desk(x,profile,i,reverse){
  const {name}=profile
  const first=scene.children.length,main=profile.id===14
- const d=desks.at(-1),monitor=panel(512,288,()=>{})
+ const d=desks.at(-1),monitor=blankDisplay()
  d.name=name;d.profile=profile;d.real=main;d.index=desks.length-1
  const auxiliary=[]
  d.paint=task=>{
+ if(!d.pod.active)return
  for(const [j,mat] of auxiliary){
- const g=mat.map.image.getContext('2d')
+ const g=deskSurface(mat,384,216)
  if(d.occupant?.live&&paintConversation(g,d.occupant,j)){mat.map.needsUpdate=true;continue}
  g.fillStyle='#1c1c1e';g.fillRect(0,0,384,216)
  if(task){
@@ -2014,7 +2028,7 @@ function desk(x,profile,i,reverse){
  }
 
  const {name,id}=d.profile
- const g=monitor.map.image.getContext('2d')
+ const g=deskSurface(monitor,512,288)
  if(d.occupant?.live&&paintConversation(g,d.occupant)){monitor.map.needsUpdate=true;return}
  g.fillStyle='#1c1c1e';g.fillRect(0,0,512,288)
  if(task){
@@ -2081,7 +2095,7 @@ function desk(x,profile,i,reverse){
  const v=geo.attributes.position
  if(wide)for(let n=0;n<v.count;n++)v.setZ(n,v.getX(n)**2*.25)
  geo.computeVertexNormals()
- const mat=frame?dark:main?(j===0?work:j===1?screen:historyPanel):j===0?monitor:panel(384,216,()=>{})
+ const mat=frame?dark:main?(j===0?work:j===1?screen:historyPanel):j===0?monitor:blankDisplay()
  if(!frame&&!main&&j!==0)auxiliary.push([j,mat])
  const o=mesh(geo,mat,xx,yy,zz);o.rotation.y=angle;o.translateZ(frame?-.009:0)
  if(!frame&&j===0)d.mainDisplay=o
@@ -2158,7 +2172,7 @@ function desk(x,profile,i,reverse){
  const plateStart=scene.children.length
  box(x+.665,.842,-1.94,.297,.104,.032,metal,.008)
  box(x+.665,.796,-1.94,.311,.016,.097,dark,.006)
- d.nameplate=printSign(main?'陈致远 · Alex':name,.279,.084,true)
+ d.nameplate=printSign(null,.279,.084,true)
  display(x+.665,.844,-1.922,.279,.084,d.nameplate)
  d.pod.objects.push(...scene.children.slice(plateStart))
  d.surfaceParts=scene.children.slice(equipmentStart)
@@ -2496,7 +2510,7 @@ for(const bay of [0,1])for(let i=0;i<5;i++){
  const side=reverse?-1:1,tagStart=scene.children.length
  box(u,1.942,-2.9+side*.034,1.07,.192,.06,0x51483f,.012)
  box(u,1.337,-2.9+side*.021,.038,1.047,.028,brass,.007)
- d.tag=panel(768,132,()=>{})
+ d.tag=blankDisplay()
  display(u,1.942,-2.9+side*.067,1.05,.18,d.tag).rotation.y=reverse?Math.PI:0
  pod.objects.push(...scene.children.slice(tagStart))
  }
@@ -3571,7 +3585,7 @@ function syncDecks(ms){
  if(!building||ms<nextDeckUpdate)return
  nextDeckUpdate=ms+1800
  if(atrium.level===68)lobbyOak.color.copy(oakFloor.color)
- atrium.sync(building.directory(),taskBoard.all(),atrium.level,quality)
+ atrium.sync(building.directory(),taskBoard.all(),atrium.level,firstView?0:quality)
  if(!tour.hidden)refreshFloorPicker()
 }
 window.addEventListener('office-typography',()=>{nextDeckUpdate=0})
@@ -3678,7 +3692,15 @@ function updateSeats(view){
  }
 }
 drink.seats=updateSeats
-if(startup)await startup.checkpoint('正在载入员工模型',18)
+// Include the actual fill and muzzle light in the early program keys.
+const fill=new T.DirectionalLight(0xfff1e6,.79),flash=new T.PointLight(0xffc879,0,2.5)
+const fx=new T.Group();scene.add(fx)
+const ballistics=createBallistics(fx,brassSound,limits,()=>quality)
+fill.position.set(6,6,10);scene.add(fill,flash)
+if(startup){
+ await startup.checkpoint('正在载入员工模型',18)
+ startup.prime(renderer,scene,cam,T)
+}
 const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel,startup,initialCast).catch(err=>{
  const note=$('#note')
  note.textContent='模型载入失败，请检查本地文件并刷新'
@@ -3688,6 +3710,8 @@ initialCast=null
 if(startup)await startup.checkpoint('正在布置工位',29)
 let yaw,pitch,drag,busy=false,state={},online=false,taskBoard,peopleUI,company,building
 const keys=new Set(),drawer=$('aside'),canvas=renderer.domElement
+// The selection can change while management has suspended the render loop.
+Object.defineProperty(drink,'viewingSession',{get:()=>drawer.hidden?drink.replying||'':taskBoard?.selected()||''})
 canvas.tabIndex=-1
 const recordPlayer=vinylDeck({scene,mesh,box,station,keys})
 function setQuality(next){
@@ -3738,6 +3762,30 @@ const overlayOpen=()=>!!exitShot||!drawer.hidden||popups.some(p=>p.open)||!tour.
 const uiActive=()=>drink.stationView||drink.action&&!seatReady()||overlayOpen()
 const pointerAway=()=>document.hidden||!document.hasFocus()||transit||meeting?.gathering
 const motion=viewMotion()
+const gain=lookSettings(publicDemo?$('#demoIntro section'):$('#displaySettings'))
+const stick={x:0,z:0,pointer:null}
+function releaseStick(){
+ stick.x=stick.z=0;stick.pointer=null
+ if(publicDemo)$('#walkStick i').style.transform=''
+}
+if(publicDemo){
+ const pad=$('#walkStick')
+ function move(e){
+  if(e.pointerId!==stick.pointer)return
+  const b=pad.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,z=e.clientY-b.top-b.height/2
+  const d=Math.hypot(x,z),scale=d<7?0:1/Math.max(30,d)
+  stick.x=x*scale;stick.z=z*scale
+  pad.firstChild.style.transform='translate('+stick.x*29+'px,'+stick.z*29+'px)'
+ }
+ pad.onpointerdown=e=>{
+  if(overlayOpen()||stick.pointer!==null)return
+  e.preventDefault();pad.setPointerCapture(e.pointerId);stick.pointer=e.pointerId;move(e)
+ }
+ pad.onpointermove=move
+ pad.onpointerup=pad.onlostpointercapture=pad.onpointercancel=e=>{if(e.pointerId===stick.pointer)releaseStick()}
+ $('#touchUse').onclick=()=>{if(!overlayOpen())interact()}
+ window.addEventListener('demo-open',()=>{releaseControls()})
+}
 let freeMouse=false,locked=false,lockRequest=null
 function unlock(){
  lockRequest=null;freeMouse=locked=pending=false
@@ -4087,7 +4135,7 @@ onkeydown=e=>{
 onkeyup=e=>{keys.delete(e.code);if(e.code==="Space")pressed=false}
 let employeePress=null
 function releaseControls(){
- unlock()
+ releaseStick();unlock()
  if(attack?.id===4&&!attack.done)stow()
  finishLook();keys.clear()
 }
@@ -4120,12 +4168,12 @@ function capturePointer(e){
  try{canvas.setPointerCapture(e.pointerId)}catch(err){if(!['InvalidStateError','NotFoundError'].includes(err.name))throw err}
 }
 canvas.onpointerdown=e=>{
- if(e.isPrimary===false||e.button>2||pointerAway()||overlayOpen())return
+ if(e.isPrimary===false&&!(publicDemo&&e.pointerType==='touch'&&stick.pointer!==null)||e.button>2||pointerAway()||overlayOpen())return
  employeePress=null
  const mouse=e.pointerType==='mouse'
  if(!locked)motion.reset(e)
  // Wait for release so dragging to look around still works over an employee.
- if(e.button===2&&!maskDisplays&&!uiActive()&&!drink.gear&&!drink.look&&!drink.kind&&!props.carried){
+ if((e.button===2&&!maskDisplays||publicDemo&&e.pointerType==='touch')&&!uiActive()&&!drink.gear&&!drink.look&&!drink.kind&&!props.carried){
   const centered=locked||freeMouse
   const x=centered?innerWidth/2:e.clientX,y=centered?innerHeight/2:e.clientY
   const id=badges.pick(x,y)
@@ -4137,7 +4185,8 @@ canvas.onpointerdown=e=>{
   const side=d.reverse?-1:1,dir=ray.ray.direction,pos=ray.ray.origin
   const depth=(d.z-.196*side-pos.z)/dir.z
   if(depth>0&&depth<4&&Math.abs(pos.x+dir.x*depth-d.x)<1.02&&Math.abs(pos.y+dir.y*depth-1.16)<.22){
-   toolsUI.watchDesk(target.screenId);return
+   if(publicDemo)showTeam(target.screenId);else toolsUI.watchDesk(target.screenId)
+   return
   }
  }
  if(mouse&&e.button===0&&!uiActive()&&!drink.gear&&!drink.look&&!locked){
@@ -4181,14 +4230,14 @@ canvas.onpointerdown=e=>{
  capturePointer(e)
 }
 canvas.onpointerup=e=>{
- if(e.isPrimary===false||drag?.id!=null&&drag.id!==e.pointerId)return
+ if(drag?.id!=null?drag.id!==e.pointerId:e.isPrimary===false)return
  drag=false;pressed=false;aimHeld=false
  const p=employeePress
  employeePress=null
- if(p&&p.pointer===e.pointerId&&e.button===2&&!drink.gear&&!uiActive()&&badges.pick(p.x,p.y)===p.id)quickEmployee.open(p.id,p)
+ if(p&&p.pointer===e.pointerId&&(e.button===2||publicDemo&&e.pointerType==='touch')&&!drink.gear&&!uiActive()&&badges.pick(p.x,p.y)===p.id)quickEmployee.open(p.id,p)
 }
 canvas.onlostpointercapture=canvas.onpointercancel=e=>{
- if(e.isPrimary!==false&&(drag?.id==null||drag.id===e.pointerId))cancelDrag()
+ if(drag?.id==null?e.isPrimary!==false:drag.id===e.pointerId)cancelDrag()
 }
 canvas.onpointerleave=e=>{
  if(!locked&&!canvas.hasPointerCapture(e.pointerId))cancelDrag()
@@ -4196,7 +4245,7 @@ canvas.onpointerleave=e=>{
 // Consume one event stream. A browser emits both pointermove and mousemove
 // for the same movement, including when a drag ends during pointer lock.
 canvas.onpointermove=e=>{
- if(e.isPrimary===false||drag?.id!=null&&drag.id!==e.pointerId)return
+ if(drag?.id!=null?drag.id!==e.pointerId:e.isPrimary===false)return
  if(drag&&!(e.buttons&drag.mask))return cancelDrag()
  if(!drag&&!locked&&!freeMouse&&!drink.look)return
  if(!drag&&(e.buttons&4))return
@@ -4224,9 +4273,9 @@ canvas.onpointermove=e=>{
  return
  }
  if(drag?.orbit){
-  orbit-=dx*.007;elevation=T.MathUtils.clamp(elevation+dy*.005,-.12,.72)
+  orbit-=dx*.007*gain.third;elevation=T.MathUtils.clamp(elevation+dy*.005*gain.third,-.12,.72)
  }else if(!drink.look&&!drink.stationView&&(!drink.action||seatReady())){
-  const scale=(drag ? .005 : .00235)*(1-.52*(drink.ads||0))
+  const scale=(drag ? .005 : .00235)*T.MathUtils.lerp(drink.third?gain.third:gain.normal,.48*gain.aim,drink.ads||0)
   yaw-=dx*scale;pitch=T.MathUtils.clamp(pitch-dy*scale,-1.35,1.35)
  }
 }
@@ -4529,7 +4578,7 @@ function projectList(){
 }
 function replacePanel(mat,fresh){
  const dst=mat.map.image
- dst.getContext('2d').drawImage(fresh.map.image,0,0,dst.width,dst.height)
+ deskSurface(mat,fresh.map.image.width,fresh.map.image.height).drawImage(fresh.map.image,0,0,dst.width,dst.height)
  mat.map.needsUpdate=true;fresh.map.dispose();fresh.dispose()
 }
 // The physical sign belongs to the seat's current conversation, never the
@@ -4563,6 +4612,7 @@ function deskDuty(t){
  return task||subject(t.title)
 }
 function paintSeatTag(d,t){
+ if(!d.pod.active)return
  const project=t?.project?.name||'',provider=t?.provider||'',duty=deskDuty(t)
  const status=tr(!t?'空席':!online?'离线':t.status||'待命')
  const heading=duty||project||status
@@ -4570,7 +4620,7 @@ function paintSeatTag(d,t){
  if(d.badgeStamp===stamp)return
  d.badgeStamp=stamp
  d.duty=duty
- const map=d.tag.map,g=map.image.getContext('2d')
+ const map=d.tag.map,g=deskSurface(d.tag,768,132)
  const w=map.image.width,h=map.image.height,pad=28
  g.fillStyle='#292b2c';g.fillRect(0,0,w,h)
  g.textBaseline='middle'
@@ -4602,10 +4652,11 @@ function markDesk(d,m,project){
  const vacant=!m&&(!d.real||!drink.hasLead)
  const id=m?.live||(!vacant&&state.conversation)
  paintSeatTag(d,vacant?null:m?taskBoard?.get(id):state)
- const signature=[currentLanguage(),profile.id,project.key,project.name,id,provider,m?.name||drink.leadName].join('|')
+ const signature=[d.pod.active,currentLanguage(),profile.id,project.key,project.name,id,provider,m?.name||drink.leadName].join('|')
  if(d.signature===signature)return
  if(d.projectKey!==project.key)d.cover=null
  d.chief='';d.signature=signature;d.projectKey=project.key;d.project=project.name;d.provider=provider;d.profile=profile;d.name=m?.name||(d.real&&drink.leadName)||profile.name;d.occupant=m
+ if(!d.pod.active)return
  replacePanel(d.nameplate,printSign(vacant?tr('空席'):m?.name||drink.leadName||'陈致远 · Alex',.279,.084,true))
  if(!d.real)d.paint('')
  if(m)m.lit=null
@@ -4967,6 +5018,7 @@ function interact(){
  return
  }
  if(!target)return
+ if(publicDemo&&target.desk)return showTeam(target.screenId)
  if(target.desk)return target.screenId?toolsUI.watchDesk(target.screenId):reviews.inspect(target.desk)
  if(target.employee)return converse(target.employee)
  if(target.name==='Alex')return quickEmployee.open(taskBoard.lead())
@@ -5187,7 +5239,8 @@ function thirdView(dt){
   return deskCam
  }
  const mode=drink.action?.type||(drink.kind?'drink':'free')
- if(mode!==lastMode){orbit=0;lastMode=mode;chaseReach=Infinity}
+ // V already resets the orbit. Preserve any input that arrived before its first frame.
+ if(mode!==lastMode){if(lastMode)orbit=0;lastMode=mode;chaseReach=Infinity}
  if(drink.crawl>.5&&bayForView()){
  const l=bayForView()
  chase.aspect=cam.aspect;chase.fov=65;chase.updateProjectionMatrix()
@@ -5274,6 +5327,14 @@ $('#urge').onclick=urge
 // Coalesce repeated impacts on one seat. Keep the existing live-session guard.
 // Bind once at impact. Never route to the selected chat or a replacement occupant.
 const safeHits=maskDisplays?()=>true:hitSafety(say)
+const hitReceipt=receipts(rows=>{
+ const r=rows[0]
+ if(rows.length===1)return say(r.name+' · '+r.detail)
+ const output=$('#hitReport')
+ output.textContent=hitSummary(rows)
+ output.hidden=false
+ clearTimeout(output.timer);output.timer=setTimeout(()=>{output.hidden=true},5200)
+})
 const recalls=new Map()
 function returnToDesk(m){
  if(!m)return drawRig.recall()
@@ -5288,14 +5349,15 @@ async function recallWorker(m){
  recalls.set(key,now)
  if(!maskDisplays&&id){incident(taskBoard.get(id),'返回工位',1.6);highlight('员工返回工位')}
  returnToDesk(m)
+ const receive=hitReceipt(name)
  if(publicDemo){
   window.dispatchEvent(new CustomEvent('demo-recall',{detail:id}))
-  return say(name+' · 已返回工位（体验版）')
+  return receive('模拟','已返回工位（体验版）')
  }
- if(safeHits())return say('防误操作已开启，命中不会发送指令。')
- if(!id)return say(name+' · 没有绑定会话')
+ if(safeHits())return receive('未发送','防误操作已开启，命中不会发送指令。')
+ if(!id)return receive('未发送','没有绑定会话')
  const t=taskBoard.get(id)
- const warn=reason=>say(name+' · 未发送 · '+reason)
+ const warn=reason=>receive('未发送','未发送 · '+reason)
  if(!online||!t)return warn('会话已离线')
  if(!t.number&&(!t.control||t.stopOnly))return warn('当前连接不支持发消息')
  const working=t.busy??(t.status==='工作中')
@@ -5305,7 +5367,7 @@ async function recallWorker(m){
   const append=!t.number&&working
   const queued=t.mode==='queue'||working&&(t.mode==='editor'||t.number&&t.provider!=='Codex')
   await taskBoard.send(append?'steer':'continue',id,append?'继续干活':'')
-  say(name+' · 「继续干活」'+(queued?'已入队':'已发送'))
+  receive(queued?'已入队':'已发送','「继续干活」'+(queued?'已入队':'已发送'))
  }catch(e){warn(e.message)}
 }
 let sound,noise,gunBus,actionClip
@@ -5371,15 +5433,14 @@ function brassSound(rifle,energy,pos){
  }
  }
 }
-const reticle=$('#reticle'),fx=new T.Group();scene.add(fx)
+const reticle=$('#reticle')
 const cast=new T.Raycaster(),forward=new T.Vector3(),worldUp=new T.Vector3(0,1,0)
 const splashes=[],marks=[],bombs=[]
 const fracturesFX=fractures(scene,desks,limits)
-const ballistics=createBallistics(fx,brassSound,limits,()=>quality)
 const confirmation=$('#confirmed')
 let confirmTime=0,shake=0,shakeT=0
 const mote=new T.IcosahedronGeometry(1,0)
-const flash=new T.PointLight(0xffc879,0,2.5);fx.add(flash)
+fx.add(flash)
 function burst(at,color,count,size,spread){
  for(let j=0;j<count;j++){
  const o=mesh(mote,color,...at.toArray(),fx),v=new T.Vector3(grain()-.5,grain()*.86,grain()-.5).multiplyScalar(spread)
@@ -6360,11 +6421,14 @@ function visitors(ms){
  reportPad.offer(visit.actor,notice?{...task,notice}:task,alert?.title||taskBoard.label(task))
 }
 // Pause only the 3D loop. Events, approvals and server workflows remain live.
-let frameHandle,pausedAt=null,firstView=startup?'roster':''
+let field,frameHandle,pausedAt=null,firstView=startup?'roster':''
 function syncRendering(){
- const paused=document.hidden||companyDialog.open&&!['cctv','phone','decor'].includes(companyDialog.dataset.page)
+ const managing=!drawer.hidden||document.querySelector('#prCenter[open],#ops[open],#workReplay[open],#deliveryHall[open],#safeRoster[open],#liveDesk[open]')
+ const sceneNeeded=deskDialog.open||transit||companyDialog.open&&['cctv','phone','decor'].includes(companyDialog.dataset.page)
+ const paused=!!(document.hidden||!firstView&&!sceneNeeded&&(managing||companyDialog.open))
+ document.body.dataset.scenePaused=String(paused)
  if(document.hidden)releaseControls()
- else if(companyDialog.open&&(locked||lockRequest||drag||freeMouse))unlock()
+ else if(paused&&(locked||lockRequest||drag||freeMouse))unlock()
  if(paused===(pausedAt!==null))return
  const now=performance.now()
  if(paused){
@@ -6372,6 +6436,8 @@ function syncRendering(){
   return
  }
  if(visit)visit.until+=now-pausedAt
+ // Let the player regain their bearings before another in-person report.
+ nextVisit=Math.max(nextVisit,now+2000)
  pausedAt=null;last=now
  governor.reset();pacer.reset(now)
  frameHandle=requestAnimationFrame(frame)
@@ -6380,7 +6446,7 @@ function frame(ms){
  if(firstView==='roster'||firstView==='compiling')return
  frameHandle=requestAnimationFrame(frame)
  const reading=!!document.querySelector('dialog[open]')||!drawer.hidden||!tour.hidden
- const playing=keys.size||pressed||pending||aimHeld||attack||drink.reload||drink.air||drink.stairs||drink.elapsed||transit||exitShot
+ const playing=keys.size||stick.x||stick.z||pressed||pending||aimHeld||attack||drink.reload||drink.air||drink.stairs||drink.elapsed||transit||exitShot
  if(!pacer.due(ms,frameMode,document.hasFocus(),playing,reading&&!transit&&!deskDialog.open))return
  if(playing||reading||drag||drink.stationView||popups.some(p=>p.open))lastInput=ms
  const quiet=ms-lastInput>5500
@@ -6403,7 +6469,8 @@ function frame(ms){
  if(projectDialog.open||$('#playback').open||$('#nativeGame').open){last=ms;return}
  const dt=Math.max(0,Math.min((ms-last)/1000,.05)),t=ms/1000;last=ms
  syncDecks(ms)
- const a=keys.has('KeyD')-keys.has('KeyA'),b=keys.has('KeyS')-keys.has('KeyW')
+ if(reading&&stick.pointer!==null)releaseStick()
+ const a=stick.x||keys.has('KeyD')-keys.has('KeyA'),b=stick.z||keys.has('KeyS')-keys.has('KeyW')
  executive.slide=T.MathUtils.clamp((executive.slide||0)+dt*(executive.closed?1:-1)/1.72,0,1)
  executive.shadeGroup.scale.y=.045+.955*T.MathUtils.smootherstep(executive.slide,0,1)
  for(const slide of slides)slide.move(dt)
@@ -6493,6 +6560,7 @@ function frame(ms){
  seatUse.desk.tap=seatUse.tap
  executive.kb.release()
  }
+ if(field?.watching)followWorker(field.watching,dt,ms)
  cam.rotation.set(pitch,yaw,0,'YXZ')
  if(!drink.action&&!drink.stairs&&!free(p.x,p.z)){
  for(let k=0;k<32;k++){
@@ -6505,11 +6573,12 @@ function frame(ms){
  if(company&&!maskDisplays&&ms>=(drink.nextAttention||0)){
   drink.nextAttention=ms+140
   const stress=pressure()/10
-  for(const {actor,m} of currentSeats()){
+  for(const {actor,m,id} of currentSeats()){
    const pt=m?.at||drawRig.at
    const dist=pt?Math.hypot(pt.x-p.x,pt.z-p.z):Infinity
    const near=dist<(2.6+stress*2.4)&&!meeting&&!drink.action&&!drink.air
-   actor.userData.bossNear=near&&stress>.08?Math.min(1,stress*(a||b?1.9:1.4)):0
+   const person=near&&id&&taskBoard.get(id)
+   actor.userData.bossNear=person&&stress>.08?Math.min(1,reaction(personality(person))*stress*(a||b?1.9:1.4)):0
   }
  }
  exchange?.tick(dt,meeting||p.x< -100||!!exitShot||!!visit)
@@ -6615,7 +6684,6 @@ function frame(ms){
  updateFootShadows(drink.camera||cam)
  effects(dt)
  showThrow()
- drink.viewingSession=drawer.hidden?drink.replying||'':taskBoard?.selected()||''
  drawRig.render(renderer,cam,t,dt,!!(a||b),!!drink.viewingSession&&drink.viewingSession===taskBoard?.lead(),busy||['wait','error','report'].includes(drink.workPhase),firstView==='prepare')
  if(firstView==='prepare'){
   cancelAnimationFrame(frameHandle)
@@ -6632,7 +6700,7 @@ function frame(ms){
  window.officeFrame?.(ms)
  if(firstView==='paint'){
   firstView=''
-  requestAnimationFrame(()=>startup.finish())
+  requestAnimationFrame(()=>{startup.finish();nextDeckUpdate=performance.now()+500})
  }
 }
 const reviews=createReview()
@@ -6646,7 +6714,9 @@ if(startup){
   if(pausedAt===null)frameHandle=requestAnimationFrame(frame)
  },{once:true})
 }else frame(0)
-new MutationObserver(syncRendering).observe(companyDialog,{attributes:true,attributeFilter:['open','data-page']})
+const visibilityObserver=new MutationObserver(syncRendering)
+visibilityObserver.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open','data-page']})
+visibilityObserver.observe(drawer,{attributes:true,attributeFilter:['hidden']})
 document.addEventListener('visibilitychange',syncRendering)
 syncRendering()
 let shown='',preview=null
@@ -6780,6 +6850,7 @@ taskBoard=taskPanel(data=>{
  // The fixed seat reuses one rig. Never carry a different employee's trip across floors.
  if(last.conversation!==state.conversation)drawRig.resetSeat()
  drink.hasLead=!!state.conversation
+ if(!drink.hasLead)drawRig.actor.visible=false
  drink.leadId=state.conversation
  drink.leadTitle=deskDuty(state)
  drink.workPhase=state.behavior||'idle'
@@ -6805,9 +6876,11 @@ taskBoard=taskPanel(data=>{
   syncConversationDesk(m,task)
  }
  if(meeting)tickMeeting(performance.now())
+ field?.observe()
  reviews.sync(data.workspaces)
  toolsUI.refresh()
  managerUI.sync(data.snapshot)
+ if(pausedAt!==null&&visit)visitors(performance.now())
  world?.sync()
  peopleUI?.sync()
  company?.sync()
@@ -6854,6 +6927,42 @@ function visitWorker(id){
   return
  }
  return '工位旁没有可用的落脚点。'
+}
+// When a project changes islands the worker can still be walking to the new
+// desk. Frame the actual walk from the aisle, then return to the screen.
+let following='',lastAngleAt=0
+const vantage=new T.Vector3()
+function followWorker(id,dt,ms){
+ const lead=id===taskBoard.lead(),m=lead?null:staff.team.find(r=>r.live===id)
+ const desk=lead?fixed:m?.reserved,at=lead?drawRig.at:m?.at
+ if(!at||!desk||drink.stairs||drink.action||drink.traffic?.away(id)||staff.arrivals.has(id)||
+    m?.place?.kind==='wc'||at.z>6.68&&Math.abs(at.x)>11.4)return
+ if((lead?!drawRig.away:m.phase==='work')||Math.hypot(at.x-desk.x,at.z-desk.z)<1.16){
+  if(following===id){following='';visitWorker(id)}
+  return
+ }
+ const pos=cam.position
+ let distance=Math.hypot(pos.x-at.x,pos.z-at.z)
+ const cut=following!==id
+ if(cut||(distance>5||distance<1.15||blocked(pos,at,.22,1.69))&&ms-lastAngleAt>1500){
+  lastAngleAt=ms
+  const to=m?.path?.[0]||desk,back=Math.atan2(at.x-to.x,at.z-to.z)
+  let found=false
+  for(const radius of [2.52,1.92]) {
+   for(const k of [0,1,-1,2,-2,3,-3,4]){
+    const angle=back+k*Math.PI/4
+    vantage.set(at.x+radius*Math.sin(angle),1.58,at.z+radius*Math.cos(angle))
+    if(!free(vantage.x,vantage.z,true)||blocked(vantage,at,.22,1.69))continue
+    pos.copy(vantage);distance=radius;found=true;break
+   }
+   if(found)break
+  }
+  if(!found)return
+  following=id
+ }
+ const angle=Math.atan2(pos.x-at.x,pos.z-at.z),mix=cut?1:1-Math.exp(-dt*9)
+ yaw+=Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw))*mix
+ pitch+=(-Math.atan2(.32,distance)-pitch)*mix
 }
 function patrolDesk(d,ms){
  if(!d&&!drink.patrol)return
@@ -7056,7 +7165,20 @@ function releaseForMenu(){
 }
 window.addEventListener('office-cards',()=>queueMicrotask(updateExecutive))
 window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')queueMicrotask(updateExecutive)})
+if(!maskDisplays){
+ field=fieldTools(taskBoard,{
+  inspect:reviews.exhibit,prepare(){closeMenus();releaseControls()},
+  stopReason:()=>meeting||transit||drink.action||drink.stairs||drink.crawl||drink.stationView||drink.air||props.carried||document.hidden||!!document.querySelector('dialog[open]'),
+  visit(t){
+   following=''
+   if(building.level()!==68&&!jumpFloor(''))return true
+   if(!visitWorker(t.id))return false
+   return !jumpFloor(t.project.key)||!!visitWorker(t.id)
+  },say
+ })
+}
 const quickEmployee=maskDisplays?{open:showTeam,sync(){}}:employeeMenu(taskBoard,releaseForMenu,id=>{taskBoard.select(id);openPanel(true)},{
+ replay:id=>field?.open(id),
  screen:id=>toolsUI.watchDesk(id),
  replying(id){drink.replying=id},
  assign(id){openPanel(true);taskBoard.assign(id)},
@@ -7096,7 +7218,7 @@ const restoreScene=maskDisplays?()=>{}:sceneMemory(taskBoard,()=>{
  cam.rotation.set(pitch,yaw,0,'YXZ')
  target=null;positionUpdate=nextShadow=0
 })
-window.dispatchEvent(new CustomEvent('office-ready',{detail:{projects:{people:peopleUI,tools:toolsUI},all:taskBoard.all,results(){if(!maskDisplays)managerUI.open('deliveries')},open(fresh){if(fresh)taskBoard.select();openPanel(true)}}}))
+window.dispatchEvent(new CustomEvent('office-ready',{detail:{projects:{people:peopleUI,tools:toolsUI},all:taskBoard.all,canSteer:taskBoard.canSteer,canStop:taskBoard.canStop,results(){if(!maskDisplays)managerUI.open('deliveries')},open(fresh){if(fresh)taskBoard.select();openPanel(true)}}}))
 // A dossier is scoped to a project identity, never a seat number.
 function createReview(){
  const dialog=$('#review'),playback=$('#playback'),wallSelection=new Map(),pins=new Map()
@@ -7688,5 +7810,26 @@ function createReview(){
  })()
  }
  }
- return {walls,inspect,play,sync,afterFrame,keydown,binding,pin}
+ async function exhibit(){
+  await Promise.all([storage,discover()])
+  const result=[]
+  for(const p of gameProjects().values()){
+   const entries=catalog(p.key)
+   const zone=groups.find(g=>g.project.key===p.key)?.zone??2
+   const build=buildsByKey.get(p.key)
+   const shared={name:p.name,key:p.key}
+   if(playable(p.key)){
+    const pic=build?.native&&build.poster?'/native-cover/'+build.ticket:build?.cover?'/build-cover/'+p.key:entries.find(r=>r.url)?.url
+    result.push({...shared,kind:build?.native?'EXE':'Web',pic,title:build?.title||p.name,open:()=>play(zone,p)})
+   }
+   for(const r of entries){
+    result.push({...shared,kind:r.kind||'成果',title:r.name,pic:r.url,body:r.body,stamp:r.stamp,open(){
+     open(p,null,zone)
+     position=Math.max(0,items.indexOf(r));show()
+    }})
+   }
+  }
+  return result.sort((a,b)=>(b.stamp??Infinity)-(a.stamp??Infinity))
+ }
+ return {walls,inspect,play,sync,afterFrame,keydown,binding,pin,exhibit}
 }

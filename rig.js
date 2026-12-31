@@ -2272,11 +2272,21 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  const [{scene:left},{scene:right},takes,shapes,suit]=await (cast||loadCast())
  if(startup)await startup.checkpoint('正在准备员工与动作',24)
  const person=suit||figure(1,true)
- const drawHands=playerHands([left,right],drink,tumbler(),takes)
+ let drawHands
+ const prepareHands=()=>{drawHands=playerHands([left,right],drink,tumbler(),takes)}
+ // The opening view is at rest. Fit the first-person meshes during the GPU
+ // compile, before frame one, without postponing the rest of the cast.
+ if(startup)startup.prepareHands=prepareHands
+ else prepareHands()
 
  let focus
  const reflect=await reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup)
- const library=new Map([...femaleFits,...maleFits].map(id=>[id,figure(id)]))
+ // Build a source rig once, and only when a seat actually requests that fit.
+ const templates=new Map()
+ const library={get(id){
+  if(!templates.has(id))templates.set(id,figure(id))
+  return templates.get(id)
+ }}
  await document.fonts.load('590 178px Manrope')
  const bank={userData:{shapes,ink:uniformPrints(library)}}
  const alex=clone(library.get(7))
@@ -2292,8 +2302,6 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  const leadHip=pos(b.Hips).y
  const legs=deskLegs(alex,b,7,.608-leadHip)
  dressPortrait(alex,bank,7,desks[14].profile,desks.slice(0,14).filter(d=>d.profile.gender==='男').length)
- const fill=new T.DirectionalLight(0xfff1e6,.79)
- fill.position.set(6,6,10);scene.add(fill)
  const habits=workHabits({drink,aim,reachArm,fingers})
  const capacity=startup?startup.count-1:Infinity
  const staff=staffFloor(scene,desks,library,limits,{spots,machines,drink,takes,statusPanel,bank,habits,capacity})

@@ -1,5 +1,5 @@
 import {itemStage} from './work-signals.mjs'
-import {approvals,codexRequest,counters,combine} from './work-records.mjs'
+import {approvals,codexRequest,counters,combine,testEvidence} from './work-records.mjs'
 import {picture} from './conversation.mjs'
 import {randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
@@ -199,6 +199,7 @@ export function office(projects,available,emit,hooks={}){
       commands.set(item.id,false)
      }
      if(done){
+      state.testRuns=testEvidence(state.testRuns,item.command,item.exitCode)
       // Some clients only send a final buffer, others also stream it.
       const extra=commands.get(item.id)?'':item.aggregatedOutput||''
       commands.delete(item.id)
@@ -284,7 +285,7 @@ export function office(projects,available,emit,hooks={}){
    commands.clear();fileReviews.clear()
    message('user',text)
    Object.assign(state,{stage:'work',adjustments:0,changed:[],stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now(),
-    patch:'',terminal:'',display:'',problem:'',endedAt:null,startRevision:ws.revision})
+    patch:'',terminal:'',testRuns:null,display:'',problem:'',endedAt:null,startRevision:ws.revision})
    hooks.begin?.(state,text)
    hooks.tools?.record(state.round===1?'run':source,state,text)
    if(worktree)home.running++

@@ -17,6 +17,7 @@ function status(){
 }
 function render(){
  const list=$('availableTools'),other=$('notFound').querySelector('div')
+ const expanded=new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.tool))
  list.replaceChildren();other.replaceChildren()
  const sessions=office?.all()||[]
  for(const p of data.providers){
@@ -27,8 +28,27 @@ function render(){
   name.textContent=p.name+'  /  '+p.kind
   const found=p.kind==='API'?'已配置':'已找到'
   desc.textContent=(active?found:p.status==='invalid'?'配置无效，检查 '+p.variable:'未找到')+' · '+p.command
-  if(attached.length)desc.textContent+=' · '+attached.length+' 个会话'
-  row.append(name,desc)
+  if(active&&p.kind!=='API')desc.textContent+=' · '+(p.login==='yes'?'已登录':p.login==='no'?'未登录':'登录状态未知')
+  if(active&&p.kind==='API')desc.textContent+=' · 凭据未验证'
+  if(data.activity||attached.length)desc.textContent+=' · '+attached.length+' 个会话'
+  else desc.textContent+=' · 会话发现已关闭'
+  if(attached.length&&office?.canSteer){
+   const send=attached.filter(office.canSteer).length,stop=attached.filter(office.canStop).length
+   desc.textContent+=' · 可发消息 '+send+' · 可中断 '+stop
+   const details=document.createElement('details'),head=document.createElement('summary')
+   head.textContent='会话权限';details.append(head)
+   for(const t of attached){
+    const item=document.createElement('div'),title=document.createElement('bdi')
+    title.translate=false
+    title.textContent=(t.project?.name||'')+' / '+(t.hireName||t.ref||t.provider)+(t.number?' #'+t.number:'')
+    item.append(title,' · '+[office.canSteer(t)?'可发消息':'',office.canStop(t)?'可中断':''].filter(Boolean).join(' / '))
+    if(!office.canSteer(t)&&!office.canStop(t))item.append('暂无可用操作')
+    details.append(item)
+   }
+   details.open=expanded.has(p.name)
+   details.dataset.tool=p.name;row.append(details)
+  }
+  row.prepend(name,desc)
   ;(active||p.status==='invalid'||attached.length?list:other).append(row)
  }
  $('notFound').hidden=!other.children.length

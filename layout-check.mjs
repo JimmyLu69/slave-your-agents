@@ -50,7 +50,7 @@ try{
  await p.waitForSelector('#quickTask:enabled',{timeout:90000})
  await p.waitForSelector('#officeReports .wait')
  await p.waitForSelector('#digestToggle[aria-expanded=false]')
- assert.deepEqual(await p.locator('#guide>button:visible').allInnerTexts().then(rows=>rows.map(r=>r.trim().replace(/^\d+\s*/,''))),['派单','待处理','工作台','项目'])
+ assert.deepEqual(await p.locator('#guide>button:visible').allInnerTexts().then(rows=>rows.map(r=>r.trim().replace(/^\d+\s*(?:项)?/,''))),['派单','待处理','工作台','项目'])
  for(const width of [1280,390]){
   await p.setViewportSize({width,height:width===390?844:800})
   const alert=await p.locator('#officeReports .wait').boundingBox()

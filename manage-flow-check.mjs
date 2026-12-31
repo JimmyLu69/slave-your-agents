@@ -32,6 +32,10 @@ try{
  const [{key:a},{key:b},{key:c},{key:d}]=(await api('snapshot')).projects
  browser=await chromium.launch({channel:process.env.SYA_BROWSER||'msedge'})
  const p=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'reduce'})
+ await p.route('**/manage.js',async route=>{
+  const res=await route.fetch()
+  await route.fulfill({response:res,body:(await res.text())+'\nwindow.testFlows=renderFlows'})
+ })
  const errors=[]
  p.on('pageerror',e=>errors.push(e.message))
  p.setDefaultTimeout(12000)
@@ -220,6 +224,20 @@ try{
  await check(source)
  assert(!await p.locator('#queue>details').evaluate(n=>n.open))
  assert.deepEqual(errors,[])
+ const mixed=await p.evaluate(()=>{
+  const jobs=['approval','error','normal'].map(id=>({id,key:'project',running:true,goal:id,lines:[{id,role:'开发',state:'进行中'}]}))
+  testFlows(jobs,[{id:'approval',status:'等待确认',name:'A'},{id:'error',status:'出错',name:'B'}],()=> 'Demo')
+  const queue=document.querySelector('#queue'),more=queue.querySelector('.otherFlows')
+  const shown=()=>[...queue.querySelectorAll('details details:not([hidden])')].map(n=>n.dataset.flow)
+  const before=shown(),text=queue.textContent
+  more.click()
+  const after=shown()
+  more.click()
+  return [before,after,shown(),text]
+ })
+ assert.deepEqual(mixed.slice(0,3),[['error','approval'],['error','approval','normal'],['error','approval']])
+ for(const label of ['待处理 2','待审批','异常'])assert(mixed[3].includes(label))
+ console.log('PASS 08 approvals and errors first, expand and collapse ordinary work')
  console.log('PASS 16 four concurrent workflow summaries, paused handoffs, live stages, project filter and owner handoff')
 }finally{
  await browser?.close()

@@ -30,3 +30,24 @@ export function viewMotion(){
  }
  return {read,reset}
 }
+
+export function lookSettings(host){
+ const values={normal:1,aim:1,third:1},ranges=[]
+ const menu=document.createElement('details'),head=document.createElement('summary')
+ menu.className='lookSettings';head.textContent='鼠标灵敏度';menu.append(head)
+ for(const [id,label] of [['normal','普通视角'],['aim','开镜'],['third','第三人称']]){
+  const row=document.createElement('label'),n=document.createElement('input'),out=document.createElement('output')
+  n.type='range';n.min=25;n.max=200;n.step=5;n.id='look-'+id
+  const key='officeLook-'+id
+  const refresh=()=>{values[id]=n.valueAsNumber/100;out.value=n.value+'%'}
+  n.value=100
+  try{const v=Number(localStorage.getItem(key));if(v>=25&&v<=200)n.value=v}catch{}
+  n.oninput=()=>{refresh();try{localStorage.setItem(key,n.value)}catch{}}
+  refresh();row.append(label,n,out);menu.append(row);ranges.push(n)
+ }
+ const reset=document.createElement('button')
+ reset.type='button';reset.textContent='恢复默认'
+ reset.onclick=()=>{for(const n of ranges){n.value=100;n.oninput()}}
+ menu.append(reset);host.append(menu)
+ return values
+}

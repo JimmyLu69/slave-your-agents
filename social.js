@@ -108,3 +108,20 @@ export function addresses(tasks,name,words){
  }
  return rows
 }
+
+export function reaction({type,press}){
+ const strength={'冷幽默':.72,'谨慎':1.24,'直脾气':.93,'爱讲道理':.83,'擅长甩锅':1.09}
+ return (strength[type]||1)*(1+Math.min(press,5)*.048)
+}
+// Count distinct shared workflows, including those completed earlier in this
+// office. A delegated round counts once even if a role appears several times.
+export function partners(t,jobs){
+ const totals=new Map()
+ for(const job of jobs){
+  if(job.key!==t.project.key||!job.lines?.some(l=>l.id===t.id))continue
+  for(const id of new Set(job.lines.map(l=>l.id))){
+   if(id&&id!==t.id)totals.set(id,(totals.get(id)||0)+1)
+  }
+ }
+ return [...totals].sort((a,b)=>b[1]-a[1])
+}

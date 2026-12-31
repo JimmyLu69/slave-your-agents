@@ -325,3 +325,10 @@
 @media(pointer:coarse){
   #prCenter :is(button,select,input:not([type=checkbox])){min-height:42px}
 }
+
+#prCenter .prEvidence{font-size:12px;font-weight:600;color:var(--muted)}
+#prCenter .prEvidence[data-verdict=fail]{color:#9d401c}
+@media(max-width:500px){
+ #prCenter .prReviewActions .prReviewDecisions button{flex:auto;padding-inline:8px;font-size:13px}
+ #prCenter .prReviewNav{font-size:12px;gap:5px}
+}

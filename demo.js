@@ -1,18 +1,7 @@
 // Fictional sessions only. This module isn't served by the local office.
-const staffCount=12
-const projects=[{key:'suite-01',name:'Atlas'},{key:'suite-02',name:'Orbit'}]
-const recall=new Map()
-window.addEventListener('demo-recall',e=>recall.set(e.detail,performance.now()+35000))
-export function roster(){
- const tasks=Array.from({length:staffCount},(_,i)=>{
-  const project=projects[i<8?0:1],provider=['Codex','Claude','Antigravity','DeepSeek'][i%4]
-  const num=String(i+1).padStart(2,'0'),id='staff-'+num
-  const working=recall.get(id)>performance.now()||(i+Math.floor(performance.now()/43000))%4!==1
-  return {id,name:provider+' · '+num,manual:true,provider,key:project.key,project:project.name,busy:working,
-   status:working?'工作中':'已完成',title:'',text:'',approvals:[]}
- })
- return {tasks,projects}
-}
+import {staffCount,bindDemo} from './demo-desk.js'
+export {roster} from './demo-desk.js'
+bindDemo()
 const $=id=>document.getElementById(id)
 const intro=$('demoIntro'),bar=$('previewControls'),play=$('demoPlay')
 const meter=$('loadMeter'),label=$('loadStage'),percent=$('loadValue')
@@ -103,6 +92,17 @@ async function take(url){
  pending.delete(url)
  return file
 }
+function selection(scene,camera,{Frustum,Matrix4}){
+ scene.updateMatrixWorld();camera.updateMatrixWorld()
+ const clip=new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+ const visible=[]
+ scene.traverseVisible(o=>{
+  if(!(o.isMesh||o.isPoints||o.isLine||o.isSprite)||!o.layers.test(camera.layers))return
+  if(o.frustumCulled&&!(o.isSprite?clip.intersectsSprite(o):clip.intersectsObject(o)))return
+  visible.push(o)
+ })
+ return {traverse:fn=>visible.forEach(fn),traverseVisible:()=>{}}
+}
 const hour=new Date().getHours()
 const sky=hour<5||hour>=22?'view9':hour<8?'view117':hour<11?'view28':hour<16?'manhattan':hour<18?'view81':hour<20?'view70':'view119'
 for(const [path,length] of Object.entries(sizes)){
@@ -113,24 +113,24 @@ for(const [path,length] of Object.entries(sizes)){
  job.catch(fail)
 }
 window.officeStartup={
+ // Submit common static programs while CPU skinning and animation data are being assembled.
+ prime(renderer,scene,camera,T){
+  const view=camera.clone()
+  view.position.set(5.77,1.58,-7.81);view.rotation.set(.214,1.54,0,'YXZ')
+  const gl=renderer.getContext()
+  if(gl.getExtension('KHR_parallel_shader_compile')){renderer.compile(selection(scene,view,T),view,scene);gl.flush()}
+ },
  count:staffCount,fail,
  async warm(renderer,scene,camera,{Matrix4,Frustum}){
   await this.checkpoint('正在准备光影',33)
   // Match the starting camera and the final room's lights. Compiling the whole
   // scene would also create programs for hidden floors, inventory and mirrors.
-  scene.updateMatrixWorld()
-  camera.updateMatrixWorld()
-  const clip=new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
-  const visible=[]
-  scene.traverseVisible(o=>{
-   if(!(o.isMesh||o.isPoints||o.isLine||o.isSprite)||!o.layers.test(camera.layers))return
-   if(o.frustumCulled&&!(o.isSprite?clip.intersectsSprite(o):clip.intersectsObject(o)))return
-   visible.push(o)
-  })
-  // Pass a non-owning selection: re-parenting the meshes would move the actors.
-  const subset={traverse:fn=>visible.forEach(fn),traverseVisible:()=>{}}
+  const subset=selection(scene,camera,{Frustum,Matrix4})
   const work=renderer.compileAsync(subset,camera,scene)
   const gl=renderer.getContext(),ext=gl.getExtension('KHR_parallel_shader_compile')
+  gl.flush()
+  this.prepareHands()
+  delete this.prepareHands
   const programs=renderer.info.programs.slice()
   const progress=ext&&programs.length?setInterval(()=>{
    const count=programs.reduce((n,p)=>n+Number(gl.getProgramParameter(p.program,ext.COMPLETION_STATUS_KHR)),0)
@@ -172,10 +172,10 @@ window.officeStartup={
  }
 }
 show('正在下载场景和人物')
-const enter=()=>{intro.hidden=true;$('loadStatus').hidden=true}
+const enter=()=>{intro.hidden=true;$('loadStatus').hidden=true;document.body.classList.add('demoPlaying')}
 play.onclick=enter
-$('demoInfo').onclick=()=>{document.exitPointerLock?.();intro.hidden=false}
-window.addEventListener('keydown',e=>{if(!intro.hidden){e.stopImmediatePropagation();if(e.key==='Enter'&&!play.disabled)play.click()}},true)
+$('demoInfo').onclick=()=>{document.exitPointerLock?.();intro.hidden=false;document.body.classList.remove('demoPlaying')}
+window.addEventListener('keydown',e=>{if(!intro.hidden){e.stopImmediatePropagation();if(e.key==='Enter'&&!play.disabled&&!e.target.closest?.('select,button,a'))play.click()}},true)
 for(const type of ['mousedown','pointerdown','click'])window.addEventListener(type,e=>{
  if(!intro.hidden&&!intro.contains(e.target)&&!bar.contains(e.target))e.stopImmediatePropagation()
 },true)

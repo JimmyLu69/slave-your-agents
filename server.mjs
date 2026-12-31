@@ -1,6 +1,6 @@
 import {files,modules,types} from './public-assets.mjs'
 import {conversationImage} from './conversation.mjs'
-import {detect,diagnostics} from './providers.mjs'
+import {detect,diagnostics,loginStatus} from './providers.mjs'
 import {mkdirSync,existsSync} from 'node:fs'
 import {playWall} from './play-wall.mjs'
 import {nativeGames,nativeCover,nativeStatus,startNativeGame,refreshExports} from './native-wall.mjs'
@@ -25,6 +25,12 @@ const cwd=realpathSync(resolve(process.argv.find(a=>a.startsWith('--project='))?
 const fixture=process.argv[1]?.endsWith('fixture.mjs')
 const available=fixture?{Codex:true,Claude:false,Antigravity:false,DeepSeek:process.env.SYA_TEST_SHIFT==='1'}:detect()
 const clients=new Set(),pending=new Map()
+let rescanning,signIn={}
+function probeLogins(){
+ rescanning??=Promise.all(['Codex','Claude'].map(async name=>[name,available[name]?await loginStatus(name):'unknown']))
+  .then(pairs=>{signIn=Object.fromEntries(pairs)}).finally(()=>{rescanning=null})
+ return rescanning
+}
 let timer
 function write(r,data){
  if(!r.destroyed)r.write('data: '+JSON.stringify(data)+'\n\n')
@@ -104,7 +110,7 @@ http.createServer((req,r)=>{
  if(p==='/window'&&req.method==='GET'&&req.headers['sec-fetch-site']==='same-origin')return desk.watch(r)
  function report(){
   r.setHeader('Content-Type','application/json;charset=utf-8')
-  end(200,JSON.stringify({app:'slave-your-agents',node:process.versions.node,platform:process.platform,activity:!fixture&&process.env.SYA_ACTIVITY!=='off',projects:projects.length,providers:diagnostics(available)}))
+  end(200,JSON.stringify({app:'slave-your-agents',node:process.versions.node,platform:process.platform,activity:!fixture&&process.env.SYA_ACTIVITY!=='off',projects:projects.length,providers:diagnostics(available).map(p=>({...p,login:signIn[p.name]||'unknown'}))}))
  }
  if(req.method==='GET'){
   if(p==='/weather/manhattan'){
@@ -237,6 +243,7 @@ http.createServer((req,r)=>{
     for(const key of Object.keys(available))if(!Object.hasOwn(next,key))delete available[key]
     Object.assign(available,next)
     for(const client of clients)write(client,{providers:available})
+    return probeLogins().then(report,report)
    }
    return report()
   }

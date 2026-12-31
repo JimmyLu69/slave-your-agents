@@ -65,3 +65,20 @@ export function codexRequest(method,q,changes){
   !!q.command&&(!q.kind||q.kind==='command')&&!q.networkApprovalContext&&!q.additionalPermissions)
  return {title:file?'文件修改':'运行命令',detail:detail.slice(0,12000),allow}
 }
+
+// Only completed, direct runner invocations count. Never parse a transcript
+// for success: it can contain quoted output or an unrelated exit code.
+export function testEvidence(previous,command,code){
+ let line=String(command||'').trim()
+ // Codex reports the shell invocation on Windows and Unix. Unwrap only a
+ // single quoted command, without evaluating any part of the command line.
+ const shell=line.match(/^(?:"[^"\r\n]*[\\/](?:pwsh|powershell)\.exe"|(?:pwsh|powershell)(?:\.exe)?)\s+(?:-NoProfile\s+)?-Command\s+(['"])([^\r\n]+)\1$/i)
+  ||line.match(/^(?:\/(?:usr\/)?bin\/)?(?:bash|sh|zsh)\s+-l?c\s+(['"])([^\r\n]+)\1$/)
+ if(shell)line=shell[2].trim()
+ if(/[;&|<>\n\r`$]/.test(line))return previous
+ const runner=/^(?:(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:run\s+)?(?:test(?::[\w-]+)?|vitest|jest)|node(?:\.exe)?\s+--test|(?:npx\s+)?(?:vitest|jest|playwright\s+test)|(?:python[\d.]*\s+-m\s+)?(?:pytest|unittest)|go\s+test|cargo\s+test|dotnet\s+test)(?:\s|$)/i
+ if(!runner.test(line)||/(?:--(?:help|version|list|collect-only|dry-run|listTests|passWithNoTests)| -h)(?:\s|$)/i.test(line))return previous
+ const counts={passed:0,failed:0,unknown:0,...previous}
+ counts[!Number.isInteger(code)?'unknown':code===0?'passed':'failed']++
+ return counts
+}

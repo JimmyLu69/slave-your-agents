@@ -210,7 +210,7 @@ function renderFlows(jobs,tasks,label){
  group.dataset.flow='all';group.open=opened.has('all')
  summary.dataset.item='head'
  const ordered=jobs.slice().reverse().sort((a,b)=>Number(b.running)-Number(a.running))
- const items=el('div','')
+ const items=el('div',''),normal=[]
  let blocked=0
  for(const [i,f] of ordered.entries()){
   const lines=f.lines||[]
@@ -220,9 +220,11 @@ function renderFlows(jobs,tasks,label){
   heading.dataset.item=row.dataset.flow
   const pending=lines.filter(l=>!l.endedAt&&l.state!=='已完成')
   const stuck=pending.find(l=>l.state==='等待审批'||seats.has(l.id)&&waiting(seats.get(l.id)))
-  const active=stuck||pending.at(-1)
-  if(f.running&&(stuck||f.paused))blocked++
-  const phase=f.running?(stuck?'待审批':f.cancel?'已停止后续派发':f.paused?'全公司已暂停派单':'进行中'):f.status||'已完成'
+  const problem=pending.find(l=>seats.has(l.id)&&issue(seats.get(l.id)))
+  const active=stuck||problem||pending.at(-1)
+  const needsAction=f.running?(stuck||f.paused||problem):/失败|出错|阻塞/.test(f.status||'')
+  if(needsAction)blocked++
+  const phase=f.running?(stuck?'待审批':problem?labels.issue:f.cancel?'已停止后续派发':f.paused?'全公司已暂停派单':'进行中'):f.status||'已完成'
   const project=el('bdi',label(f.key)||f.project||'')
   goal.translate=project.translate=false
   const status=el('small','')
@@ -239,11 +241,31 @@ function renderFlows(jobs,tasks,label){
    const who=t?button(name(t),()=>{group.open=false;openSession(t.id)}):el('bdi',line.name)
    who.translate=false;who.dataset.item=row.dataset.flow+'-'+index
    const stage=el('span',line.state)
-   if(line===stuck&&f.running)stage.className='warn'
+   if(f.running&&(line===stuck||line===problem)){
+    stage.className='warn'
+    stage.textContent=line===stuck?labels.wait:labels.issue
+   }
    entry.append(el('small',line.role),who,stage)
    row.append(entry)
   }
-  items.append(row)
+  if(needsAction)items.append(row)
+  else normal.push(row)
+ }
+ if(normal.length){
+  const more=button('',()=>{
+   const show=more.getAttribute('aria-expanded')!=='true'
+   queue.dataset.showAll=String(show)
+   expand(show)
+  })
+  more.className='otherFlows'
+  function expand(show){
+   more.setAttribute('aria-expanded',String(show))
+   more.textContent=(show?'收起':'展开')+' · '+normal.length
+   for(const row of normal)row.hidden=!show
+  }
+  if(blocked)items.append(more)
+  expand(!blocked||queue.dataset.showAll==='true')
+  items.append(...normal)
  }
  summary.append(el('strong','协作中心'),el('span','进行中 '+jobs.filter(f=>f.running).length))
  if(blocked)summary.append(el('span','待处理 '+blocked))
@@ -301,6 +323,7 @@ function paint(){
  filterButtons.forEach((b,i)=>{
   const count=filtered.filter(filters[i][1]).length
   if(b.lastChild.textContent!==String(count))b.lastChild.textContent=count
+  b.lastChild.dataset.unit=tr('人')
   // An empty selected filter must remain visible until the user switches away.
   b.hidden=i!==0&&i!==filter&&(!count||i>=2&&i<=4&&distinct<2)
   b.setAttribute('aria-pressed',String(i===filter))
@@ -344,7 +367,7 @@ function paint(){
   groups.get(t.key).push(t)
  }
  const people=$('people')
- const signature=JSON.stringify([list.map(t=>[t.id,t.key,label(t.key),name(t),t.provider,statusText(t),t.title,t.model]),q,filter,key,!!tasks.length])
+ const signature=JSON.stringify([list.map(t=>[t.id,t.key,label(t.key),name(t),t.provider,statusText(t),t.title,t.model,t.approvals?.length]),q,filter,key,!!tasks.length])
  if(people.dataset.sig!==signature){
   const sections=[]
   const focus=people.contains(document.activeElement)?document.activeElement:null
@@ -363,7 +386,7 @@ function paint(){
    section.append(heading)
    for(const entry of entries){
     const b=button('',()=>choose(entry.id,true))
-    const status=el('em',statusText(entry))
+    const status=el('em',statusText(entry)+(entry.approvals?.length>1?' ×'+entry.approvals.length:''))
     status.className=statusClass(entry)
     b.append(badge(entry),el('b',name(entry)),status,el('span',entry.title||entry.model||entry.provider))
     b.dataset.state=kind(entry);b.dataset.id=entry.id;b.title=entry.title||entry.name;section.append(b)

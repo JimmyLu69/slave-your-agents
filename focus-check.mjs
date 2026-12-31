@@ -143,7 +143,7 @@ try{
  await p.click('#fullMode')
  await p.waitForSelector('#state[data-online=true]',{timeout:90000})
  await p.waitForFunction(()=>document.querySelector('#tally').dataset.count==='0 / 3')
- assert.equal(await p.innerText('#attention'),'3 待处理')
+ assert.equal(await p.innerText('#attention'),'3 项待处理')
  await snap('private-office')
  await p.click('#state')
  await p.waitForSelector('#safeRoster[open]')

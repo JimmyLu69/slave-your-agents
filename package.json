@@ -8,6 +8,7 @@
     "build:demo": "npm ci --prefix packaging/web --ignore-scripts --no-audit --no-fund && node web-build.mjs",
     "test:demo": "npm run build:demo && node demo-check.mjs",
     "setup": "node launch.mjs",
+    "test:field": "node field-check.mjs",
     "test:nameplate": "node nameplate-check.mjs",
     "test:flow": "node workbench-flow-check.mjs && node manage-flow-check.mjs && node desk-tools-check.mjs && node interactions-check.mjs",
     "test:dispatch": "node dispatch-check.mjs",

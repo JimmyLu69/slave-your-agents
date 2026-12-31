@@ -141,7 +141,12 @@ function list(){
  }))
  if(!people.length)root.textContent='暂无会话'
 }
-export function showTeam(){
+export function showTeam(id,pending=false){
+ if(publicDemo){
+  document.exitPointerLock?.()
+  window.dispatchEvent(new CustomEvent('demo-open',{detail:{id,pending}}))
+  return
+ }
  const dialog=$('safeRoster')
  if(!dialog||dialog.open)return
  if(document.pointerLockElement)document.exitPointerLock()
@@ -156,7 +161,7 @@ export async function recordingPacket(){
  return res.json()
  }
  people=data.tasks
- if($('safeRoster')?.open)list()
+ if(!publicDemo&&$('safeRoster')?.open)list()
  return {providers:{},flows:[],departures:[],
   tasks:data.tasks.map(t=>({...t,project:{key:t.key,name:t.project,cwd:''},messages:[],log:'',hireName:t.name})),
   workspaces:data.projects.map(p=>({project:{...p,cwd:''},revision:0}))}
@@ -165,10 +170,10 @@ function readOnlyScene(){
  const dialog=node('dialog'),head=node('div'),team=node('section'),btn=node('button','关闭')
  team.id='safeTeam';dialog.id='safeRoster'
  head.append(node('strong','录屏模式 · 只读'),btn);dialog.append(head,team)
- document.body.append(dialog)
+ if(!publicDemo)document.body.append(dialog)
  btn.onclick=()=>dialog.close()
  const route=e=>{
-  e.preventDefault();e.stopImmediatePropagation();showTeam()
+  e.preventDefault();e.stopImmediatePropagation();showTeam(null,!!e.target.closest?.('#attention,#pendingEntry,#openOps'))
  }
  document.addEventListener('click',e=>{
   if(e.target.closest('#openProjects,#state,#pendingEntry,#attention,#openOps'))route(e)

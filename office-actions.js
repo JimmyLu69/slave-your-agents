@@ -1,5 +1,5 @@
 import {tr,ask} from './language.js'
-import {approvalLine,incident,profile} from './social.js'
+import {approvalLine,incident,profile,temperaments,setPersona,partners} from './social.js'
 import {highlight} from './reel.js'
 import {voiceInput} from './voice-input.js'
 import {challenge,readReply,speakReply} from './office-talk.js'
@@ -121,7 +121,11 @@ export function commandMenu(read,scene){
    if(b&&!b.disabled)add('action',tr(text),hint,()=>b.click(),[text,alias,tr(alias)].join(' '))
   }
   control(scene?'quickTask':'add','派单','','新任务')
-  if(scene)control('openOps','待处理')
+  if(scene){
+  control('openOps','待处理')
+  control('rounds','自动巡视')
+  control('exhibit','交付展示厅')
+ }
   control('openProjects','项目',tr('任务看板'),'任务看板')
   const projects=new Map(data.projects.map(p=>[p.key,p.name]))
   for(const t of data.tasks){
@@ -233,6 +237,15 @@ export function employeeMenu(board,prepare,show,scene){
  const more=button('追加任务',()=>{if(compose())message.focus()})
  const stop=button('中断工作',()=>dispatch('stop'))
  const screen=button('查看屏幕',()=>jump(screen,scene.screen))
+ const replay=button('工作回放',()=>jump(replay,scene.replay))
+ const style=el('select');style.id='replyStyle';style.setAttribute('aria-label','性格')
+ for(const type of temperaments)style.add(new Option(type,type))
+ style.onchange=()=>{
+  const t=board.get(id)
+  if(t&&stamp(t)===turn)setPersona(t,style.value)
+ }
+ const trait=el('label','性格','employeeTrait'),peers=original('small','')
+ trait.append(style)
  const assign=button('派单',()=>jump(assign,scene.assign))
  const recall=button('召回',()=>dispatch('recall'))
  recall.title='向此会话发送「继续干活」'
@@ -287,7 +300,7 @@ export function employeeMenu(board,prepare,show,scene){
    if(!document.hidden){
     scene.replying(id)
     gesture=setTimeout(hush,Math.min(15000,1700+result.reply.length*290))
-    if(read.checked)stopSpeech=speakReply(result.reply,()=>{stopSpeech=null;hush()})
+    if(read.checked)stopSpeech=speakReply(result.reply,()=>{stopSpeech=null;hush()},profile(t).type)
    }
    if(document.activeElement===send||document.activeElement===document.body)voice.mic.focus()
   }
@@ -304,7 +317,7 @@ export function employeeMenu(board,prepare,show,scene){
   e.preventDefault()
   if(!e.repeat)voice.hold()
  })
- dialog.append(close,context,name,brief,proof,actions,voice.mic,voice.status,form,note)
+ dialog.append(close,context,name,brief,trait,peers,proof,actions,voice.mic,voice.status,form,note)
  function sync(){
   if(!dialog.open)return
   const t=board.get(id)
@@ -410,14 +423,18 @@ export function employeeMenu(board,prepare,show,scene){
   if(prepare()===false)return
   id=next;turn=stamp(t);owner=board.who(t)||t.hireName||t.provider
   endTalk();spoken=false;message.value='';voice.bind('')
+  style.value=profile(t).type;trait.hidden=!!hold
+  const team=partners(t,board.jobs?.()||[]).filter(([id])=>board.get(id)).slice(0,2)
+  peers.hidden=!team.length||!!hold
+  peers.textContent=tr('协作记录')+' · '+team.map(([id,count])=>(board.who(board.get(id))||board.get(id).provider)+' ×'+count).join(' / ')
   name.textContent=owner;options.lastChild.title=profile(t).type;form.hidden=true;actions.hidden=false;note.textContent=''
   anchor=scene&&point
   dialog.classList.toggle('employeeContext',!!anchor)
   dialog.classList.toggle('talkLive',hold)
-  if(anchor)actions.replaceChildren(view,screen,assign,more,recall,stop)
+  if(anchor)actions.replaceChildren(view,screen,replay,assign,more,recall,stop)
   else{
    dialog.style.left=dialog.style.top=''
-   actions.replaceChildren(view,more,stop)
+   actions.replaceChildren(view,replay,more,stop)
   }
   dialog.showModal();sync();place()
   if(hold&&!voice.mic.disabled)voice.hold()
