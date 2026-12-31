@@ -1,12 +1,16 @@
 # Slave Your Agents
 
-**把本机的 Agent 会话变成一间能走进去的 3D 办公室。** 同一个项目的员工坐在一起。你可以到工位派单、看屏幕、审代码，也可以按住 **T** 语音骂 Agent。勾选「允许顶嘴」，听听它怎么回你。
+[**在线体验 3D 办公室 · Vercel**](https://slave-your-agents-demo.vercel.app/)　·　[下载 v1.9.1 · Windows / macOS](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.9.1)　·　[复制一键安装提示词](#给安装-agent-的提示词)　·　[从源码启动](#启动)
 
-支持 Codex、Claude Code、Antigravity 和 DeepSeek，提供 13 种界面语言。只想看进度、处理审批时，可以切到[纯管理模式](#纯管理与手机遥控)，完全关闭 3D。已有会话可用的操作取决于[原客户端权限](#自动发现与控制权限)。
+**把本机的 Agent 会话变成一间能走进去的 3D 办公室。** 同一个项目的员工坐在一起。走到工位就能看工作进度、派单、审代码，还能[走进他们刚做好的游戏](#让-agent-发布-windows-游戏)。按住 **T** 语音骂 Agent，勾选「允许顶嘴」，听听它怎么回你。
 
-[**直接体验 3D 办公室**](https://slave-your-agents-demo.vercel.app/) · [下载 v1.9.0 · Windows / macOS](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.9.0) · [复制一键安装提示词](#给安装-agent-的提示词) · [从源码启动](#启动) · [把游戏放上墙](#让-agent-发布-windows-游戏)
+**想先逛逛？** 用电脑打开 [slave-your-agents-demo.vercel.app](https://slave-your-agents-demo.vercel.app/)，无需安装或登录。点「进入办公室」后，用 **WASD** 移动，**Tab** 查看 12 位演示员工，**G** 召集或结束会议，**M** 看楼层，**V** 切换视角。网页版不连接你的本机会话。
 
-**网页版**　用电脑打开，点「进入办公室」。WASD 移动，Tab 看 12 位演示员工，G 召集或结束会议，M 看楼层，V 切换视角。网页不连接本机会话。派单、审查、夜班和自动更新请使用本地版。
+**想指挥自己的 Agent？** 安装本地版，接入 Codex、Claude Code、Antigravity 和 DeepSeek。已有会话可用的操作取决于[原客户端权限](#自动发现与控制权限)。支持 13 种界面语言，也可以切到[纯管理模式](#纯管理与手机遥控)，完全关闭 3D。
+
+### v1.9.1 · 网页版更快进场
+
+加载页现在会显示进度和正在准备的内容。首帧画好就能进入，人物的高清贴图随后在后台加载，保留原始模型和最终画质。在同一台电脑上用 Edge 各测三次，从打开网页到进入办公室并调出员工名单，中位耗时从 **19.5 秒降至 9.5 秒**。实际耗时取决于网络和设备。
 
 ### v1.9.0 · 协作与夜班
 
@@ -41,7 +45,7 @@
 
 录音每次最多 30 秒，只在本机识别。发送的文字会进入真实会话，可能产生用量或触发工作。Windows 需要对应语言的本机语音包，其他系统需要支持离线听写的浏览器。没有语音包也能打字。
 
-[查看本次更新](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.9.0) · [派单设置与断点恢复](#派单设置与断点恢复) · [交付和录屏说明](#交付和录屏说明)
+[查看本次更新](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.9.1) · [派单设置与断点恢复](#派单设置与断点恢复) · [交付和录屏说明](#交付和录屏说明)
 
 ### 工位与工作台
 

@@ -22,7 +22,7 @@ for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
         assert not z.testzip()
         root='Slave Your Agents.app/Contents/'
         plist=plistlib.loads(z.read(root+'Info.plist'))
-        assert plist['CFBundleVersion']=='12'
+        assert plist['CFBundleVersion']=='13'
         for name in runtime_files:
             assert z.read(root+'Resources/'+name)==(dist.parent/name).read_bytes(), name
         assert plist['CFBundleShortVersionString']==json.loads(z.read(root+'Resources/package.json'))['version']==version
