@@ -1,3 +1,4 @@
+import {shifts} from './shift.mjs'
 import {awayReport} from './away.mjs'
 import {randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
@@ -36,6 +37,7 @@ export function operations({projects,available,fixture,home=homedir()}){
  const automatic=new Map(),reserved=new Set()
  let manager,notify=()=>{},storageError=false
  const dispatchDesk=createDispatchDesk({projects,home,fixture})
+ const shift=shifts({get,persist,desk:dispatchDesk,spent,available,manager:()=>manager,report:ref=>reports.get(ref)})
  const steps=dependencies({
   desk:dispatchDesk,
   get:id=>manager.get(id),report:ref=>reports.get(ref),over:key=>spent(key).over,
@@ -45,7 +47,7 @@ export function operations({projects,available,fixture,home=homedir()}){
   if(ledgers.has(key)||!(/^[0-9a-f]{20}$/i.test(key)))return
   let old={}
   if(!fixture)try{old=JSON.parse(readFileSync(file(key),'utf8'))}catch(e){if(e.code!=='ENOENT')storageError=true}
-  ledgers.set(key,{prefs:{...defaults,...old.prefs},people:old.people||{},days:old.days||{},alerts:!!old.alerts})
+  ledgers.set(key,{prefs:{...defaults,...old.prefs},people:old.people||{},days:old.days||{},memory:old.memory,events:old.events||[],alerts:!!old.alerts})
  }
  for(const {key} of projects)register(key)
  // Baseline discovered sessions. Only a terminal transition actually observed here counts.
@@ -88,19 +90,22 @@ export function operations({projects,available,fixture,home=homedir()}){
   return data
  }
  function persist(key){
-  if(fixture||storageError)return
+  if(fixture)return true
+  if(storageError)return false
   try{
    mkdirSync(directory,{recursive:true,mode:0o700})
    const tmp=file(key)+'.'+process.pid+'.tmp'
    writeFileSync(tmp,JSON.stringify(ledgers.get(key)),{mode:0o600})
    renameSync(tmp,file(key))
-  }catch{storageError=true}
+   return true
+  }catch{storageError=true;return false}
  }
  function get(key){
   if(!ledgers.has(key))throw Error('项目不可用')
   return ledgers.get(key)
  }
  function begin(t,text){
+  shift.notify(t,'开工')
   turns.set(t.id,{request:text,skill:category(text),usage:{...t.usage},measured:new Set(),seen:new Set()})
   steps.check()
  }
@@ -109,12 +114,13 @@ export function operations({projects,available,fixture,home=homedir()}){
  function measured(t,value){
   const turn=turns.get(t.id)
   if(turn)for(const f of ['total','cost'])if(Number.isFinite(value[f]))turn.measured.add(f)
+  if(turn&&Number.isFinite(value.total))shift.meter(t,Math.max(0,t.usage.total-(turn.usage.total||0)))
  }
  function report(t){
   const turn=turns.get(t.id)
-  if(!turn||!get(t.project.key).alerts)return
+  if(!turn)return
   for(const a of t.approvals||[])if(!turn.seen.has(a.key)){
-   turn.seen.add(a.key);notify(t,'等待审批')
+   turn.seen.add(a.key);shift.notify(t,'等待审批');if(get(t.project.key).alerts)notify(t,'等待审批')
   }
  }
  function finish(t){
@@ -141,7 +147,6 @@ export function operations({projects,available,fixture,home=homedir()}){
   history.unshift({round:t.round,skill:turn.skill,status:t.status,ms:Math.max(0,t.endedAt-t.startedAt),at:t.endedAt,...delta})
   l.people[t.id]={...person,history:history.slice(0,32)}
   for(const old of Object.values(l.people).sort((a,b)=>b.endedAt-a.endedAt).slice(180))delete l.people[old.id]
-  persist(key)
   const ref=t.id+'/'+t.round
   // Keep paths and image references in the bounded in-memory report only.
   // Shared project files are not attributed to a particular employee.
@@ -158,7 +163,9 @@ export function operations({projects,available,fixture,home=homedir()}){
    if(observedReports.size>240)observedReports.delete(observedReports.keys().next().value)
   }else reports.set(ref,result)
   if(reports.size>240)reports.delete(reports.keys().next().value)
-  if(!t.external)steps.complete(result)
+  if(!t.external){steps.complete(result);shift.onFinish(t,result)}
+  else shift.notify(t,t.status)
+  persist(key)
   if(l.alerts&&t.status!=='已停止')notify(t,t.status==='已完成'?'任务完成':'执行出错')
   const done=automatic.get(t.id)
   if(done){automatic.delete(t.id);done(result)}
@@ -320,5 +327,5 @@ export function operations({projects,available,fixture,home=homedir()}){
   throw Error('不支持的派单操作')
  }
  function resume(){manager.drain();steps.check()}
- return {tools,away:(tasks,since,until)=>awayReport(ledgers,tasks,since,until),dispatchDesk,dispatch,resume,begin,measured,report,finish,observe,closed:steps.check,record:review.record,action,snapshot,init(m,alert){manager=m;notify=alert},busy:()=>reserved.size>0||steps.busy()||!!dispatchDesk.preparing}
+ return {shift,tools,away:(tasks,since,until)=>awayReport(ledgers,tasks,since,until),dispatchDesk,dispatch,resume,begin,measured,report,finish,observe,closed:id=>{shift.forget(id);steps.check()},record:review.record,action,snapshot,init(m,alert){manager=m;notify=alert},busy:()=>shift.busy()||reserved.size>0||steps.busy()||!!dispatchDesk.preparing}
 }

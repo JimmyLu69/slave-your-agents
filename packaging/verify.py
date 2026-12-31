@@ -13,16 +13,16 @@ from pathlib import Path
 
 dist=Path(__file__).resolve().parents[1]/'dist'
 version=json.loads((dist.parent/'package.json').read_text(encoding='utf-8'))['version']
-client_files=['attachment.js','desk-tools.js','desk-tools.css','session-state.js','office-actions.js','office-actions.css','office-life.js']
+client_files=['system.js','system.css','index.html','manage.html','manage.css','shift.css','coordination.js','social.js','reel.js','attachment.js','desk-tools.js','desk-tools.css','session-state.js','office-actions.js','office-actions.css','office-life.js']
 client_files+=['dispatch-desk.js','dispatch-desk.css','focus.js','feedback.js','feedback.css','desk-feed.js','dynamics.js']
 client_files+=['broadcast.js','voice-input.js','voice-pcm.js','office-talk.js']
-runtime_files=client_files+['dictation.mjs','dictation.ps1','desk-tools.mjs','dependencies.mjs','dispatch-desk.mjs','away.mjs','feedback.mjs']
+runtime_files=client_files+['updates.mjs','control.mjs','public-assets.mjs','shift.mjs','dictation.mjs','dictation.ps1','desk-tools.mjs','dependencies.mjs','dispatch-desk.mjs','away.mjs','feedback.mjs']
 for arch,cpu in [('arm64',0x0100000c),('x64',0x01000007)]:
     with zipfile.ZipFile(dist/('Slave-Your-Agents-darwin-'+arch+'.zip')) as z:
         assert not z.testzip()
         root='Slave Your Agents.app/Contents/'
         plist=plistlib.loads(z.read(root+'Info.plist'))
-        assert plist['CFBundleVersion']=='11'
+        assert plist['CFBundleVersion']=='12'
         for name in runtime_files:
             assert z.read(root+'Resources/'+name)==(dist.parent/name).read_bytes(), name
         assert plist['CFBundleShortVersionString']==json.loads(z.read(root+'Resources/package.json'))['version']==version
@@ -67,7 +67,8 @@ with tempfile.TemporaryDirectory() as tmp:
             info=json.load(r)
             assert info['app']=='slave-your-agents' and not info['activity']
         for name in client_files+['fonts/latin.woff2','fonts/display.woff2','fonts/hans.woff2','fonts/song.woff2','language.js','locales/en.json','locales/zh-TW.json','locales/ja.json','locales/ko.json','locales/es.json','locales/pt-BR.json','locales/fr.json','locales/de.json','locales/nl.json','locales/pl.json','locales/ar.json','locales/he.json','theme.css','workbench.css','manage.css','projects.js','performance.js','welcome.js','three.module.js','three.core.js','assets/office-wardrobe.bin','manrope.woff2']:
-            with urllib.request.urlopen(url+'/'+name) as r: assert r.read()
+            route={'index.html':'','manage.html':'manage'}.get(name,name)
+            with urllib.request.urlopen(url+'/'+route) as r: assert r.read(), route
         subprocess.run(cmd,cwd=tmp,env=env,creationflags=flags,check=True,timeout=8)
         assert child.poll()==None
         print('PASS Windows setup extraction, offline startup, assets, diagnostics and second launch')

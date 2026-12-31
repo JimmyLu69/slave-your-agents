@@ -73,6 +73,8 @@ try{
  await p.keyboard.press('Enter')
  await p.waitForFunction(()=>Math.abs(qa.cam.position.x-6.75)<.2)
  await command('Maple')
+ // Delayed close from the previous search must not clear the reopened list.
+ await p.dispatchEvent('#commandMenu','close')
  await p.click('#commandList [data-type=project]')
  await p.waitForSelector('#prScope')
  assert.equal(await p.inputValue('#prScope'),b)

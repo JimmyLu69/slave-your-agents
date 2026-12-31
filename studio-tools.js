@@ -1,5 +1,5 @@
 import {rollChair,debrisContact} from './dynamics.js'
-import {recordingMode} from './focus.js'
+import {recordingMode,publicDemo} from './focus.js'
 import {tr,currentLanguage,canvasSans,typographyKey,ask as confirm} from './language.js'
 import {phaseName} from './task-panel.js'
 import * as T from './three.module.js'
@@ -42,6 +42,7 @@ export function vinylDeck({scene,mesh,box,station,keys}){
  gain.disabled=true
  }
  async function command(action='status'){
+ if(publicDemo)return
  if(busy)return
  busy=true;lock(true)
  clearTimeout(refresh)
@@ -849,7 +850,7 @@ export function officeWorld(api){
   weatherInfo.append(credit)
  }
  async function queryWeather(){
-  if(fetching||document.hidden||mode!=='manhattan'||Date.now()<refreshAt)return
+  if(publicDemo||fetching||document.hidden||mode!=='manhattan'||Date.now()<refreshAt)return
   fetching=true;reportWeather()
   try{
    const response=await fetch('/weather/manhattan')

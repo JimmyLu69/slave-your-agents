@@ -439,7 +439,10 @@ export function exchanges({board,staff,lead,drink,camera,blocked}){
    const [a,b]=event.from===board.lead()?[event.to,event.from]:[event.from,event.to]
    const visitor=staff.team.find(m=>m.live===a)
    const host=b===board.lead()?lead:staff.team.find(m=>m.live===b)
-   if(!visitor||!host||[visitor,host].some(m=>m.visiting||m.destination||m.recalled||m.actor.userData.physics))return
+   if(!visitor||!host||[visitor,host].some(m=>m.visiting||m.destination||m.recalled||m.actor.userData.physics)){
+    if(event.dispute&&event.expires>Date.now())queue.push(event)
+    return
+   }
    current={...event,a,b,visitor,host}
    visitor.peer=host;host.peer=visitor;host.actor.userData.hosting=true
    if(host===lead)lead.recall()
@@ -449,7 +452,7 @@ export function exchanges({board,staff,lead,drink,camera,blocked}){
   const e=current,{visitor:v,host:h}=e
   e.age+=dt
   if(pause||e.age>50||v.live!==e.a||(h===lead?board.lead():h.live)!==e.b||
-    !board.connected()||!board.jobs().some(j=>j.id===e.job&&!j.cancel)||
+    !board.connected()||!e.dispute&&!board.jobs().some(j=>j.id===e.job&&!j.cancel)||
     [e.a,e.b].some(id=>available(id)!==e.project||['出错','已停止','等待确认'].includes(board.get(id).status))||
     v.recalled||h.recalled||v.destination||h.destination||v.actor.userData.physics||h.actor.userData.physics)return finish()
   if(h===lead?lead.away:h.phase!=='work')return
@@ -463,7 +466,7 @@ export function exchanges({board,staff,lead,drink,camera,blocked}){
   if(!v.visiting)return finish()
   if(v.phase!=='break'||v.path.length)return
   e.time=(e.time||0)+dt
-  if(e.time>6.5)return finish()
+  if(e.time>(e.dispute?13:6.5))return finish()
   v.actor.userData.peer={at:h.at,age:e.time,standing:true}
   h.actor.userData.peer={at:v.at,age:e.time}
   const view=camera()
@@ -475,11 +478,16 @@ export function exchanges({board,staff,lead,drink,camera,blocked}){
   if(tag.hidden)return
   const width=Math.min(325,innerWidth-24)
   tag.style.transform='translate('+Math.round(T.MathUtils.clamp((1+point.x)*innerWidth/2-width/2,12,innerWidth-width-12))+'px,'+Math.max(64,Math.round((1-point.y)*innerHeight/2)-112)+'px)'
+  if(e.dispute&&e.side!==Math.floor(e.time/3.25)%2){e.side=Math.floor(e.time/3.25)%2;title.textContent=''}
   if(!title.textContent){
    const name=id=>board.who(board.get(id))||board.get(id).hireName||board.get(id).provider
-   title.textContent=name(e.from)+' → '+name(e.to)+' · '+e.role
-   quote.textContent=e.text.replace(/\s+/g,' ').slice(0,96)
+   title.textContent=e.dispute?name(e.side?e.to:e.from)+' · 审查分歧 · F6 裁决':name(e.from)+' → '+name(e.to)+' · '+e.role
+   quote.textContent=(e.side?e.reply:e.text).replace(/\s+/g,' ').slice(0,96)
   }
  }
- return {collect,tick,pending:id=>queue.some(e=>e.from===id||e.to===id),has:id=>!!current&&(current.a===id||current.b===id),get current(){return current}}
+ return {collect,tick,argue(e){queue.unshift({...e,age:0,dispute:true,expires:Date.now()+120000})},
+  resolve(id){
+   for(let k=queue.length-1;k>=0;k--)if(queue[k].dispute&&queue[k].id===id)queue.splice(k,1)
+   if(current?.dispute&&current.id===id)finish()
+  },pending:id=>queue.some(e=>e.from===id||e.to===id),has:id=>!!current&&(current.a===id||current.b===id),get current(){return current}}
 }

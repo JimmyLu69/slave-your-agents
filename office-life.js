@@ -266,8 +266,8 @@ export function deliveryTablet({scene,box,mesh,panel}){
   const done=!recordingMode&&t.status==='已完成'
   const delivery=done&&(!round?.round||!t.round||round.round===t.round)?round:null
   const recent=m=>m.role==='assistant'&&(!t.startedAt||m.at>=t.startedAt)
-  const text=done?(delivery?.answer||t.answer||t.messages?.findLast(m=>recent(m)&&m.text)?.text||delivery?.patch||''):''
-  const image=done&&(delivery?.image||delivery?.sharedImage||t.messages?.findLast(m=>recent(m)&&m.image)?.image)
+  const text=t.notice||(done?(delivery?.answer||t.answer||t.messages?.findLast(m=>recent(m)&&m.text)?.text||delivery?.patch||''):'')
+  const image=done&&!t.notice&&(delivery?.image||delivery?.sharedImage||t.messages?.findLast(m=>recent(m)&&m.image)?.image)
   const url=image?.url||''
   const provider=String(t.provider||'Agent')
   const state=tr(label)

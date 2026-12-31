@@ -158,3 +158,7 @@ body:has(#quickTask:disabled,#workspace[hidden]) #awayDigest #digestNext{display
  #awayDigest #digestToggle,#awayDigest #digestNext,#awayDigest>button{min-height:42px}
  #awayDigest>button{margin-top:0;min-width:42px}
 }
+#checkUpdates.hasRelease::after{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#ff9848;margin-inline-start:4px}
+#sySystem [aria-live=polite] a{margin-inline-end:12px}
+#sySystem [aria-live=polite]:not(:empty){margin:8px 0 16px}
+#sySystem .syRow label[hidden]{display:none}

@@ -1,10 +1,12 @@
 import {tr,currentLanguage,canvasSans,typographyKey} from './language.js'
+import {capture,highlight} from './reel.js'
+import {incident,pressure,approvalLine} from './social.js'
 import {commandMenu,employeeMenu,sceneMemory,hitSafety} from './office-actions.js'
 import {district,avenue,annexX,destinations,exchanges} from './immersion.js'
 import {impactPose} from './dynamics.js'
 import {drawFeed,privateFeed} from './desk-feed.js'
 import {annotate,gameFrame} from './feedback.js'
-import {recordingMode as maskDisplays,showTeam} from './focus.js'
+import {recordingMode as maskDisplays,publicDemo,showTeam} from './focus.js'
 import {frameGovernor,framePacer,hiddenByWall} from './performance.js'
 import {director} from './director.js'
 import {createAtrium} from './atrium.js'
@@ -2796,7 +2798,8 @@ function updateExecutive(){
  const byProject=new Map()
  const sessions=taskBoard?.all()||[]
  const flows=taskBoard?.jobs().filter(j=>j.running)||[]
- const stamp=JSON.stringify([typographyKey(),atrium.level,online,pods.filter(p=>p.active).length,sessions.map(t=>[t.id,t.provider,t.project.key,t.project.name,taskBoard.state(t),t.busy,t.approvals?.length]),flows.map(j=>[j.id,j.lines.length])])
+ const charges=!maskDisplays&&company?.charges()
+ const stamp=JSON.stringify([charges,typographyKey(),atrium.level,online,pods.filter(p=>p.active).length,sessions.map(t=>[t.id,t.provider,t.project.key,t.project.name,taskBoard.state(t),t.busy,t.approvals?.length]),flows.map(j=>[j.id,j.lines.length])])
  if(executive.last===stamp)return
  executive.last=stamp
  for(const task of sessions){
@@ -2822,6 +2825,10 @@ function updateExecutive(){
  text(String(active),52,306,119)
  text('/  '+total,223,303,58,'#a7a7ae',186)
  text(tr(rows.length+' 个项目   ·   '+pods.filter(p=>p.active).length+' 组工位'),57,390,24,'#c7c7cc',353)
+ if(charges){
+  const label=charges.actual==null&&charges.estimate==null?'费用未知':(charges.estimate!=null?'≈':'')+'$'+charges.amount.toFixed(3)
+  text(tr('今日')+'  '+tr(label)+(charges.unknown?'  ·  '+charges.unknown+' '+tr('费用未知'):''),56,437,23,'#d2e3fe',365)
+ }
  if(!rows.length)text(tr(online?'等待本机会话':'工作台未连接'),468,253,42)
  for(const [i,r] of executive.rows.entries()){
  const y=183+60*i
@@ -3896,6 +3903,14 @@ onkeydown=e=>{
     quickEmployee.open(id,null,true)
     return
    }
+   if(e.code==='F6'){
+    e.preventDefault()
+    if(maskDisplays)return say('录屏模式 · 只读')
+    const argument=exchange?.current
+    const targetCase=meeting?.docket||company?.studio.report(drink.reporter)||(argument?.dispute&&{key:argument.project})
+    company?.collaborate(targetCase?'review':'live',targetCase?.key||building.floor())
+    return
+   }
    if(e.code==='F8'){e.preventDefault();company?.show('radio','');return}
    if(e.code==='KeyO'){company?.show('overview',building.floor());return}
    if(e.code==='KeyP'&&drink.action?.type!=='toilet'){company?.show('phone',building.floor());return}
@@ -3919,6 +3934,11 @@ onkeydown=e=>{
  }
  if(e.code==='KeyE'&&!e.repeat&&drawer.hidden&&tour.hidden&&drink.arrival&&drink.reporter){
   e.preventDefault()
+  const complaint=company?.studio.report(drink.reporter)
+  if(complaint){
+   company.studio.resolve(drink.reporter);drink.reporter=null
+   return company.collaborate('review',complaint.key)
+  }
   if(agentWaiting(drink.reporter))$('#openOps').dispatchEvent(new CustomEvent('approval',{detail:drink.reporter}))
   else managerUI.report(drink.reporter)
   return
@@ -4330,6 +4350,31 @@ function tickMeeting(ms){
  }
  if(meeting.room)return
  const items=meeting.ids.map(id=>taskBoard.get(id)).filter(Boolean)
+ if(meeting.docket){
+  const j=meeting.docket
+  const views=[j.evidence,...j.members.map(m=>{
+   const t=taskBoard.get(m.id)
+   return (t?.round===1&&(t.answer||t.stream))||m.summary||t?.status||m.status
+  })]
+  const page=Math.floor((ms-meeting.start)/5200)%views.length
+  const stamp='review/'+j.id+'/'+page+'/'+views[page]
+  if(stamp===meeting.stamp)return
+  meeting.stamp=stamp
+  const g=suite.screen.map.image.getContext('2d')
+  g.fillStyle='#181a20';g.fillRect(0,0,1536,432)
+  g.font='600 36px '+canvasSans();g.fillStyle='#d2e3fe'
+  const person=j.members[page-1]
+  g.fillText(person?person.role+'   /   '+person.provider:'代码审查   /   '+j.title.slice(0,58),60,66,1150)
+  g.font='500 27px '+canvasSans();g.fillText('F6   裁决',1320,66)
+  g.font='400 32px '+canvasSans()
+  const lines=String(views[page]||'等待返回').split('\n').flatMap(s=>s.match(/.{1,48}/gu)||[''])
+  lines.slice(0,7).forEach((line,i)=>{
+   g.fillStyle=line.startsWith('+')?'#a6dfbb':line.startsWith('-')?'#f6b5a4':'#f7f6f2'
+   g.fillText(line,60,122+i*43,1416)
+  })
+  suite.screen.map.needsUpdate=true
+  return
+ }
  const working=items.filter(t=>t.busy??t.status==='工作中').length
  const projects=[...new Set(items.map(t=>t.project.name))]
  const roster=[...new Set(items.map(t=>t.provider))].map(provider=>provider+'   × '+items.filter(t=>t.provider===provider).length).join('       /       ')
@@ -4367,7 +4412,7 @@ function leaveMeeting(){
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=!drink.hasLead
  say('散会 · 返回办公室')
 }
-function toggleMeeting(invited,project){
+function toggleMeeting(invited,project,docket){
  if(!(invited instanceof Set))invited=null
  if(atDesk())endAction()
  pendingUse=null;focusMirror(false);openPanel(false);tour.hidden=true
@@ -4376,10 +4421,10 @@ function toggleMeeting(invited,project){
  const here=locationIndex()
  const people=invited||new Set(taskBoard.all().map(t=>t.id))
  const capacity=here===32?4:here===33?8:0
- const room=people.size&&people.size<=capacity&&cam.position.z>1?{capacity,x:routes[here][1]}:null
+ const room=!docket&&people.size&&people.size<=capacity&&cam.position.z>1?{capacity,x:routes[here][1]}:null
  if(!room){suite??=buildSuite();suite.group.visible=true}
  const guests=drink.traffic.invite(people)
- meeting={origin:cam.position.clone(),heading:yaw,tilt:pitch,invited:room?people:invited,project,room,guests,gathering:!!guests.size}
+ meeting={docket,origin:cam.position.clone(),heading:yaw,tilt:pitch,invited:room?people:invited,project,room,guests,gathering:!!guests.size}
  tickMeeting(performance.now())
  resetHeight()
  if(room){cam.position.set(room.x,1.58,1.88);yaw=Math.PI;pitch=-.13}
@@ -4735,8 +4780,10 @@ function employeeLabels(){
  const compact=dist>3.6&&!focus
  const visitTask=m?.visitorTask
  const provider=visitTask?.provider||(m?m.provider:state.provider)
- const label=(r.actor.userData.chief?'主管 · ':'')+(provider||'Agent')
- const width=compact?Math.min(206,79+label.length*10):focus?302:266,height=compact?30:54
+ const owner=visitTask||taskBoard?.get(m?m.live:taskBoard.lead())
+ const collision=!maskDisplays&&owner&&company?.studio.clash(owner.id)
+ const label=(collision?'⚠ ':'')+(r.actor.userData.chief?'主管 · ':'')+(provider||'Agent')
+ const width=compact?Math.min(246,142+label.length*10):focus?302:266,height=compact?30:54
  const left=Math.max(6,Math.min(x-width/2,w-width-6))
  let top=Math.round(y-height)
  if(zoomed&&left<w/2+46&&left+width>w/2-46&&top<h/2+46&&y>h/2-46){
@@ -4749,7 +4796,8 @@ function employeeLabels(){
  placed.push({left,top,right:left+width,bottom:top+height})
  r.draw=true
  const working=visitTask?.busy??(m?m.onDuty:busy)
- const occupying=visitTask||taskBoard?.get(m?m.live:taskBoard.lead())
+ const occupying=owner
+ if(!maskDisplays&&owner)put(r.id,'#'+String(owner.number??owner.id.slice(-4))+' · '+tr(company?.amount(owner)||'费用未知'))
  if(maskDisplays)put(r.id,/^staff-\d+$/.test(occupying?.id)?'#'+occupying.id.slice(6):'')
  const status=occupying?taskBoard.label(occupying):m?m.liveStatus:phaseName(state)
  const task=working?(visitTask?.title||(m?m.liveTitle:drink.leadTitle)||status):status
@@ -4758,7 +4806,7 @@ function employeeLabels(){
  const model=(visitTask?visitTask.model:m?m.liveModel:state.model)||''
  put(r.model,model===label?'':model)
  put(r.project,visitTask?.project.name||m?.project.name||fixed.project)
- put(r.task,tr(r.actor.userData.morale?.label||'')+' · '+(working&&task!==status?tr(status)+' · ':'')+String(task===status?tr(status):task).replace(/\s+/g,' ').slice(0,54))
+ put(r.task,(collision?'文件冲突 · F6　':'')+tr(r.actor.userData.morale?.label||'')+' · '+(working&&task!==status?tr(status)+' · ':'')+String(task===status?tr(status):task).replace(/\s+/g,' ').slice(0,54))
  const style=(compact?'far':focus?'focus':'')+(working?' active':'')+' '+(m?m.behavior:drink.workPhase)
  if(tag.className!==style)tag.className=style
  tag.style.width=width+'px'
@@ -5159,7 +5207,12 @@ async function recallWorker(m){
  if(now-(recalls.get(key)??-Infinity)<1800)return
  for(const [k,at] of recalls)if(now-at>=1800)recalls.delete(k)
  recalls.set(key,now)
+ if(!maskDisplays&&id){incident(taskBoard.get(id),'返回工位',1.6);highlight('员工返回工位')}
  returnToDesk(m)
+ if(publicDemo){
+  window.dispatchEvent(new CustomEvent('demo-recall',{detail:id}))
+  return say(name+' · 已返回工位（体验版）')
+ }
  if(safeHits())return say('防误操作已开启，命中不会发送指令。')
  if(!id)return say(name+' · 没有绑定会话')
  const t=taskBoard.get(id)
@@ -5751,6 +5804,7 @@ function releaseGear(a){
  if(ranged){
  const rifle=id===1
  a.held.ammo--;shotSound(rifle)
+ if(!maskDisplays){incident(null,'枪声',.6);highlight(rifle?'步枪':'手枪')}
  flash.position.copy(ballistics.discharge(a.held.item,rifle));flash.intensity=rifle?1.48:.92
  const strength=1-.28*(drink.ads||0)
  drink.kick=Math.min(1.32,(drink.kick||0)*.59+strength)
@@ -6183,12 +6237,14 @@ function visitors(ms){
    const near=Math.hypot(at.x-eye.x,at.z-eye.z)<1.92
    drink.arrival=(visit.knock||near)&&(m?m.phase==='break'&&!m.path.length:drawRig.reporting)
    if(drink.arrival&&!visit.met){
+    const allegation=company?.studio.report(id)
+    if(allegation)say(allegation.title+' · 按 E 查看依据')
     visit.met=true;visit.until=visit.help&&visit.knock?Infinity:ms+20000
     if(visit.knock){
      visit.actor.userData.knock=ms
      visit.tap=0
     }
-    say((m?.name||drink.leadName||'Alex')+(agentWaiting(id)?' 请求协助 · 按 E 查看':' 已到达 · 按 E 查收交付'))
+    if(!allegation)say((m?.name||drink.leadName||'Alex')+(agentWaiting(id)?' 请求协助 · 按 E 查看':' 已到达 · 按 E 查收交付'))
    }
    if(visit.tap<3&&ms-visit.actor.userData.knock>=420+visit.tap*285){
     effectSound(450,.065,.15,122);visit.tap++
@@ -6219,7 +6275,10 @@ function visitors(ms){
  drink.reporter=id
  drink.knocking=knock?id:null
  visit={id,m,actor:m?.actor||drawRig.actor,knock,help:agentWaiting(id),status:task.status,anchor:eye.clone(),until:ms+60000}
- if(task.status==='已完成')reportPad.offer(visit.actor,task,taskBoard.label(task))
+ const alert=company?.studio.report(id)
+ const proof=approvalLine(task)
+ const notice=alert?.message||(proof?proof+'\n'+task.approvals[0].title:task.status==='出错'?task.problem:'')
+ reportPad.offer(visit.actor,notice?{...task,notice}:task,alert?.title||taskBoard.label(task))
 }
 // Pause only the 3D loop. Events, approvals and server workflows remain live.
 let frameHandle,pausedAt=null
@@ -6361,6 +6420,16 @@ function frame(ms){
  }
 
  const range=m=>Math.hypot(p.x-m.x,p.z-m.dock.z)
+ if(company&&!maskDisplays&&ms>=(drink.nextAttention||0)){
+  drink.nextAttention=ms+140
+  const stress=pressure()/10
+  for(const {actor,m} of currentSeats()){
+   const pt=m?.at||drawRig.at
+   const dist=pt?Math.hypot(pt.x-p.x,pt.z-p.z):Infinity
+   const near=dist<(2.6+stress*2.4)&&!meeting&&!drink.action&&!drink.air
+   actor.userData.bossNear=near&&stress>.08?Math.min(1,stress*(a||b?1.9:1.4)):0
+  }
+ }
  exchange?.tick(dt,meeting||p.x< -100||!!exitShot||!!visit)
  visitors(ms)
  const machine=machines.filter(m=>range(m)<1.84&&p.z<3.93)
@@ -6466,6 +6535,7 @@ function frame(ms){
  showThrow()
  drink.viewingSession=drawer.hidden?drink.replying||'':taskBoard?.selected()||''
  drawRig.render(renderer,cam,t,dt,!!(a||b),!!drink.viewingSession&&drink.viewingSession===taskBoard?.lead(),busy||['wait','error','report'].includes(drink.workPhase))
+ if(!maskDisplays)capture(canvas,ms)
  badges.draw();reviews.afterFrame();building?.update(ms)
  window.officeFrame?.(ms)
 }
@@ -6614,7 +6684,6 @@ taskBoard=taskPanel(data=>{
  busy=state.busy??['工作中','停止中'].includes(state.status)
  if(data.local)applyActivity({local:data.local,agents:data.agents})
  sessionArrivals(data)
- updateExecutive()
  // Appending a task need not change the seating plan or the active provider.
  if(drink.hasLead)paintSeatTag(fixed,state)
  const tally=$('#tally'),count=data.count+' / '+data.total
@@ -6639,6 +6708,7 @@ taskBoard=taskPanel(data=>{
  world?.sync()
  peopleUI?.sync()
  company?.sync()
+ updateExecutive()
  quickEmployee.sync()
  restoreScene(data.snapshot)
  exchange?.collect(data.snapshot)
@@ -6854,6 +6924,11 @@ window.addEventListener('project-trip',e=>{
  if(building.inPrivateOffice()||e.detail!==building.floor())jumpFloor(e.detail)
 })
 company=director(taskBoard,{...building,say,seats:currentSeats,jumpFloor,
+ conference:(ids,j)=>toggleMeeting(new Set(ids),'代码审查',j),
+ argue(e){
+  if(visit&&!visit.help&&!visit.met)visit.until=0
+  exchange.argue(e)
+ },resolve:id=>exchange.resolve(id),
  destinations:destinations.map(([name],i)=>({name,go:()=>routeButtons[32+i].click()})),
  request(id){
   if(drink.reporter===id&&visit?.status===taskBoard.get(id)?.status)return

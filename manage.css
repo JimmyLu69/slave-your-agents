@@ -41,8 +41,8 @@ header .wrap{min-height:76px;padding-inline-end:var(--pad);gap:18px}
 header nav,header button,#openProjects{gap:8px}
 header button{font-size:13px}
 #systemMenu,#cancelCreate,#makeTeam{background:transparent;color:var(--accent)}
-#systemMenu,#local [data-office-brief],#local [data-office-journal]{color:var(--muted);padding-inline:10px;background:transparent}
-#systemMenu:hover,#local [data-office-brief]:hover,#local [data-office-journal]:hover,#cancelCreate:hover,#makeTeam:hover{background:var(--mist)}
+#systemMenu,#checkUpdates,#local [data-office-brief],#local [data-office-journal]{color:var(--muted);padding-inline:10px;background:transparent}
+#systemMenu:hover,#checkUpdates:hover,#local [data-office-brief]:hover,#local [data-office-journal]:hover,#cancelCreate:hover,#makeTeam:hover{background:var(--mist)}
 #connection,em{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font:500 12px/1.4 var(--sans)}
 #connection::before,em::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
 #connection[data-ok=false],em.warn::before{color:var(--amber)}

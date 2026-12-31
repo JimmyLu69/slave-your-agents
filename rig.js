@@ -804,7 +804,15 @@ function deskPose(actor,j,stage,t,dt,cam){
  }
  // Offset the pauses per employee. Keep the hand and keyboard on the same clock.
  p.elapsed=(p.elapsed??(actor.id*13.7%44))+(stage?dt:0)
- const visiting=performance.now()<actor.userData.patrolUntil
+ const alert=stage&&actor.userData.bossNear
+ p.attention=T.MathUtils.damp(p.attention||0,alert||0,alert?8:3,dt)
+ if(stage){
+  j.Spine1.rotateX(-.12*p.attention)
+  j.Neck.rotateX(-.065*p.attention)
+  j.LeftShoulder?.rotateZ(-.034*p.attention)
+  j.RightShoulder?.rotateZ(.034*p.attention)
+ }
+ const visiting=performance.now()<actor.userData.patrolUntil||p.attention>.23
  p.glance=T.MathUtils.damp(p.glance||0,visiting?1:0,6,dt)
  const cycle=p.elapsed%63,rest=!visiting&&stage&&['work','code','reply','test','read'].includes(stage)
  p.stretch=T.MathUtils.damp(p.stretch||0,rest?smooth(cycle,56,57.55)*(1-smooth(cycle,59,60.7)):0,7,dt)
@@ -2241,6 +2249,7 @@ function inspectionFocus(){
  }
 }
 async function localSuit(loader){
+ if(document.documentElement.dataset.officeDemo==='1')return null
  try{
  const r=await fetch('/assets/operator.glb')
  if(!r.ok||r.status===204)return null

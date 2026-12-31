@@ -175,5 +175,5 @@ export function voiceInput(id,text,{before,changed,accepted}={}){
  }
  text.addEventListener('input',()=>{if(!voice.busy)info.textContent=''})
  bind('')
- return {mic,status,bind,clear,hold:()=>voice.start(true),get busy(){return voice.busy}}
+ return {mic,status,bind,clear,close:voice.close,hold:()=>voice.start(true),get busy(){return voice.busy}}
 }

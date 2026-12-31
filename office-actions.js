@@ -1,4 +1,6 @@
 import {tr,ask} from './language.js'
+import {approvalLine,incident,profile} from './social.js'
+import {highlight} from './reel.js'
 import {voiceInput} from './voice-input.js'
 import {challenge,readReply,speakReply} from './office-talk.js'
 const $=id=>document.getElementById(id)
@@ -155,6 +157,7 @@ export function commandMenu(read,scene){
   for(const [event,title] of [['office-brief','上班简报'],['office-journal','操作记录']])
    add('action',tr(title),'',()=>window.dispatchEvent(new Event(event)),title)
   control('systemMenu','性能与系统')
+  control('checkUpdates','检查更新')
   q.value='';q.setAttribute('aria-expanded','true')
   dialog.showModal();filter();q.focus()
  }
@@ -165,7 +168,11 @@ export function commandMenu(read,scene){
   if(e.key==='Enter'){e.preventDefault();choose(cursor)}
   if(e.key==='Escape'){e.preventDefault();dialog.close()}
  }
- dialog.onclose=()=>{cancel();q.setAttribute('aria-expanded','false');available=[];matches=[];list.replaceChildren();q.value=''}
+ // A close event can arrive a frame after the next Ctrl+K has opened the menu.
+ dialog.onclose=()=>{
+  if(dialog.open)return
+  cancel();q.setAttribute('aria-expanded','false');available=[];matches=[];list.replaceChildren();q.value=''
+ }
  $('commandButton').disabled=false
  $('commandButton').onclick=open
  window.addEventListener('keydown',e=>{
@@ -181,6 +188,15 @@ export function employeeMenu(board,prepare,show,scene){
  const name=original('h2',''),context=original('p',''),brief=original('p',''),actions=el('div',null,'employeeActions')
  const close=button('×',()=>dialog.close())
  close.className='employeeClose';close.setAttribute('aria-label','关闭')
+ const proof=el('section','','talkProof')
+ proof.hidden=true
+ const showApproval=button('查看这条审批',()=>{
+  const t=board.get(id)
+  if(!t||stamp(t)!==turn||proof.dataset.request!==t.approvals?.[0]?.key)return sync()
+  dialog.close();$('openOps').dispatchEvent(new CustomEvent('approval',{detail:id}))
+ })
+ const evidence=original('p','')
+ proof.append(evidence,showApproval)
  const form=el('form'),message=el('textarea'),line=el('div'),note=el('output')
  message.placeholder='追加指令或调整方向…';message.maxLength=6000;message.rows=3
  message.setAttribute('aria-label','追加任务')
@@ -264,7 +280,7 @@ export function employeeMenu(board,prepare,show,scene){
   turn=stamp(t)
   if(result&&!answer){
    clearTimeout(timeout)
-   answer=result
+   answer=result;highlight("员工顶嘴")
    bubble.textContent=result.reply;bubble.hidden=false
    counter.hidden=!result.draft
    note.textContent=''
@@ -288,12 +304,18 @@ export function employeeMenu(board,prepare,show,scene){
   e.preventDefault()
   if(!e.repeat)voice.hold()
  })
- dialog.append(close,context,name,brief,actions,voice.mic,voice.status,form,note)
+ dialog.append(close,context,name,brief,proof,actions,voice.mic,voice.status,form,note)
  function sync(){
   if(!dialog.open)return
   const t=board.get(id)
   close.disabled=abort.disabled=sending
   if(!sending)checkReply(t)
+  const reason=approvalLine(t)
+  proof.hidden=!reason||stamp(t)!==turn
+  if(!proof.hidden){
+   proof.dataset.request=t.approvals[0].key
+   evidence.textContent=reason+'\n'+(t.approvals[0].title||'操作授权')
+  }
   const waiting=!!exchange&&!answer
   enabled.disabled=read.disabled=sending||waiting||voice.busy
   message.readOnly=sending||waiting
@@ -340,7 +362,11 @@ export function employeeMenu(board,prepare,show,scene){
     scene.recalled(id)
    }else{
     await board.send(action,id,request?.text??(action==='stop'?'':message.value.trim()))
-    if(action==='steer'&&(spoken||request))scene.recalled(id,true)
+    if(action==='steer'&&(spoken||request)){
+     const employee=board.get(id)
+     if(employee)incident(employee,request?'喊话回怼':'语音喊话',request?1.5:0)
+     scene.recalled(id,true)
+    }
     if(request&&dialog.open){
      resetReply()
      exchange=request
@@ -384,7 +410,7 @@ export function employeeMenu(board,prepare,show,scene){
   if(prepare()===false)return
   id=next;turn=stamp(t);owner=board.who(t)||t.hireName||t.provider
   endTalk();spoken=false;message.value='';voice.bind('')
-  name.textContent=owner;form.hidden=true;actions.hidden=false;note.textContent=''
+  name.textContent=owner;options.lastChild.title=profile(t).type;form.hidden=true;actions.hidden=false;note.textContent=''
   anchor=scene&&point
   dialog.classList.toggle('employeeContext',!!anchor)
   dialog.classList.toggle('talkLive',hold)
@@ -396,7 +422,8 @@ export function employeeMenu(board,prepare,show,scene){
   dialog.showModal();sync();place()
   if(hold&&!voice.mic.disabled)voice.hold()
   else{
-   if(hold)note.textContent='当前连接不支持发消息'
+   if(hold&&proof.hidden)note.textContent='当前连接不支持发消息'
+   if(hold&&!proof.hidden){scene.replying(id);gesture=setTimeout(hush,4200);stopSpeech=speakReply(approvalLine(t),hush)}
    view.focus()
   }
  }}

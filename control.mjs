@@ -120,6 +120,9 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
     if(offline)report.limited=true
     return report
    }
+   case 'shift':
+    if(updates.busy)throw Error('更新中')
+    return ops.shift.action(data)
    case 'projects':{
     const view=await snapshot()
     for(const t of view.tasks)if(!view.projects.some(p=>p.key===t.key))
@@ -145,7 +148,7 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
     return ops.action(data)
    case 'command':return command(data)
    case 'meter':return stats.read((await people()).tasks.map(t=>({name:who(t),id:t.id,pid:manager.pid(t.id)||t.processId,provider:t.provider,busy:t.busy})))
-   case 'status':return {mobile:mobile.status(),tray:ready,windows:process.platform==='win32'&&!fixture}
+   case 'status':return {mobile:mobile.status(),tray:ready,updateMethod:updates.method,windows:process.platform==='win32'&&!fixture}
    case 'tray':
     startTray()
     for(let n=0;n<40&&tray&&!ready;n++)await new Promise(resolve=>setTimeout(resolve,150))
@@ -153,7 +156,7 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
     return {ok:true}
    case 'mobile-on':return mobile.start(data.ip)
    case 'mobile-off':mobile.stop();return mobile.status()
-   case 'version':return updates.check(data.force===true)
+   case 'version':return {...await updates.check(data.force===true),idle:!fixture&&idle()&&!updates.busy}
    case 'update':{
     if(fixture)throw Error('测试服务不执行安装')
     const result=await updates.install(data.tag)

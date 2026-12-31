@@ -45,10 +45,18 @@ export function office(projects,available,emit,hooks={}){
  // project settings and cancellation before allowing the actual first turn.
  async function launch(key,provider,text,hire={}){
   validate(key,provider,text,hire)
-  const worktree=await dispatchDesk?.prepare(key,hire.tree)
+  const worktree=await dispatchDesk?.prepare(key,hire.tree,hire.base)
   if(hire.cancelled?.())throw Error('自动招聘已停止')
-  if(worktree&&[...tasks.values()].some(t=>t.state.worktree?.id===worktree.id))throw Error('该工作树已有会话使用，请先关闭原会话')
-  return create(key,provider,text,{...hire,worktree})
+  const previous=hire.transfer&&tasks.get(hire.transfer)?.state
+  if(previous&&(previous.status!==(hire.handoffStatus||'出错')||previous.busy||previous.successor||previous.project.key!==key||previous.worktree?.id!==worktree?.id))throw Error('原会话已变化')
+  if(worktree&&[...tasks.values()].some(t=>t.state.worktree?.id===worktree.id&&!t.state.successor&&t.state!==previous))throw Error('该工作树已有会话使用，请先关闭原会话')
+  const id=create(key,provider,text,{...hire,worktree})
+  if(previous){
+   previous.successor=id
+   previous.stopOnly=true;previous.canResume=false;previous.canSteer=false
+   emit({task:previous})
+  }
+  return id
  }
  function create(projectKey,provider,text,hire={}){
   validate(projectKey,provider,text,hire)
@@ -258,7 +266,7 @@ export function office(projects,available,emit,hooks={}){
     })
     rpc=link
     await link.initialize()
-    const result=await link.call('thread/start',{cwd,...(model?{model}:{}),ephemeral:true,sandbox:hire.readOnly?'read-only':'workspace-write',approvalPolicy:hire.readOnly?'never':'on-request'})
+    const result=await link.call('thread/start',{cwd,...(model?{model}:{}),ephemeral:true,approvalsReviewer:'user',sandbox:hire.readOnly?'read-only':'workspace-write',approvalPolicy:hire.readOnly?'never':'on-request'})
     if(!running||state.round!==round||rpc!==link)return
     thread=result.thread.id
     if(typeof result.model==='string')state.model=result.model.slice(0,64)
@@ -286,6 +294,7 @@ export function office(projects,available,emit,hooks={}){
    checkpoint()
    publish((round===1?'› ':'\n↳ ')+text+'\n')
    try{dispatchDesk?.verify(worktree)}catch(e){finish('出错',e.message);return}
+   text=hooks.shift?.context(projectKey,text)??text
    if(provider==='Codex'){
     codex(round,text).catch(e=>{
      if(!running||round!==state.round)return
@@ -325,6 +334,7 @@ export function office(projects,available,emit,hooks={}){
   async function control(action,text,round,auto=false){
    if(!['decision','stop','dismiss','close'].includes(action))dispatchDesk?.check()
    if(disposed||state.round!==round)throw Error('会话已切换，请刷新后重试')
+   if(state.successor&&!['dismiss','close'].includes(action))throw Error('已移交备用会话，请在新会话继续工作')
    if(departing)throw Error('正在办理离职')
    if(state.tempJob&&!['decision','stop','close','dismiss'].includes(action))throw Error('临时员工由自动任务管理，请在交付后返工')
    if(action==='dismiss'){
@@ -379,7 +389,7 @@ export function office(projects,available,emit,hooks={}){
    if(!turn)throw Error('正在连接 Codex')
    writing=true
    try{
-    await rpc.call('turn/steer',{threadId:thread,expectedTurnId:turn,input:feedbackInput(id,text)})
+    await rpc.call('turn/steer',{threadId:thread,expectedTurnId:turn,input:feedbackInput(id,hooks.shift?.context(projectKey,text)??text)})
     if(state.round===round){nudge();if(running){checkpointText+='\n'+text;checkpoint()}state.adjustments++;state.current=text.slice(0,100);message('user',text);publish('↳ '+text+'\n')}
    }finally{writing=false}
   }

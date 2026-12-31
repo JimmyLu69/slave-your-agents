@@ -2,6 +2,8 @@ import {recordingMode} from './focus.js'
 import {tr,currentLanguage,ask as confirm,requestText as prompt} from './language.js'
 import {weekRanks,morale,account,daily,dayKey,handover,identity,outputOf,promptOf,ready,signal,totals,version} from './company.js'
 import {labels,stateOrder} from './session-state.js'
+import {coordination} from './coordination.js'
+import {money} from './social.js'
 import {createBroadcast} from './broadcast.js'
 
 const $=id=>document.getElementById(id)
@@ -43,10 +45,11 @@ function saveFile(name,text){
 }
 export function director(board,api){
  const dialog=$('company'),body=$('coBody'),project=$('coProject'),nav=$('coNav'),message=$('coStatus')
- const pages={overview:'今日简报',lead:'部门主管',chain:'协作接力',handoff:'交接与存档',watch:'进度预警',team:'晋升与周榜',finance:'财务与预算',radio:'全员广播',interview:'招聘面试',cctv:'监控室',decor:'自由装修',lift:'楼层目录',gallery:'成果展厅',report:'公司日报',phone:'工作手机'}
+ const pages={studio:'协作与夜班',overview:'今日简报',lead:'部门主管',chain:'协作接力',handoff:'交接与存档',watch:'进度预警',team:'晋升与周榜',finance:'财务与预算',radio:'全员广播',interview:'招聘面试',cctv:'监控室',decor:'自由装修',lift:'楼层目录',gallery:'成果展厅',report:'公司日报',phone:'工作手机'}
  const storage='office-company-v1'
  let book={staff:{},days:{},prefs:{minutes:10},roles:{},chiefs:{},rewards:{},interviews:[]}
  if(!recordingMode)try{Object.assign(book,JSON.parse(localStorage.getItem(storage)||'{}'))}catch{}
+ const studio=coordination(board,{...api,rate:()=>book.prefs.rate})
  const signals=new Map(),fingerprints=new Map(),announced=new Set()
  let page='overview',key='',day=dayKey(),paint=()=>{},clean=()=>{},timer,chosen='',init=false
  const note=s=>message.textContent=s
@@ -122,7 +125,7 @@ export function director(board,api){
   $('coRunning').hidden=!active;$('coRunning').textContent='后台协作 '+active
  }
  function sync(){
-  updateBook();alertCount()
+  updateBook();alertCount();studio.collect()
   for(const seat of api.seats()){
    const t=board.get(seat.id)
    if(t)api.style(seat,t,morale(t),book.chiefs[t.project.key]===t.id)
@@ -662,7 +665,7 @@ export function director(board,api){
   usingLift=next==='lift'&&physical
   clean();clean=paint=()=>{};page=next;note('')
   const ps=projects()
-  const any=!['lead','chain','interview','handoff'].includes(page)
+  const any=!['lead','chain','interview','handoff','studio'].includes(page)
   key=preferred??(init?project.value:api.floor())
   if(!ps.some(p=>p.key===key)){
    const eligible=['lead','chain'].includes(page)&&ps.find(p=>board.all().filter(t=>t.number&&ready(t)&&t.project.key===p.key).length>=2)
@@ -680,12 +683,12 @@ export function director(board,api){
   body.replaceChildren()
   if(!dialog.open){api.prepare();dialog.showModal()}
   nav.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})
-  const actions={overview,lead:pipeline,chain:pipeline,handoff,watch,team,finance,radio,interview,cctv,decor,lift:()=>floors(usingLift),gallery,report:finance,phone}
+  const actions={studio(){const page=studio.paintPage({body,key,dialog,note,action,confirmSend,show});clean=page.close||(()=>{})},overview,lead:pipeline,chain:pipeline,handoff,watch,team,finance,radio,interview,cctv,decor,lift:()=>floors(usingLift),gallery,report:finance,phone}
   actions[page]();paint();body.scrollTop=0
  }
  const sections=[
   ['概览',['overview','watch','radio','phone']],
-  ['协作',['lead','chain','handoff']],
+  ['协作',['studio','lead','chain','handoff']],
   ['空间',['lift','gallery','cctv','decor']],
   ['高级管理',['interview','team','finance','report']]
  ]
@@ -707,5 +710,8 @@ export function director(board,api){
  for(const trigger of document.querySelectorAll('[data-broadcast]'))trigger.onclick=()=>show('radio','')
  $('coOpen').onclick=$('coMenu').onclick=()=>show('overview',api.floor())
  $('coMobile').onclick=()=>show('phone',api.floor())
- return {show,sync,transfer(id){chosen=id;show('handoff',board.get(id)?.project.key)}}
+ return {show,sync,studio,collaborate(tab,key){studio.page(tab);show('studio',key)},
+  charges(){return totals(dayRows('',dayKey()),book.prefs.rate)},
+  amount(t){return money(t?.usage,book.prefs.rate)},
+  transfer(id){chosen=id;show('handoff',board.get(id)?.project.key)}}
 }

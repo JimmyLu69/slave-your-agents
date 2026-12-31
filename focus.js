@@ -3,7 +3,8 @@ import {sessionLabel} from './session-state.js'
 
 // Reinitialise the whole view on a mode switch. This drops scene textures,
 // GPU buffers and cached previews instead of covering live data with a blur.
-export const recordingMode=typeof window!=='undefined'&&location.protocol!=='https:'&&localStorage.officeRecording==='1'
+export const publicDemo=typeof document!=='undefined'&&document.documentElement.dataset.officeDemo==='1'
+export const recordingMode=publicDemo||typeof window!=='undefined'&&location.protocol!=='https:'&&localStorage.officeRecording==='1'
 const $=id=>document.getElementById(id)
 function node(tag,text){
  const n=document.createElement(tag)
@@ -148,9 +149,12 @@ export function showTeam(){
  list();dialog.showModal()
 }
 export async function recordingPacket(){
+ const data=publicDemo?(await import('/demo.js')).roster():await livePacket()
+ async function livePacket(){
  const res=await fetch('/desk/recording',{method:'POST',headers:{'Content-Type':'text/plain'},body:'{}',signal:AbortSignal.timeout(12000)})
  if(!res.ok)throw Error()
- const data=await res.json()
+ return res.json()
+ }
  people=data.tasks
  if($('safeRoster')?.open)list()
  return {providers:{},flows:[],departures:[],
@@ -186,6 +190,12 @@ function readOnlyScene(){
 export function installFocus(scene,api){
  if(scene)simpleGuide()
  const toggle=$('recording')
+ if(publicDemo){
+  document.documentElement.classList.add('recording')
+  toggle.hidden=true
+  if(scene)readOnlyScene()
+  return
+ }
  const reload=()=>{
   document.documentElement.style.visibility='hidden'
   location.reload()

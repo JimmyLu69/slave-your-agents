@@ -1,8 +1,8 @@
-import {recordingMode} from './focus.js'
+import {recordingMode,publicDemo} from './focus.js'
 import {initLanguage} from './language.js'
 await initLanguage()
 if(location.hash==='#office-window')sessionStorage.trayWindow='1'
-if(localStorage.officeMode==='manage')location.replace('/manage')
+if(!publicDemo&&localStorage.officeMode==='manage')location.replace('/manage')
 else{
  if(!recordingMode)await import('/welcome.js')
  const {install}=await import('/system.js')

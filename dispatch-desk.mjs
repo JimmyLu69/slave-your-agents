@@ -38,7 +38,7 @@ async function git(cwd,...args){
 async function repository(p){
  try{
   const root=realpathSync(await git(p.cwd,'rev-parse','--show-toplevel'))
-  if(root!==p.cwd)throw Error()
+  if(root!==p.cwd&&(process.platform!=='win32'||realpathSync.native(root)!==realpathSync.native(p.cwd)))throw Error()
   const base=await git(root,'rev-parse','--verify','HEAD^{commit}')
   if(!/^[a-f0-9]{40,64}$/.test(base))throw Error()
   return base
@@ -135,10 +135,10 @@ export function dispatchDesk({projects,home,fixture}){
     readFileSync(join(proof.meta,'HEAD'),'utf8').trim()!=='ref: refs/heads/'+tree.branch)throw Error()
   }catch{throw Error('原工作树无效')}
  }
- async function prepare(key,existing){
+ async function prepare(key,existing,fixedBase){
   const p=local.get(key)
   if(p?.configError)throw Error('无法读取派单设置')
-  if(!existing&&!p?.isolate)return
+  if(!existing&&!p?.isolate&&!fixedBase)return
   if(!p||existing&&!uuid(existing))throw Error('原工作树无效')
   const revision=p.revision,epoch=stamp
   const id=existing||randomUUID(),path=treePath(p,id),branch='office/'+id
@@ -147,6 +147,7 @@ export function dispatchDesk({projects,home,fixture}){
   preparing++
   try{
    const origin=directoryId(p.cwd),base=await repository(p)
+   if(fixedBase&&base!==fixedBase)throw Error('项目提交已变化，请重新竞标')
    const tree={id,branch,path,base}
    check()
    if(p.revision!==revision||stamp!==epoch)throw Error(stale)
@@ -155,7 +156,7 @@ export function dispatchDesk({projects,home,fixture}){
     if(realpathSync(p.trees)!==resolve(p.trees))throw Error()
     if(!existing)await git(p.cwd,'worktree','add','--no-track','-b',branch,'--',path,base)
     if(realpathSync(path)!==path||await git(path,'symbolic-ref','--short','HEAD')!==branch)throw Error()
-    const common=async cwd=>realpathSync(resolve(cwd,await git(cwd,'rev-parse','--git-common-dir')))
+    const common=async cwd=>realpathSync.native(resolve(cwd,await git(cwd,'rev-parse','--git-common-dir')))
     if(await common(p.cwd)!==await common(path))throw Error()
     if(existing)tree.base=await git(path,'rev-parse','--verify','HEAD^{commit}')
     const meta=realpathSync(await git(path,'rev-parse','--absolute-git-dir'))
@@ -198,6 +199,6 @@ export function dispatchDesk({projects,home,fixture}){
   if(typeof value!=='boolean'||value===paused||stamp!==expected)throw Error(stale)
   paused=value;stamp=randomUUID()
  }
- return {check,get paused(){return paused},get stamp(){return stamp},get preparing(){return preparing},
+ return {check,base:key=>repository(project(key)),get paused(){return paused},get stamp(){return stamp},get preparing(){return preparing},
   view,configure,prepare,verify,remember,forget,recover,toggle}
 }

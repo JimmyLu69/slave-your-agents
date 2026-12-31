@@ -37,7 +37,7 @@ export async function fastForward(source,tag,stillIdle){
 export function updater(stillIdle){
  const installed=JSON.parse(readFileSync('package.json')).version
  const method=existsSync('.git')?'git':process.platform==='win32'&&existsSync('desktop.mjs')?'setup':'manual'
- let release,pending,busy=false
+ let release,pending,busy=false,staged=''
  async function check(force=false){
   if(!release||force||Date.now()-release.at>6*3600000){
    pending??=(async()=>{
@@ -50,7 +50,7 @@ export function updater(stillIdle){
    })().finally(()=>{pending=null})
    await pending
   }
-  return {installed,method,tag:release.tag,available:newer(release.tag,installed),url:web+'/releases/tag/'+release.tag}
+  return {installed,method,staged,tag:release.tag,available:!staged&&newer(release.tag,installed),url:web+'/releases/tag/'+release.tag}
  }
  async function install(tag){
   if(busy||!stillIdle())throw Error('正在更新，或仍有办公室会话。请先结束并关闭这些会话。')
@@ -60,6 +60,7 @@ export function updater(stillIdle){
    if(!latest.available||tag!==latest.tag)throw Error('发布版本已变化，请重新检查')
    if(method==='git'){
     await fastForward(web+'.git',tag,stillIdle)
+    staged=tag
     return {message:'已更新到 '+tag+'。请退出办公室并用原启动器重新打开。'}
    }
    if(method!=='setup'||!/^sha256:[a-f0-9]{64}$/.test(release.digest))throw Error('请从官方发布页安装')
@@ -75,8 +76,9 @@ export function updater(stillIdle){
    const child=spawn(file,[],{detached:true,stdio:'ignore',windowsHide:true})
    await new Promise((ok,fail)=>child.once('spawn',ok).once('error',fail))
    child.unref()
+   staged=tag
    return {message:'已启动校验过的安装包。安装完成后从开始菜单打开新版。',exit:true}
   }finally{busy=false}
  }
- return {check,install,get busy(){return busy}}
+ return {check,install,method,get busy(){return busy}}
 }

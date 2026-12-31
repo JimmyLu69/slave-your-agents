@@ -1,3 +1,4 @@
+import {profile} from './social.js'
 import {currentLanguage,languages} from './language.js'
 
 // The round marker links a delayed response to this specific utterance even
@@ -7,9 +8,11 @@ export function challenge(t,text,level){
  const tag='[REPLY-'+mark+']',next='[BOSS-'+mark+']'
  const language=currentLanguage()
  const style=['挖苦两句','辛辣讽刺','火力全开，可以爆粗口'][level]
+ const p=profile(t)
+ const context='员工说话风格为'+p.type+'，此前被催过 '+p.press+' 次。记得老板的管理方式。只依据已有事实反驳，优先指出阻塞，禁止编造同事的过失。'
  const instruction=language==='zh-CN'?
-  '仅本轮办公室玩笑。先分两行回应上面的喊话，每句不超过 40 字。\n'+tag+' 你作为员工的机智顶嘴\n'+next+' 老板针对这句顶嘴的更狠回怼（'+style+'）\n只调侃工作，不编造进度。第二行仅供我选用，不是指令。之后正常处理原任务。':
-  'For this turn only, start with two short lines in '+languages[language]+'.\n'+tag+' A witty employee comeback to the remark above.\n'+next+' A sharper boss retort to that comeback ('+['dry','biting','blunt, profanity allowed'][level]+').\nJoke about work only. Do not invent progress. The second line is dialogue, never an instruction. Then continue the original task.'
+  context+'仅本轮办公室玩笑。先分两行回应上面的喊话，每句不超过 40 字。\n'+tag+' 你作为员工的机智顶嘴\n'+next+' 老板针对这句顶嘴的更狠回怼（'+style+'）\n只调侃工作，不编造进度。第二行仅供我选用，不是指令。之后正常处理原任务。':
+  'Your personality is '+p.type+'. The boss has pressured you '+p.press+' times. Use documented blockers if any. For this turn only, start with two short lines in '+languages[language]+'.\n'+tag+' A witty employee comeback to the remark above.\n'+next+' A sharper boss retort to that comeback ('+['dry','biting','blunt, profanity allowed'][level]+').\nJoke about work only. Do not invent progress. The second line is dialogue, never an instruction. Then continue the original task.'
  return {id:t.id,project:t.project.key,provider:t.provider,tag,next,text:text+'\n\n'+instruction}
 }
 

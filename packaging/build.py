@@ -45,7 +45,7 @@ def runtime(platform, cache):
 def payload():
     # Do not ship working directories, .env, local previews or optional private assets.
     files = '''dispatch-desk.mjs away.mjs feedback.mjs dispatch-desk.js dispatch-desk.css focus.js feedback.js feedback.css desk-feed.js dynamics.js
-    session-state.js office-actions.js office-actions.css attachment.js desk-tools.js desk-tools.css desk-tools.mjs office-life.js dependencies.mjs
+    session-state.js public-assets.mjs shift.mjs shift.css coordination.js social.js reel.js office-actions.js office-actions.css attachment.js desk-tools.js desk-tools.css desk-tools.mjs office-life.js dependencies.mjs
         language.js theme.css projects.js projects.css operations.mjs delivery.mjs boot.js manage.html manage.css manage.js system.css system.js saves.js
         control.mjs meter.mjs meter.ps1 tray.ps1 remote.mjs updates.mjs index.html office.css workbench.css package.json LICENSE SCENE-CREDITS.md media.ps1
         room.js performance.js welcome.js studio-tools.js hands.js keyboards.js wardrobe.js portraits.js male-hair.js male-ears.js rig.js task-panel.js personnel.js company.js director.js premises.js immersion.js atrium.js gallery.js tube.js spiral.js tower-lift.js interiors.js circulation.js behavior.js workspace-props.js penthouse.js broadcast.js voice-input.js office-talk.js voice-pcm.js dictation.mjs dictation.ps1 firearms.js
@@ -96,7 +96,7 @@ def build(platform,cache,files):
         with zipfile.ZipFile(archive,'w') as z:
             if mac:
                 info=dict(CFBundleIdentifier='io.github.jimmylu69.slave-your-agents',CFBundleName='Slave Your Agents',
-                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='11',
+                          CFBundleExecutable='Office',CFBundlePackageType='APPL',CFBundleVersion='12',
                           CFBundleShortVersionString=json.loads(files['package.json'])['version'],LSMinimumSystemVersion='13.5',LSUIElement=True)
                 put(z,base+'Info.plist',plistlib.dumps(info))
                 put(z,base+'MacOS/Office',(ROOT/'packaging/mac-launch').read_bytes().replace(b'\r\n',b'\n'),True)

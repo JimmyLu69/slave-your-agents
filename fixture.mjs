@@ -39,6 +39,25 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
    if(method!=='turn/steer')complete('completed')
   },180)
  }
+ if(s.startsWith('shift-limit:')){
+  return setTimeout(()=>send({method:'turn/completed',params:{turn:{id:String(current),status:'failed',error:{message:'usage limit reached'}}}}),700)
+ }
+ if(s.includes('只读代码审查')&&s.includes('shift-test.js')){
+  const text=s.includes('正确性与回归')?'[返工] shift-test.js 第 1 行缺少空值检查':'[通过] 未发现性能退化'
+  send({method:'item/completed',params:{item:{type:'agentMessage',text}}})
+  return complete('completed')
+ }
+ if(s.startsWith('shift-file:')){
+  send({method:'item/completed',params:{item:{type:'fileChange',changes:[{path:'shift-test.js',diff:'@@ -1 +1 @@\\n-return 1\\n+return obj.x'}]}}})
+  if(s.startsWith('shift-file:hold'))return
+ }
+ if(s.startsWith('shift-step:')){
+  send({method:'thread/tokenUsage/updated',params:{threadId:'test',tokenUsage:{total:{totalTokens:25}}}})
+  return setTimeout(()=>{
+   send({method:'item/completed',params:{item:{type:'agentMessage',text:'shift step done'}}})
+   complete('completed')
+  },200)
+ }
  if(s.includes('OFFLINE_PIPELINE_')){
   const reply=s.startsWith('你是主管。')?'["OFFLINE_PIPELINE_OK"]':'OFFLINE_PIPELINE_OK'
   return setTimeout(()=>{
@@ -108,4 +127,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{
 `,process.cwd()+'/assets/terrazzo_tilesDiffuse.jpg'],opts)
 }
 syncBuiltinESMExports()
+if(process.env.SYA_TEST_SHIFT==='1'){
+ process.env.DEEPSEEK_API_KEY='fixture'
+ globalThis.fetch=async(url,{body})=>{
+  if(url!=='https://api.deepseek.com/chat/completions')throw Error('Unexpected network request')
+  const content=JSON.parse(body).messages.at(-1).content
+  const text=content.includes('只读代码审查')?'[通过] 未发现性能退化':content
+  return Response.json({choices:[{message:{content:text}}],usage:{total_tokens:11},total_cost_usd:.01})
+ }
+}
 await import('./server.mjs')

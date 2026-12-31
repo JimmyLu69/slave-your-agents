@@ -99,7 +99,7 @@ try{
  await tab('性能与系统')
  await tab('系统与更新')
  if(process.argv.includes('--online')){
-  await tab('检查更新')
+  await desktop.locator('#sySystem').getByRole('button',{name:'检查更新',exact:true}).click()
   await desktop.getByText('当前 v',{exact:false}).waitFor()
  }
  console.log('PASS restore furniture and preferences without leaking project history')
