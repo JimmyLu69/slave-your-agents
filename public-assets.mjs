@@ -8,6 +8,7 @@ for(const file of ['attachment.js','desk-tools.js','desk-tools.css','theme.css',
 files['/manage']=files['/park']='manage.html'
 files['/qr.js']='node_modules/qrcode-generator/dist/qrcode.mjs'
 files['/performance.js']='performance.js'
+files['/view-input.js']='view-input.js'
 files['/welcome.js']='welcome.js'
 files['/wardrobe.js']='wardrobe.js'
 for(const f of ['portrait-man.glb', 'portrait-woman.glb', 'office-profiles.bin', 'driver.jpg', 'office-wardrobe.bin'])files['/assets/'+f]='assets/'+f

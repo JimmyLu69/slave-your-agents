@@ -1,12 +1,16 @@
 # Slave Your Agents
 
-[**在线体验 3D 办公室 · Vercel**](https://slave-your-agents-demo.vercel.app/)　·　[下载 v1.9.1 · Windows / macOS](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.9.1)　·　[复制一键安装提示词](#给安装-agent-的提示词)　·　[从源码启动](#启动)
+[**在线体验 3D 办公室 · Vercel**](https://slave-your-agents-demo.vercel.app/)　·　[下载 v1.9.2 · Windows / macOS](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.9.2)　·　[复制一键安装提示词](#给安装-agent-的提示词)　·　[从源码启动](#启动)
 
 **把本机的 Agent 会话变成一间能走进去的 3D 办公室。** 同一个项目的员工坐在一起。走到工位就能看工作进度、派单、审代码，还能[走进他们刚做好的游戏](#让-agent-发布-windows-游戏)。按住 **T** 语音骂 Agent，勾选「允许顶嘴」，听听它怎么回你。
 
 **想先逛逛？** 用电脑打开 [slave-your-agents-demo.vercel.app](https://slave-your-agents-demo.vercel.app/)，无需安装或登录。点「进入办公室」后，用 **WASD** 移动，**Tab** 查看 12 位演示员工，**G** 召集或结束会议，**M** 看楼层，**V** 切换视角。网页版不连接你的本机会话。
 
 **想指挥自己的 Agent？** 安装本地版，接入 Codex、Claude Code、Antigravity 和 DeepSeek。已有会话可用的操作取决于[原客户端权限](#自动发现与控制权限)。支持 13 种界面语言，也可以切到[纯管理模式](#纯管理与手机遥控)，完全关闭 3D。
+
+### v1.9.2 · 修复鼠标和第三人称视角突然转向
+
+切回窗口、关闭面板或松开拖动按键时，镜头不会再沿用上一次的鼠标位移。第三人称靠近墙面和桌角时，镜头会拉近并抬高，保持你选择的朝向。按 **V** 切换视角，按住中键环视，按 **Esc** 释放鼠标。
 
 ### v1.9.1 · 网页版更快进场
 
@@ -45,7 +49,7 @@
 
 录音每次最多 30 秒，只在本机识别。发送的文字会进入真实会话，可能产生用量或触发工作。Windows 需要对应语言的本机语音包，其他系统需要支持离线听写的浏览器。没有语音包也能打字。
 
-[查看本次更新](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.9.1) · [派单设置与断点恢复](#派单设置与断点恢复) · [交付和录屏说明](#交付和录屏说明)
+[查看本次更新](https://github.com/JimmyLu69/slave-your-agents/releases/tag/v1.9.2) · [派单设置与断点恢复](#派单设置与断点恢复) · [交付和录屏说明](#交付和录屏说明)
 
 ### 工位与工作台
 

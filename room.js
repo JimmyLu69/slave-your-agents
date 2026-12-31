@@ -8,6 +8,7 @@ import {drawFeed,privateFeed} from './desk-feed.js'
 import {annotate,gameFrame} from './feedback.js'
 import {recordingMode as maskDisplays,publicDemo,showTeam} from './focus.js'
 import {frameGovernor,framePacer,hiddenByWall} from './performance.js'
+import {viewMotion} from './view-input.js'
 import {director} from './director.js'
 import {createAtrium} from './atrium.js'
 import {workstationProps} from './workspace-props.js'
@@ -1403,7 +1404,6 @@ function activate(s){
  const a=drink.action={...s,age:0,speed:6,distance:0,stride:0,returnTo:[...cam.position.toArray(),yaw,pitch]}
  keys.clear()
  if(a.type==='executive'){
- freeMouse=false;pressed=aimHeld=false
  document.body.classList.add('atDesk')
  $('#standUp').hidden=false
  a.openOnArrival=!armed
@@ -3732,26 +3732,49 @@ const wakeScene=()=>{
 for(const name of ['pointerdown','pointermove','wheel','keydown','keyup','focus']){
  window.addEventListener(name,wakeScene,{capture:true,passive:true})
 }
-const unlock=()=>{if(document.pointerLockElement===canvas)document.exitPointerLock()}
 const popups=[$('#officeMore'),$('#keysHelp'),$('#deskMore')]
-const uiActive=()=>!!exitShot||!drawer.hidden||popups.some(p=>p.open)||!tour.hidden||drink.stationView||drink.action&&!seatReady()||document.querySelector('dialog[open]')
-let freeMouse=false
-function captureAim(){
- if(!canvas.requestPointerLock){freeMouse=true;return}
- try{canvas.requestPointerLock()?.catch(()=>{freeMouse=true})}catch{freeMouse=true}
+const demoIntro=publicDemo?$('#demoIntro'):null
+const overlayOpen=()=>!!exitShot||!drawer.hidden||popups.some(p=>p.open)||!tour.hidden||demoIntro&&!demoIntro.hidden||document.querySelector('dialog[open]')
+const uiActive=()=>drink.stationView||drink.action&&!seatReady()||overlayOpen()
+const pointerAway=()=>document.hidden||!document.hasFocus()||transit||meeting?.gathering
+const motion=viewMotion()
+let freeMouse=false,locked=false,lockRequest=null
+function unlock(){
+ lockRequest=null;freeMouse=locked=pending=false
+ cancelDrag()
+ if(document.pointerLockElement===canvas)document.exitPointerLock()
 }
-document.addEventListener('pointerlockerror',()=>{freeMouse=true})
-document.addEventListener('pointerlockchange',()=>{
- drag=orbitDrag=false;freeMouse=false
- if(!document.pointerLockElement){keys.clear();pressed=aimHeld=false}
+function fallback(request){
+ // A rejection can arrive after Esc, a dialog, blur, or even a new click.
+ if(lockRequest!==request)return
+ lockRequest=null;motion.reset()
+ freeMouse=!document.pointerLockElement&&!pointerAway()&&!uiActive()
+}
+function captureAim(){
+ if(lockRequest||locked||freeMouse||pointerAway()||uiActive())return
+ const request=lockRequest={}
+ motion.reset()
+ if(!canvas.requestPointerLock)return fallback(request)
+ try{
+  const result=canvas.requestPointerLock()
+  if(result?.catch)result.catch(()=>fallback(request))
+  else request.legacy=true
+ }catch{fallback(request)}
+}
+document.addEventListener('pointerlockerror',()=>{
+ if(lockRequest?.legacy)fallback(lockRequest)
 })
-document.addEventListener('mousemove',e=>{
- if((document.pointerLockElement===canvas||freeMouse&&e.target===canvas)&&!uiActive()&&!drag&&!drink.look){
- const scale=.00235*(1-.52*(drink.ads||0))
- yaw-=e.movementX*scale;pitch=T.MathUtils.clamp(pitch-e.movementY*scale,-1.35,1.35)
+document.addEventListener('pointerlockchange',()=>{
+ motion.reset();drag=freeMouse=false;employeePress=null
+ if(document.pointerLockElement===canvas){
+  if(!(lockRequest||locked)||pointerAway()||uiActive())return unlock()
+  lockRequest=null;locked=true
+ }else{
+  lockRequest=null;locked=false;keys.clear();pressed=pending=aimHeld=false
  }
 })
-let oldAngle=null,orbit=0,elevation=.23,orbitDrag=false
+window.addEventListener('resize',()=>motion.reset())
+let oldAngle=null,orbit=0,elevation=.23
 function focusMirror(enable){
  if(enable){oldAngle=[yaw,pitch];yaw=cam.position.x>17.67?-Math.PI/2:Math.PI/2;pitch=.007}
  else if(oldAngle){[yaw,pitch]=oldAngle;oldAngle=null}
@@ -3834,7 +3857,7 @@ function casePreset(index){
  for(let i=0;i<3;i++)caseBar.querySelectorAll('button')[i].setAttribute('aria-pressed',String(i===index))
 }
 function openCase(d){
- keys.clear();pressed=drag=false
+ unlock();keys.clear()
  const v=drink.stationView={d}
  casePreset(2)
  v.yaw=v.toYaw;v.pitch=v.toPitch;v.zoom=v.fov
@@ -3867,6 +3890,9 @@ canvas.onwheel=e=>{
  e.preventDefault();v.fov=T.MathUtils.clamp(v.fov+Math.sign(e.deltaY)*3,16,58)
 }
 onkeydown=e=>{
+ if(e.key==='Escape'&&(lockRequest||locked||drag)){
+  unlock();keys.clear()
+ }
  if(document.querySelector('.studioDialog[open]'))return
  if(deskDialog.open)return
  if(transit){if(e.code==='Escape'){if(transit.finish)transit.finish();else transit=null}return}
@@ -3888,7 +3914,7 @@ onkeydown=e=>{
  if(!tour.hidden&&tour.contains(e.target)&&e.key!=='Escape'&&(e.target.tagName==='SELECT'||e.key!=='m'&&e.key!=='M'))return
  if($('#vinyl').open)return
  if(e.key==='Escape'&&freeMouse&&!props.carried){
-  freeMouse=false
+  unlock()
   if(!immersive||uiActive())return
  }
  if($('#review').open)return reviews.keydown(e)
@@ -4018,7 +4044,7 @@ onkeydown=e=>{
  }
  if(e.code==='KeyV'&&drawer.hidden&&!$('#viewer').open&&tour.hidden){
  if(!e.repeat){
- focusMirror(false);drink.third=!drink.third;orbit=0;elevation=.23
+ focusMirror(false);drink.third=!drink.third;orbit=0;elevation=.23;drag=false;employeePress=null;motion.reset()
  say(drink.third?'第三人称 · 按住鼠标中键环视':'第一人称')
  }
  return
@@ -4061,22 +4087,32 @@ onkeydown=e=>{
 onkeyup=e=>{keys.delete(e.code);if(e.code==="Space")pressed=false}
 let employeePress=null
 function releaseControls(){
- employeePress=null
+ unlock()
  if(attack?.id===4&&!attack.done)stow()
- finishLook();pressed=pending=false;keys.clear();orbitDrag=drag=aimHeld=false
+ finishLook();keys.clear()
 }
-onblur=releaseControls
+window.addEventListener('blur',releaseControls)
+window.addEventListener('pagehide',releaseControls)
+function beginDrag(e,orbit=false){
+ drag={id:e.pointerId,button:e.button,mask:[1,4,2][e.button],orbit}
+ if(!locked)motion.reset(e)
+}
+function cancelDrag(){
+ employeePress=null;drag=pressed=aimHeld=false;motion.reset()
+}
 canvas.oncontextmenu=e=>e.preventDefault()
 // Pointer events alone miss the second button of a mouse chord.
 canvas.addEventListener('mousedown',e=>{
- if(transit||drink.reload||!drink.gear?.firearm||uiActive())return
+ if(pointerAway()||drink.reload||!drink.gear?.firearm||uiActive())return
  if(e.button===2){
- aimHeld=true;drag=document.pointerLockElement!==canvas&&!freeMouse;orbitDrag=false
+ aimHeld=true
+ if(!locked&&!freeMouse&&!drag)beginDrag(e)
  audioStart();effectSound(1180,.09,.075)
  }else if(e.button===0&&e.buttons&2){attackStart();pressed=true}
 })
 window.addEventListener('mouseup',e=>{
- if(e.button===2){aimHeld=false;drag=false}
+ if(drag&&drag.button===e.button){drag=false;employeePress=null;motion.reset()}
+ if(e.button===2)aimHeld=false
  if(e.button===0)pressed=false
 })
 function capturePointer(e){
@@ -4084,12 +4120,14 @@ function capturePointer(e){
  try{canvas.setPointerCapture(e.pointerId)}catch(err){if(!['InvalidStateError','NotFoundError'].includes(err.name))throw err}
 }
 canvas.onpointerdown=e=>{
+ if(e.isPrimary===false||e.button>2||pointerAway()||overlayOpen())return
  employeePress=null
- if(transit||exitShot)return
+ const mouse=e.pointerType==='mouse'
+ if(!locked)motion.reset(e)
  // Wait for release so dragging to look around still works over an employee.
  if(e.button===2&&!maskDisplays&&!uiActive()&&!drink.gear&&!drink.look&&!drink.kind&&!props.carried){
-  const locked=document.pointerLockElement===canvas||freeMouse
-  const x=locked?innerWidth/2:e.clientX,y=locked?innerHeight/2:e.clientY
+  const centered=locked||freeMouse
+  const x=centered?innerWidth/2:e.clientX,y=centered?innerHeight/2:e.clientY
   const id=badges.pick(x,y)
   if(id)employeePress={x,y,id,pointer:e.pointerId,travel:0}
  }
@@ -4102,12 +4140,13 @@ canvas.onpointerdown=e=>{
    toolsUI.watchDesk(target.screenId);return
   }
  }
- if(e.button===0&&!uiActive()&&!drink.gear&&!drink.look&&document.pointerLockElement!==canvas&&!freeMouse){
+ if(mouse&&e.button===0&&!uiActive()&&!drink.gear&&!drink.look&&!locked){
  captureAim();return
  }
- if(document.pointerLockElement===canvas&&e.button===0&&drink.gear){attackStart();pressed=true;return}
- if(document.pointerLockElement===canvas&&e.button!==1)return
- if(e.button===1&&drink.third)e.preventDefault()
+ if(locked&&e.button===0&&drink.gear){attackStart();pressed=true;return}
+ if(locked&&e.button!==1)return
+ if(freeMouse&&e.button===2){capturePointer(e);return}
+ if(e.button===1)e.preventDefault()
  if(e.button===0&&atDesk()&&!armedSeat()&&drawer.hidden&&!drink.third){
  const r=canvas.getBoundingClientRect(),ray=new T.Raycaster()
  ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},drink.camera||cam)
@@ -4134,38 +4173,63 @@ canvas.onpointerdown=e=>{
  }
  }
  if(e.button===0&&drink.gear){
- if(!freeMouse&&!drink.look&&!uiActive())captureAim()
+ if(mouse&&!freeMouse&&!drink.look&&!uiActive())captureAim()
  else capturePointer(e)
  attackStart();pressed=true;return
  }
- orbitDrag=drink.third&&(e.button===1||!drink.gear&&(e.button===2||!!drink.action||!!drink.kind));capturePointer(e);drag=true}
-canvas.onpointerup=canvas.onpointercancel=e=>{
+ beginDrag(e,drink.third&&(e.button===1||!drink.gear&&(e.button===2||!!drink.action||!!drink.kind)))
+ capturePointer(e)
+}
+canvas.onpointerup=e=>{
+ if(e.isPrimary===false||drag?.id!=null&&drag.id!==e.pointerId)return
  drag=false;pressed=false;aimHeld=false
  const p=employeePress
  employeePress=null
- if(p&&p.pointer===e.pointerId&&e.type==='pointerup'&&e.button===2&&!drink.gear&&!uiActive()&&badges.pick(p.x,p.y)===p.id)quickEmployee.open(p.id,p)
+ if(p&&p.pointer===e.pointerId&&e.button===2&&!drink.gear&&!uiActive()&&badges.pick(p.x,p.y)===p.id)quickEmployee.open(p.id,p)
 }
+canvas.onlostpointercapture=canvas.onpointercancel=e=>{
+ if(e.isPrimary!==false&&(drag?.id==null||drag.id===e.pointerId))cancelDrag()
+}
+canvas.onpointerleave=e=>{
+ if(!locked&&!canvas.hasPointerCapture(e.pointerId))cancelDrag()
+}
+// Consume one event stream. A browser emits both pointermove and mousemove
+// for the same movement, including when a drag ends during pointer lock.
 canvas.onpointermove=e=>{
- if(employeePress&&(employeePress.travel+=Math.hypot(e.movementX,e.movementY))>6)employeePress=null
- if(drink.look&&keys.has('KeyH')&&!e.buttons){
- if(document.pointerLockElement===canvas){drink.look.x=T.MathUtils.clamp(drink.look.x+e.movementX*.004,-.45,.45);drink.look.y=T.MathUtils.clamp(drink.look.y+e.movementY*.004,-.29,.29);return}
- const p=drink.look
- if(p.mx!=null){
- p.x=T.MathUtils.clamp(p.x+(e.clientX-p.mx)*.004,-.45,.45)
- p.y=T.MathUtils.clamp(p.y+(e.clientY-p.my)*.004,-.29,.29)
+ if(e.isPrimary===false||drag?.id!=null&&drag.id!==e.pointerId)return
+ if(drag&&!(e.buttons&drag.mask))return cancelDrag()
+ if(!drag&&!locked&&!freeMouse&&!drink.look)return
+ if(!drag&&(e.buttons&4))return
+ if(pointerAway()||overlayOpen()){
+  if(locked||freeMouse||lockRequest)unlock()
+  return cancelDrag()
  }
- p.mx=e.clientX;p.my=e.clientY
+ if(locked!==(document.pointerLockElement===canvas))return
+ if(locked&&e.pointerType!=='mouse')return
+ const delta=motion.read(e,locked)
+ if(!delta)return
+ const {dx,dy}=delta
+ if(employeePress&&(employeePress.travel+=Math.hypot(dx,dy))>6)employeePress=null
+ if(drink.look&&keys.has('KeyH')&&!e.buttons){
+ const p=drink.look
+ p.x=T.MathUtils.clamp(p.x+dx*.004,-.45,.45)
+ p.y=T.MathUtils.clamp(p.y+dy*.004,-.29,.29)
  return
  }
  if(drag&&drink.stationView){
  const v=drink.stationView
- v.toYaw=T.MathUtils.clamp(v.toYaw-e.movementX*.006,-1.6,.115)
- v.toPitch=T.MathUtils.clamp(v.toPitch+e.movementY*.006,.05,.85)
+ v.toYaw=T.MathUtils.clamp(v.toYaw-dx*.006,-1.6,.115)
+ v.toPitch=T.MathUtils.clamp(v.toPitch+dy*.006,.05,.85)
  for(const b of caseBar.querySelectorAll('[aria-pressed]'))b.setAttribute('aria-pressed','false')
  return
  }
- if(drag&&orbitDrag){orbit-=e.movementX*.007;elevation=T.MathUtils.clamp(elevation+e.movementY*.005,-.12,.72)}
- else if(drag){const scale=.005*(1-.52*(drink.ads||0));yaw-=e.movementX*scale;pitch=T.MathUtils.clamp(pitch-e.movementY*scale,-1.35,1.35)}}
+ if(drag?.orbit){
+  orbit-=dx*.007;elevation=T.MathUtils.clamp(elevation+dy*.005,-.12,.72)
+ }else if(!drink.look&&!drink.stationView&&(!drink.action||seatReady())){
+  const scale=(drag ? .005 : .00235)*(1-.52*(drink.ads||0))
+  yaw-=dx*scale;pitch=T.MathUtils.clamp(pitch-dy*scale,-1.35,1.35)
+ }
+}
 // Side bays have clear approach lanes between the pedestal, chair and desk leg.
 function lane(l,x,z){
  const across=(x-l.x)*l.d,front=(z-l.z)*l.d
@@ -5108,10 +5172,10 @@ for(const btn of document.querySelectorAll('[data-trip]'))btn.onclick=()=>{
 $('#note').textContent=''
 // The interaction camera stays at eye level. The chase camera only affects the render.
 const chase=cam.clone(),aimPoint=new T.Vector3(),eyeOffset=new T.Vector3()
-let lastMode='',lastAngle=0
+let lastMode='',chaseReach=Infinity
 // Fit the angled side panels without shifting the seated skeleton or hand IK.
 const deskCam=new T.PerspectiveCamera()
-function thirdView(){
+function thirdView(dt){
  if(!drink.third){
   lastMode=''
   if(!atDesk()||armedSeat())return null
@@ -5123,7 +5187,7 @@ function thirdView(){
   return deskCam
  }
  const mode=drink.action?.type||(drink.kind?'drink':'free')
- if(mode!==lastMode){orbit=0;lastMode=mode}
+ if(mode!==lastMode){orbit=0;lastMode=mode;chaseReach=Infinity}
  if(drink.crawl>.5&&bayForView()){
  const l=bayForView()
  chase.aspect=cam.aspect;chase.fov=65;chase.updateProjectionMatrix()
@@ -5148,9 +5212,9 @@ function thirdView(){
  // the camera swings behind the display on the way around the chair.
  const boom=armed?Math.max(elevation,.36+.054*seatZoom,atDesk()?-.43*Math.cos(base):0):elevation
  const desired=2.47-.54*attention-1.28*seatZoom,cos=Math.cos(boom)
- // Test the boom against walls and furniture. In tight corners try a clear side.
- function clearance(angle){
- const dx=Math.sin(angle)*cos,dz=Math.cos(angle)*cos
+ // Preserve the chosen heading. Switching between clear sides of the player
+ // made a one-pixel movement at an obstacle reverse the camera.
+ const ax=Math.sin(base),az=Math.cos(base),dx=ax*cos,dz=az*cos,dy=Math.sin(boom)
  let far=desired
  for(const [x,z,w,d,top=1.45] of insidePH(aimPoint.x)?skyOffice.walls:aimPoint.x< -100?annex.walls:limits){
  if(top<aimPoint.y-.05)continue
@@ -5160,28 +5224,34 @@ function thirdView(){
  const sx=dx||1e-9,sz=dz||1e-9
  const u=-ox/sx,v=-oz/sz,du=wx/Math.abs(sx),dv=wz/Math.abs(sz)
  const near=Math.max(0,u-du,v-dv)
- if(near<far&&near<Math.min(u+du,v+dv)&&aimPoint.y+near*Math.sin(boom)<top+.1)far=near
+ if(near>=far||Math.min(u+du,v+dv)<0)continue
+ // Start pulling in just before grazing a corner or the lip of a desk.
+ const gap=Math.max(Math.abs(ox+dx*near)-wx,Math.abs(oz+dz*near)-wz,aimPoint.y+near*dy-top-.1)
+ if(gap<.22)far=Math.min(far,near+(desired-near)*T.MathUtils.smoothstep(gap,0,.22))
  }
- if(aimPoint.x< -100)return far
- for(const [dir,room] of [[dx,(aimPoint.z<.72?24.69:20.69)-aimPoint.x],[-dx,(aimPoint.z<.72?24.69:20.69)+aimPoint.x],[dz,12.7-aimPoint.z],[-dz,20.72+aimPoint.z]])if(dir>0)far=Math.min(far,room/dir)
- return far
+ if(aimPoint.x>=-100){
+  const suiteView=meeting&&aimPoint.x>35
+  const half=suiteView?7.7:aimPoint.z<.72?24.69:20.69
+  const x=aimPoint.x-(suiteView?suiteX:0)
+  const back=suiteView?suite.back.position.z+.21:-20.72,front=suiteView?6.16:12.7
+  if(dx)far=Math.min(far,((dx>0?half:-half)-x)/dx)
+  if(dz)far=Math.min(far,((dz>0?front:back)-aimPoint.z)/dz)
  }
- let angle=base,distance=clearance(base)
- if(distance<1.82){
- let score=distance
- for(const delta of [.38,-.38,.77,-.77,1.2,-1.2,1.65,-1.65,2.15,-2.15,2.71,-2.71,Math.PI]){
- const d=clearance(base+delta),v=d-.21*Math.abs(delta)-(Math.abs(lastAngle-delta)>.2?.09:0)
- if(v>score){score=v;distance=d;angle=base+delta}
- }
- }
- lastAngle=angle-base
- distance=Math.max(.52,distance-.04)
+ const safe=Math.max(.09,far-.055)
+ // Contract before the wall, then ease back out without delaying mouse input.
+ chaseReach=chaseReach>safe?safe:T.MathUtils.damp(chaseReach,safe,8,dt)
+ const close=1-T.MathUtils.smoothstep(chaseReach,.20,1.55)
  chase.aspect=cam.aspect
- chase.fov=Math.min(104,Math.max(54,2*Math.atan(1.19/distance)*180/Math.PI))
+ chase.fov=Math.min(94,Math.max(54,2*Math.atan(1.19/chaseReach)*180/Math.PI))
  chase.fov-=10*seatZoom
  chase.updateProjectionMatrix()
- eyeOffset.set(Math.sin(angle)*cos,Math.sin(boom),Math.cos(angle)*cos)
- chase.position.copy(aimPoint).addScaledVector(eyeOffset,distance)
+ eyeOffset.set(dx,dy,dz)
+ chase.position.copy(aimPoint).addScaledVector(eyeOffset,chaseReach)
+ // Look forward over the shoulder instead of pushing the eye into the head.
+ if(close){
+  chase.position.y+=close*1.18
+  aimPoint.x-=ax*close;aimPoint.z-=az*close;aimPoint.y+=.55*close
+ }
  if(armed){
  const goal=cam.getWorldDirection(eyeOffset).multiplyScalar(4).add(cam.position)
  aimPoint.lerp(goal,.14+.86*seatZoom)
@@ -6156,7 +6226,7 @@ function chooseDesk(style,reset=false){
 }
 function openDeskStyles(){
  if(uiActive()||transit||drink.attack||drink.reload)return
- keys.clear();pressed=drag=aimHeld=freeMouse=false;unlock()
+ keys.clear();unlock()
  const distance=d=>Math.hypot(d.x-cam.position.x,d.z-cam.position.z)
  const d=target?.employee?.reserved||(target?.name==='Alex'?fixed:null)||target?.desk||caseDesk||desks.reduce((a,b)=>distance(a)<distance(b)?a:b)
  const deskId=d=>d.occupant?.profile.id??(d.real?14:d.index+60)
@@ -6293,11 +6363,12 @@ function visitors(ms){
 let frameHandle,pausedAt=null,firstView=startup?'roster':''
 function syncRendering(){
  const paused=document.hidden||companyDialog.open&&!['cctv','phone','decor'].includes(companyDialog.dataset.page)
+ if(document.hidden)releaseControls()
+ else if(companyDialog.open&&(locked||lockRequest||drag||freeMouse))unlock()
  if(paused===(pausedAt!==null))return
  const now=performance.now()
  if(paused){
   pausedAt=now;cancelAnimationFrame(frameHandle)
-  if(document.hidden)releaseControls()
   return
  }
  if(visit)visit.until+=now-pausedAt
@@ -6322,7 +6393,8 @@ function frame(ms){
   }
  }
  tickMeeting(ms)
- if((document.pointerLockElement===canvas||freeMouse)&&uiActive()){unlock();freeMouse=false;pressed=aimHeld=false}
+ if((locked||lockRequest||freeMouse)&&(uiActive()||pointerAway()))unlock()
+ if(drag&&(reading||overlayOpen()))cancelDrag()
  if(deskDialog.open){last=ms;previewDesk();return}
  if(transit){
   const elapsed=Math.max(0,Math.min((ms-last)/1000,.05))
@@ -6516,7 +6588,7 @@ function frame(ms){
  }
  drink.inspect=keys.has('KeyH')&&!drink.third
  updateSight(dt)
- drink.camera=gatheringCamera()||departureCamera()||(drink.stationView?caseCamera(dt):drink.scopeView?null:thirdView())
+ drink.camera=gatheringCamera()||departureCamera()||(drink.stationView?caseCamera(dt):drink.scopeView?null:thirdView(dt))
  drink.departureView=drink.camera===exitCam||!!meeting?.gathering
  if(meeting?.gathering){
   $('#prompt').hidden=true;reticle.hidden=true
@@ -6755,11 +6827,11 @@ exchange=exchanges({board:taskBoard,staff,lead:drawRig,drink,camera:()=>drink.ca
 const toolsUI=projectTools(taskBoard,{
  binding:reviews.binding,
  showSession(id){openPanel(true);taskBoard.select(id)},
- prepare(){keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ prepare(){keys.clear();unlock()},
  gather(ids,project){toggleMeeting(new Set(ids),project)}
 })
 const managerUI=management(taskBoard,toolsUI,{
- prepare(){keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ prepare(){keys.clear();unlock()},
  showSession(id){openPanel(true);taskBoard.select(id)},
  dismiss(id){
   drink.reportQueue=drink.reportQueue.filter(item=>item!==id)
@@ -6862,7 +6934,7 @@ function departureCamera(){
  return exitCam
 }
 peopleUI=personnel(taskBoard,{
- prepare(){closeMenus();keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ prepare(){closeMenus();keys.clear();unlock()},
  show(id){openPanel(true);taskBoard.select(id)},
  visit:visitWorker,transfer(id){company.transfer(id)},
  follow(id){
@@ -6875,7 +6947,7 @@ peopleUI=personnel(taskBoard,{
 })
 world=officeWorld({
  scene,desks,chair,limits,board:taskBoard,screen:executive.dashboard,toolsUI,managerUI,say,
- prepare(){keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ prepare(){keys.clear();unlock()},
  meeting:()=>!!meeting,toggle:()=>toggleMeeting(),
  weather(level,cloud){weatherLevel=level;cloudLevel=cloud},
  street:()=>rhythm.street,
@@ -6974,14 +7046,13 @@ company=director(taskBoard,{...building,say,seats:currentSeats,jumpFloor,
    replacePanel(d.nameplate,printSign(chief?'主管 · '+name:name,.279,.084,true))
   }
  },
- prepare(){closeMenus();keys.clear();unlock();freeMouse=drag=pressed=aimHeld=false},
+ prepare(){closeMenus();keys.clear();unlock()},
  show(id){openPanel(true);taskBoard.select(id)},recruit:peopleUI.recruit,
  binding:reviews.binding,play:reviews.play,pin:reviews.pin})
 $('#quickTask').disabled=maskDisplays
 function releaseForMenu(){
  if(transit||exitShot||drink.stationView||props.carried||drink.air||drink.crawl||drink.stairs)return false
- closeMenus();releaseControls();unlock()
- freeMouse=false
+ closeMenus();releaseControls()
 }
 window.addEventListener('office-cards',()=>queueMicrotask(updateExecutive))
 window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')queueMicrotask(updateExecutive)})
@@ -7369,7 +7440,7 @@ function createReview(){
  if(entering||playback.open)return
  const previous=selected||wallProject(i),wasGame=playable(previous.key),fromReview=dialog.open
  entering=true
- keys.clear();unlock();freeMouse=drag=pressed=aimHeld=pending=false
+ keys.clear();unlock()
  const ok=await discover()
  entering=false
  if(fromReview&&(!dialog.open||current.key!==previous.key))return
