@@ -1,7 +1,7 @@
 {
   "name": "slave-your-agents",
-  "version": "1.9.2",
-  "description": "在 3D 办公室指挥 Codex、Claude Code、Antigravity 和 DeepSeek。走到工位派单、看进度、审代码，按 T 语音骂 Agent，它还能顶嘴。在线体验免安装，本地版支持 Windows 和 macOS。Try the 3D office in your browser. Manage real agents locally. 13 languages.",
+  "version": "1.10.0",
+  "description": "走进 3D 办公室，指挥本机的 Codex、Claude Code、Antigravity 和 DeepSeek。按项目派单，自动巡视工位，回放代码改动，验收前让 Agent 补测。按 T 语音骂 Agent，它还能顶嘴。Manage local coding agents in a 3D office. Play the demo on desktop or mobile. Windows, macOS · 13 languages.",
   "homepage": "https://slave-your-agents-demo.vercel.app/",
   "scripts": {
     "start": "node server.mjs",
