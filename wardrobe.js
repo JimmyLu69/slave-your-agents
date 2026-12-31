@@ -5,8 +5,8 @@ import * as T from './three.module.js'
 let wardrobe
 const colors=[0xe1ab8b,0xf4c7a9,0xe6b090,0xeac3a5,0xe8b596,0xf2c3a7]
 export const skinTone=id=>new T.Color(colors[id%colors.length])
-export async function loadWardrobe(){
- const r=await fetch('/assets/office-wardrobe.bin')
+export async function loadWardrobe(request=fetch){
+ const r=await request('/assets/office-wardrobe.bin')
  if(!r.ok)throw Error('office wardrobe '+r.status)
  wardrobe=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json()
 }

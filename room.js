@@ -25,8 +25,12 @@ import {pitMark,finishModel,createBallistics,positionMagazine,dressGear} from '.
 import {makeKeyboard} from './keyboards.js'
 import {weight} from './hands.js'
 import {Reflector} from './Reflector.js'
-import {furnish,tumbler} from './rig.js'
+import {furnish,tumbler,loadCast} from './rig.js'
 import * as T from './three.module.js'
+const startup=publicDemo?window.officeStartup:null
+let initialCast=startup?loadCast(startup):null
+// Loading can fail before the scene reaches furnish(). Retain the rejection for that await.
+initialCast?.catch(()=>{})
 const $=s=>document.querySelector(s),scene=new T.Scene(),cam=new T.PerspectiveCamera(66,1,.04,100),renderer=new T.WebGLRenderer({antialias:true})
 document.body.append(renderer.domElement)
 let immersive=localStorage.officeImmersive==='1'
@@ -137,11 +141,12 @@ icon.toBlob(blob=>{
  document.head.append(link)
 })
 const tex=new T.TextureLoader()
+const sceneTexture=path=>startup?startup.texture(tex,path):tex.loadAsync(path)
 // Local clock hours, photograph, horizon and horizontal field of view in radians.
 const views=[[0,9,.49,1.79],[5,117,.49,1.89],[8,28,.53,1.73],[11,52,.492,2.88],[16,81,.45,1.94],[18,70,.54,2.94],[20,119,.49,1.78],[22,9,.49,1.79]]
 const currentView=(now=new Date())=>views.findLast(([hour])=>now.getHours()>=hour)
 async function cityPhoto([,id]){
- const photo=await tex.loadAsync('/assets/'+(id===52?'manhattan':'view'+id)+'.jpg')
+ const photo=await sceneTexture('/assets/'+(id===52?'manhattan':'view'+id)+'.jpg')
  photo.colorSpace=T.SRGBColorSpace
  photo.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
  return photo
@@ -275,13 +280,14 @@ function label(text,x,y,z,w,h,flip=false){
  return m
 }
 async function finish(name,x,y,roughness){
- const [map,normalMap]=await Promise.all(['Diffuse','nor_gl'].map(k=>tex.loadAsync('/assets/'+name+k+'.jpg')))
+ const [map,normalMap]=await Promise.all(['Diffuse','nor_gl'].map(k=>sceneTexture('/assets/'+name+k+'.jpg')))
  for(const t of [map,normalMap]){
  t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(x,y);t.anisotropy=4
  }
  map.colorSpace=T.SRGBColorSpace
  return new T.MeshStandardMaterial({map,normalMap,normalScale:new T.Vector2(.29,.29),roughness})
 }
+startup?.step('正在准备室内材质',10)
 const [timberMat,stone,veneer]=await Promise.all([finish('herringbone_parquet',12,3.43,.44),finish('terrazzo_tiles',14,1.18,.36),finish('white_oak_veneer',1,1,.48)])
 const gallery=timberMat.clone()
 gallery.map=timberMat.map.clone();gallery.map.repeat.set(13,.72);gallery.normalMap=timberMat.normalMap.clone();gallery.normalMap.repeat.copy(gallery.map.repeat)
@@ -3672,11 +3678,14 @@ function updateSeats(view){
  }
 }
 drink.seats=updateSeats
-const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel).catch(err=>{
+if(startup)await startup.checkpoint('正在载入员工模型',18)
+const drawRig=await furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel,startup,initialCast).catch(err=>{
  const note=$('#note')
  note.textContent='模型载入失败，请检查本地文件并刷新'
  throw err
 })
+initialCast=null
+if(startup)await startup.checkpoint('正在布置工位',29)
 let yaw,pitch,drag,busy=false,state={},online=false,taskBoard,peopleUI,company,building
 const keys=new Set(),drawer=$('aside'),canvas=renderer.domElement
 canvas.tabIndex=-1
@@ -6281,7 +6290,7 @@ function visitors(ms){
  reportPad.offer(visit.actor,notice?{...task,notice}:task,alert?.title||taskBoard.label(task))
 }
 // Pause only the 3D loop. Events, approvals and server workflows remain live.
-let frameHandle,pausedAt=null
+let frameHandle,pausedAt=null,firstView=startup?'roster':''
 function syncRendering(){
  const paused=document.hidden||companyDialog.open&&!['cctv','phone','decor'].includes(companyDialog.dataset.page)
  if(paused===(pausedAt!==null))return
@@ -6297,6 +6306,7 @@ function syncRendering(){
  frameHandle=requestAnimationFrame(frame)
 }
 function frame(ms){
+ if(firstView==='roster'||firstView==='compiling')return
  frameHandle=requestAnimationFrame(frame)
  const reading=!!document.querySelector('dialog[open]')||!drawer.hidden||!tour.hidden
  const playing=keys.size||pressed||pending||aimHeld||attack||drink.reload||drink.air||drink.stairs||drink.elapsed||transit||exitShot
@@ -6534,15 +6544,36 @@ function frame(ms){
  effects(dt)
  showThrow()
  drink.viewingSession=drawer.hidden?drink.replying||'':taskBoard?.selected()||''
- drawRig.render(renderer,cam,t,dt,!!(a||b),!!drink.viewingSession&&drink.viewingSession===taskBoard?.lead(),busy||['wait','error','report'].includes(drink.workPhase))
+ drawRig.render(renderer,cam,t,dt,!!(a||b),!!drink.viewingSession&&drink.viewingSession===taskBoard?.lead(),busy||['wait','error','report'].includes(drink.workPhase),firstView==='prepare')
+ if(firstView==='prepare'){
+  cancelAnimationFrame(frameHandle)
+  firstView='compiling'
+  startup.warm(renderer,scene,drink.camera||cam,{Matrix4:T.Matrix4,Frustum:T.Frustum}).then(()=>{
+   firstView='paint'
+   governor.reset();pacer.reset(performance.now())
+   if(pausedAt===null)frameHandle=requestAnimationFrame(frame)
+  }).catch(startup.fail)
+  return
+ }
  if(!maskDisplays)capture(canvas,ms)
  badges.draw();reviews.afterFrame();building?.update(ms)
  window.officeFrame?.(ms)
+ if(firstView==='paint'){
+  firstView=''
+  requestAnimationFrame(()=>startup.finish())
+ }
 }
 const reviews=createReview()
 let inspected=null,patrolStamp='',exitShot=null
 const exitCam=new T.PerspectiveCamera(55,1,.05,170)
-frame(0)
+if(startup){
+ // Skip the empty office render. Wait for the actual demo seats and lights.
+ window.addEventListener('office-floors-ready',()=>{
+  firstView='prepare'
+  startup.step('正在布置工位',31)
+  if(pausedAt===null)frameHandle=requestAnimationFrame(frame)
+ },{once:true})
+}else frame(0)
 new MutationObserver(syncRendering).observe(companyDialog,{attributes:true,attributeFilter:['open','data-page']})
 document.addEventListener('visibilitychange',syncRendering)
 syncRendering()

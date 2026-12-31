@@ -16,12 +16,42 @@ const server=createServer((req,res)=>{
   res.end(readFileSync(file))
  }catch{res.writeHead(404).end()}
 })
+function portraitBuffers(bytes){
+ const end=20+bytes.readUInt32LE(12),spec=JSON.parse(bytes.subarray(20,end))
+ const bin=bytes.subarray(end+8)
+ return spec.bufferViews.map(v=>bin.subarray(v.byteOffset||0,(v.byteOffset||0)+v.byteLength))
+}
 const remote=process.argv[2]
+if(!remote)for(const gender of ['man','woman']){
+ const name='portrait-'+gender
+ const source=portraitBuffers(readFileSync('assets/'+name+'.glb'))
+ const entry=portraitBuffers(readFileSync('dist/web/assets/'+name+'.glb'))
+ assert.equal(source.length,entry.length)
+ for(const [i,buffer] of source.entries()){
+  const channel=['diffuse','orm','normal'][i-4]
+  const part=channel?readFileSync('dist/web/detail/'+name+'-'+channel+'.jpg'):entry[i]
+  assert(buffer.equals(part),name+' buffer '+i+' changed')
+ }
+ console.log('PASS',name,'full geometry and source JPEGs')
+}
 if(!remote){server.listen(0,'127.0.0.1');await once(server,'listening')}
 const base=remote||'http://127.0.0.1:'+server.address().port
 const browser=await chromium.launch({channel:process.env.SYA_BROWSER||'msedge'})
 const page=await browser.newPage({viewport:{width:1440,height:900}})
 const errors=[],unsafe=[],requests=[],start=Date.now()
+await page.addInitScript(()=>{
+ if(top!==window)return
+ const values=[],stages=new Set()
+ window.progressAudit={values,stages}
+ new MutationObserver(()=>{
+  const p=document.getElementById('loadMeter')
+  if(!p)return
+  const label=document.getElementById('loadStage').textContent
+  stages.add(label)
+  if(values.at(-1)!==p.value)values.push(p.value)
+  if(p.value===100&&document.getElementById('demoPlay').disabled)window.progressAudit.early=true
+ }).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['value','disabled']})
+})
 const shot=async n=>{if(process.env.SYA_SHOTS)await page.screenshot({path:join(process.env.SYA_SHOTS,n+'.jpg'),quality:90})}
 page.on('pageerror',err=>{errors.push(err.message);console.log(err.stack?.slice(0,280))})
 page.on('request',r=>{
@@ -35,9 +65,24 @@ try{
  const r=await page.goto(base,{waitUntil:'domcontentloaded',timeout:75000})
  assert.equal(r.status(),200)
  assert(r.headers()['permissions-policy']?.includes('microphone=()'))
+ await page.waitForSelector('#loadMeter',{timeout:30000})
+ if(process.env.SYA_SHOTS){
+  await page.waitForFunction(()=>document.getElementById('loadMeter').value>=15,null,{timeout:65000})
+  await shot('preview-progress')
+ }
  await page.waitForSelector('#demoPlay:enabled',{timeout:135000})
  console.log('Ready in '+((Date.now()-start)/1000).toFixed(1)+'s')
  assert.equal(await page.locator('#demoPlay').textContent(),'进入办公室')
+ const audit=await page.evaluate(()=>({
+  values:progressAudit.values,labels:[...progressAudit.stages],early:progressAudit.early,
+  marks:performance.getEntriesByName('office-demo-ready').length
+ }))
+ assert(!audit.early&&audit.marks===1)
+ assert(audit.values.length>=5&&audit.values.at(-1)===100&&audit.values.every((v,i)=>v>=0&&v<=100&&(!i||v>audit.values[i-1])))
+ assert(audit.labels.includes('正在准备光影')&&audit.labels.includes('正在渲染首帧'))
+ assert(requests.filter(f=>f.endsWith('.js')).length<=3,'Check for unbundled code')
+ for(const file of new Set(requests.filter(f=>f.startsWith('/assets/'))))assert.equal(requests.filter(f=>f===file).length,1,file)
+ console.log('PASS monotone progress',audit.values.length,'updates, first frame before entry, no repeated assets')
  await page.waitForTimeout(500)
  await shot('preview-home')
  await page.click('#demoPlay')
@@ -55,6 +100,12 @@ try{
  await page.keyboard.press('v')
  await page.keyboard.down('w');await page.waitForTimeout(650);await page.keyboard.up('w')
  await shot('preview-office')
+ await page.waitForFunction(()=>performance.getEntriesByName('office-detail-ready').length===1,null,{timeout:90000})
+ for(const base of ['man','woman'])for(const channel of ['diffuse','normal','orm']){
+  const file='/detail/portrait-'+base+'-'+channel+'.jpg'
+  assert.equal(requests.filter(f=>f===file).length,1,file)
+ }
+ console.log('PASS full textures restored',await page.evaluate(()=>Math.round(performance.getEntriesByName('office-detail-ready')[0].startTime)),'ms')
  assert.deepEqual(errors,[]);assert.deepEqual(unsafe,[])
  for(const path of ['/desk/snapshot','/events','/server.mjs','/studio/','/.env','/assets/operator.glb']){
   const response=await page.request.get(base+path)

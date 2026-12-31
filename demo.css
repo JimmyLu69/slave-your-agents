@@ -12,7 +12,23 @@ html[data-office-demo] #quickTask,html[data-office-demo] #officeMore,html[data-o
 #demoIntro .demoKeys{font-size:14px;line-height:2.25;margin:24px 0}
 #demoIntro section>span{letter-spacing:.15em;font-size:11px;font-weight:650;color:#72685b}
 #demoIntro .demoNote{font-size:13px;color:#616166}
-#demoIntro section>div:last-child{display:flex;align-items:center;flex-wrap:wrap;gap:20px;margin-top:26px}
+#demoIntro .demoActions{display:flex;align-items:center;flex-wrap:wrap;gap:20px;margin-top:22px}
 #demoPlay{border:none;border-radius:24px;padding:13px 20px;font:600 15px/1.35 var(--sans,system-ui);background:#1b1b1d;color:white;cursor:pointer}
 #demoPlay:disabled{background:#706e6c}
 @media(max-width:930px){#previewControls{bottom:84px;inset-inline-end:12px;font-size:12px}}
+
+#demoIntro.booting{background:linear-gradient(95deg,#2e292350,transparent 80%),#cecac2 url('/demo-cover.jpg') center center/cover no-repeat}
+#demoIntro section{width:100%;max-width:min(440px,100%);background:#fffefcfa}
+#demoIntro #loadStatus{margin-block-start:26px}
+#loadStatus>div{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:10px;font-size:13px;font-weight:540;color:#4d4b47}
+#loadValue{font-variant-numeric:tabular-nums;color:#171719;font-weight:650}
+#loadMeter{display:block;width:100%;height:5px;overflow:hidden;border:0;border-radius:5px;appearance:none;color:#262528;background:#e6e4df;accent-color:#262528}
+#loadMeter::-webkit-progress-bar{background:transparent}
+#loadMeter::-webkit-progress-value{border-radius:5px;background:#262528;transition:width .18s ease-out}
+#loadMeter::-moz-progress-bar{border-radius:5px;background:#262528}
+#demoIntro #demoPlay{min-width:128px}
+#demoPlay:not(:disabled):hover{background:#36363a}
+#demoIntro:not(.booting) #loadMeter::-webkit-progress-value{transition:none}
+#demoIntro.booting~*{pointer-events:none}
+@media (prefers-reduced-motion:reduce){#loadMeter::-webkit-progress-value{transition:none}}
+@media(max-width:540px){#demoIntro .demoKeys{margin:14px 0;font-size:13px}#demoIntro #demoPlay{min-width:116px}#demoIntro .demoActions{gap:14px}#demoIntro .demoActions a{font-size:13px}}

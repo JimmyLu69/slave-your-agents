@@ -1674,6 +1674,8 @@ function staffFloor(scene,desks,library,limits,resources){
 
  for(const [i,d] of desks.entries()){
  if(d.real)continue
+ // A public tour has a fixed cast. Keep every desk, but skip unoccupied skeletons.
+ if(team.length>=resources.capacity)break
  const female=d.profile.gender==='女'
  const models=female?femaleFits:maleFits
  const num=team.filter(n=>n.female===female).length
@@ -2259,15 +2261,21 @@ async function localSuit(loader){
  }catch(e){console.warn('Using the bundled suit.',e)}
  return null
 }
-export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel){
+export function loadCast(startup){
  const loader=new GLTFLoader()
- const [{scene:left},{scene:right},takes,shapes,suit]=await Promise.all([
- ...['left.glb','right.glb'].map(f=>loader.loadAsync('/assets/'+f)),fetch('/assets/motion.json').then(r=>r.json()),loadPortraits(loader),localSuit(loader),loadWardrobe()])
+ const request=startup?.response||fetch
+ return Promise.all([
+  ...['left.glb','right.glb'].map(f=>startup?startup.model(loader,'/assets/'+f):loader.loadAsync('/assets/'+f)),
+  request('/assets/motion.json').then(r=>r.json()),loadPortraits(loader,startup),localSuit(loader),loadWardrobe(request)])
+}
+export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spots,statusPanel,startup,cast){
+ const [{scene:left},{scene:right},takes,shapes,suit]=await (cast||loadCast())
+ if(startup)await startup.checkpoint('正在准备员工与动作',24)
  const person=suit||figure(1,true)
  const drawHands=playerHands([left,right],drink,tumbler(),takes)
 
  let focus
- const reflect=await reflectedPlayer(person,mirror,scene,drink,takes,shapes)
+ const reflect=await reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup)
  const library=new Map([...femaleFits,...maleFits].map(id=>[id,figure(id)]))
  await document.fonts.load('590 178px Manrope')
  const bank={userData:{shapes,ink:uniformPrints(library)}}
@@ -2287,7 +2295,8 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
  const fill=new T.DirectionalLight(0xfff1e6,.79)
  fill.position.set(6,6,10);scene.add(fill)
  const habits=workHabits({drink,aim,reachArm,fingers})
- const staff=staffFloor(scene,desks,library,limits,{spots,machines,drink,takes,statusPanel,bank,habits})
+ const capacity=startup?startup.count-1:Infinity
+ const staff=staffFloor(scene,desks,library,limits,{spots,machines,drink,takes,statusPanel,bank,habits,capacity})
  const contactShadows=shoeShadows(scene,[drink.avatar,alex,...staff.team.map(m=>m.actor)])
  const rest={}
  for(const [n,o] of Object.entries(b))rest[n]=o.quaternion.clone()
@@ -2607,11 +2616,12 @@ export async function furnish(scene,desks,chair,machines,drink,mirror,limits,spo
   drink.traffic?.tick(t,view,kind)
   contactShadows()
  }
- function render(renderer,cam,t,dt,moving,open,busy){
+ function render(renderer,cam,t,dt,moving,open,busy,prepareOnly=false){
  updatePeople(cam,t,dt,open,busy)
  reflect(cam,t,dt,moving)
  contactShadows()
  drink.traffic?.tick(t,drink.camera||cam)
+ if(prepareOnly)return
  if(drink.look?.weight>.001&&!drink.camera&&!drink.third){
  focus??=inspectionFocus()
  focus(renderer,scene,cam,drink.look.weight)
@@ -3241,9 +3251,9 @@ function jacketDrape(b,p,tails,bundled=false){
  }
  return drape
 }
-async function reflectedPlayer(person,mirror,scene,drink,takes,shapes){
+async function reflectedPlayer(person,mirror,scene,drink,takes,shapes,startup){
  const tex=new T.TextureLoader()
- const face=await tex.loadAsync('/assets/driver.jpg')
+ const face=await (startup?startup.texture(tex,'/assets/driver.jpg'):tex.loadAsync('/assets/driver.jpg'))
  prepareSkin(face.image)
  const boss=portrait(shapes,73,false,1,new T.Color(0xf0b998),new T.Color(0x1f1716),true)
  const head=boss.mesh

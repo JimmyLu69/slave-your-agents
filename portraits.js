@@ -62,14 +62,15 @@ function registerHairline(g,f){
  return {paths,edge:new T.BufferAttribute(edge,2)}
 }
 
-export async function loadPortraits(loader){
+export async function loadPortraits(loader,startup){
  const [depth,heads]=await Promise.all([
-  fetch('/assets/office-profiles.bin').then(async r=>{
+  (startup?.response||fetch)('/assets/office-profiles.bin').then(async r=>{
    if(!r.ok)throw Error('Could not load office portrait profiles')
    return new Int8Array(await r.arrayBuffer())
   }),
   Promise.all(calibration.map(async (spec,f)=>{
-  const {scene}=await loader.loadAsync('/assets/portrait-'+spec.file+'.glb')
+  const file='/assets/portrait-'+spec.file+'.glb'
+  const {scene}=await (startup?startup.model(loader,file):loader.loadAsync(file))
   const levels=['Far','Medium','Near'].map(n=>scene.getObjectByName(n).geometry)
   const material=scene.getObjectByName('Near').material
   const p=levels[2].attributes.position.clone(),[sx,sy,sz]=spec.scale
