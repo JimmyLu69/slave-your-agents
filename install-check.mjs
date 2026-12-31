@@ -50,7 +50,7 @@ try{
  assert.equal(info.app,'slave-your-agents')
  assert.equal(info.projects,1)
  assert.equal(info.activity,false)
- for(const file of ['voice-input.js','voice-pcm.js','office-talk.js','field-tools.js']){
+ for(const file of ['voice-input.js','voice-pcm.js','office-talk.js','field-tools.js','work-rules.js']){
   const response=await fetch(address+'/'+file)
   assert.equal(response.status,200,file)
   assert.equal(await response.text(),readFileSync(file,'utf8'),file)

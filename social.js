@@ -59,7 +59,7 @@ export function conflicts(tasks){
  const bins=new Map(),result=[]
  for(const t of tasks){
   if(!t.busy||t.status==='停止中')continue
-  const names=new Set(t.changed||[])
+  const names=new Set([...(t.changed||[]),...(t.editing||[])])
   for(const match of (t.patch||'').matchAll(/^\+\+\+ (?:b\/)?([^\n\t]+)|^([^\n]{1,240})\r?\n(?=@@ )/gm)){
    const file=(match[1]||match[2]).trim()
    if(!file.startsWith('+++ ')&&file!=='/dev/null')names.add(file)
@@ -68,8 +68,16 @@ export function conflicts(tasks){
    if(typeof raw!=='string')continue
    let file=raw.replaceAll('\\','/').replace(/^\.\//,'')
    const root=(t.project.cwd||'').replaceAll('\\','/')
-   if(root&&file.startsWith(root+'/'))file=file.slice(root.length+1)
-   if(/^[A-Za-z]:/.test(root))file=file.toLowerCase()
+   const windows=/^[A-Za-z]:/.test(root)
+   if(windows)file=file.toLowerCase()
+   const base=(windows?root.toLowerCase():root).replace(/\/$/,'')
+   if(base&&file.startsWith(base+'/'))file=file.slice(base.length+1)
+   const parts=[]
+   for(const part of file.split('/')){
+    if(part==='..'&&parts.length&&parts.at(-1)!=='..')parts.pop()
+    else if(part&&part!=='.')parts.push(part)
+   }
+   file=parts.join('/')
    if(!file||file.length>1024)continue
    const k=JSON.stringify([t.project.key,t.worktree?.id||'',file])
    if(!bins.has(k))bins.set(k,{file,ids:new Set()})

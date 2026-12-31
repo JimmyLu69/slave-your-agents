@@ -123,6 +123,7 @@
 <button id="checkUpdates" hidden>检查更新</button>
 <button id="recording" title="录屏模式 · 只读">录屏模式</button>
 <button id="readDigest" hidden>离开期间</button>
+<button id="playOnly" disabled aria-pressed="false" title="只影响命中、喊话和广播，工作台文字派单和已有后台任务照常运行"><span>娱乐模式</span><b>关</b></button>
 <button id="safeHits" disabled aria-pressed="false" title="开启后，命中员工只触发游戏动作，不发送指令。"><span>防误操作</span><b></b></button>
 <button id="immersiveMode" disabled aria-pressed="false"><span>沉浸模式</span><kbd>F9</kbd></button>
 <button class="settingsGroup" aria-expanded="false" aria-controls="displaySettings">语言与显示</button>
@@ -253,7 +254,7 @@
 <div class="planLine"><strong>项目会议</strong><span id="attendance"></span><button id="gatherTeam">进入会议室</button></div>
 <div id="briefGrid"><div><label>共同议题<textarea id="agenda" rows="4" maxlength="4000" placeholder="例如，讨论新版登录页的范围、分工和验收标准。"></textarea></label>
 <small>任意成员都可入座。征求建议会将议题和已有结论发给勾选的空闲会话，请求只讨论、不改文件。仍会调用真实 Agent。</small>
-<button id="consultTeam">征求建议</button>
+<button id="briefUpdate">汇报进度与阻塞</button><button id="consultTeam">征求建议</button>
 <label>会议结论<textarea id="decision" rows="4" maxlength="4000" placeholder="整理采纳的建议。执行时全员收到议题、结论和各自的分工。"></textarea></label>
 <small>只发送勾选成员各自的任务。请分开文件范围，避免并发编辑冲突。</small>
 <button class="ink" id="assignTeam">分派并执行</button></div><div id="briefMembers"></div></div>
@@ -266,6 +267,7 @@
 <div class="studioBar"><strong id="screenName"></strong><span id="screenPhase"></span><button id="jumpSession">打开会话</button><button class="exitStudio" aria-label="关闭屏幕">×</button></div>
 <div id="monitorModes"><button data-mode="auto">实时</button><button data-mode="patch">代码</button><button data-mode="terminal">终端</button><button data-mode="image">图片</button><button data-mode="web">网页预览</button><button id="replayDesk">工作回放</button><button id="reloadPreview">刷新网页</button></div>
 <pre id="liveText"></pre><div id="livePhoto" hidden><img alt="最新图片"></div><iframe hidden title="已绑定的本机项目" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<form id="deskCommand" hidden><input aria-label="给当前员工发指令" placeholder="给当前员工发指令…" maxlength="3000" autocomplete="off"><button id="deskSend" type="submit">发给本人</button><button id="deskDecision" type="button" hidden>查看审批</button><output role="status"></output></form>
 <div class="planNotice" id="displayInfo"></div></dialog>
 <dialog id="viewer"><button id="dismiss">关闭</button><img id="result" hidden><pre id="content"></pre></dialog>
 <dialog id="review" aria-label="项目成果">

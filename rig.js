@@ -1,3 +1,4 @@
+import {poseInterval} from './performance.js'
 import {workHabits} from './behavior.js'
 import {loadPortraits,portrait} from './portraits.js'
 import {loadWardrobe,figure,femaleFits,maleFits,officeArms,poseForearms,skinTone,officeOutfit,distantUniform} from './wardrobe.js'
@@ -820,11 +821,18 @@ function deskPose(actor,j,stage,t,dt,cam){
  p.rub=stage?T.MathUtils.damp(p.rub||0,pauseEye,16,dt):0
  if(!stage)p.stretch=p.burst=0
  const pause=smooth(Math.sin(p.elapsed*.92+actor.id),.79,.99)
- p.clock+=dt*(.78+.62*p.code+.17*p.reply)*(1+.116*Math.sin(t*3.2+actor.id))
  p.drive=p.code+p.reply+p.work*(.5+.5*Math.sin(t*1.9))
  p.drive*= (1-pause)*(1-smooth(Math.max(p.stretch,p.rub),0,.1))
  const {think,image,test,error,wait,report,read}=p
- const focus=Math.max(wait+report,.74*p.glance)
+ const idle=stage==='idle'||stage==='done'||stage==='stop'
+ const near=cam.position.distanceToSquared(actor.position)<12
+ const attentive=idle&&near?.85:0
+ p.listening=T.MathUtils.damp(p.listening||0,attentive,4,dt)
+ const focus=Math.max(wait+report,.74*p.glance,p.listening)
+ // The rig can be seated for an approval, during a recall or offline.
+ // Only a live productive phase may depress keys.
+ if(!['work','code','reply'].includes(stage))p.drive=0
+ if(p.drive)p.clock+=dt*(.78+.62*p.code+.17*p.reply)*(1+.116*Math.sin(t*3.2+actor.id))
  if(!stage)return p
  const a=actor.position
  const angle=Math.atan2(cam.position.x-a.x,cam.position.z-a.z)-actor.rotation.y
@@ -845,7 +853,9 @@ function deskPose(actor,j,stage,t,dt,cam){
  j.Spine1.rotateX(.146*think+.161*error-.137*image-.109*focus+.048*test)
  j.Neck.rotateX(-.123*think-.155*focus+report*.106*Math.sin(t*5)+.04*test*scan-.075*image)
  j.Neck.rotateZ(.109*think-.094*error)
- j.Neck.rotateY(.62*turn+image*.22*scan+(test+read)*.074*Math.sin(3.5*t)+error*.088*Math.sin(5*t))
+ j.Neck.rotateY(.62*turn+image*.22*scan+(test+read)*.074*Math.sin(3.5*t)+error*.135*Math.sin(1.25*t))
+ j.Neck.rotateX(error*(.09+.033*Math.sin(2*t)))
+ j.Spine1.rotateY(.035*wait*Math.sin(1.9*t))
  return p
 }
 function stretchArm(bone,p,side,local,t,rest){
@@ -1921,7 +1931,8 @@ function staffFloor(scene,desks,library,limits,resources){
  const view=drink.camera||cam
  for(const d of desks){
  if(!d.real)d.keyboard.release()
- d.keyboard.detail((d.x-view.position.x)**2+(d.z-view.position.z)**2<[9,23,36][drink.quality??2])
+ const close=d.pod?.active!==false&&(d.x-view.position.x)**2+(d.z-view.position.z)**2<[9,23,36][drink.quality??2]
+ if(close!==d.keyDetail){d.keyDetail=close;d.keyboard.detail(close)}
  }
  view.updateMatrixWorld()
  frustum.setFromProjectionMatrix(clip.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse))
@@ -2088,8 +2099,9 @@ function staffFloor(scene,desks,library,limits,resources){
  if(!actor.visible&&(!activity||meeting)&&!actor.userData.physics)continue
  const level=drink.quality??2
  actor.userData.detail(dist,level)
- if(!returning&&(!activity||meeting&&sit===1)&&!actor.userData.physics&&dist>[6,9,11][level]&&t<(m.nextPose||0)&&m.drawn)continue
- m.nextPose=t+([.135,.095,.067][level]+(i%5)*.004)*(dist>18?1.55:1)
+ const interval=poseInterval(dist,level,drink.crowd||0,drink.inspecting===m.live||m.behavior==='wait'&&dist<13)
+ if(!returning&&(!activity||meeting&&sit===1)&&!actor.userData.physics&&interval&&t<(m.nextPose||0)&&m.drawn)continue
+ m.nextPose=t+interval+(i%5)*.004
  const poseDt=returning||t<m.poseTime?dt:Math.min(.28,t-(m.poseTime??(t-dt)))
  m.poseTime=t
  m.drawn=true
@@ -2112,7 +2124,7 @@ function staffFloor(scene,desks,library,limits,resources){
  balance(j,base,walk,local,lean)
  if(!typing&&!service&&!sit)staffTurn(j,walk,turnDelta,m.spin,time,poseDt)
  if(typing)j.Neck.rotateX(.134*read)
- const pose=deskPose(actor,j,typing&&!m.talking?m.behavior:null,time,poseDt,cam)
+ const pose=deskPose(actor,j,typing&&!m.talking?(m.onDuty||['wait','error','report'].includes(m.behavior)?m.behavior:'idle'):null,time,poseDt,cam)
  habits.pose(actor,j,d,pose,time,poseDt)
  if(!actor.userData.peer?.standing)peerPose(actor,j,local,time)
  const head=actor.userData.lip.mesh

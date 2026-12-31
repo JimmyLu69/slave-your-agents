@@ -1,3 +1,4 @@
+import {entertainment,rehearsal} from './work-rules.js'
 import {currentLanguage} from './language.js'
 
 export function listen({mic,text,info,clock,meter,working,before=()=>true,valid=()=>true,accepted=()=>{},idle='开始听写'}){
@@ -12,7 +13,7 @@ export function listen({mic,text,info,clock,meter,working,before=()=>true,valid=
   release(s)
   s.request?.abort()
   if(s.rec){s.rec.onresult=s.rec.onend=s.rec.onerror=null;try{s.rec.abort()}catch{}}
-  label.textContent=idle;mic.setAttribute('aria-pressed','false')
+  label.textContent=entertainment()?'语音演练':idle;mic.setAttribute('aria-pressed','false')
   meter.value=0
   working(false)
  }
@@ -27,6 +28,7 @@ export function listen({mic,text,info,clock,meter,working,before=()=>true,valid=
  function accept(s,result){
   if(current!==s)return
   if(!available(s))return reset(s)
+  if(s.practice||entertainment())return fail(s,rehearsal+' · '+result.trim().slice(0,180))
   const value=result.trim()
   if(!value)return fail(s,'没有听清，可以再试一次或输入文字。')
   if(value.length+text.value.length>text.maxLength)return fail(s,'文本过长，请缩短原文后重试。')
@@ -77,7 +79,7 @@ export function listen({mic,text,info,clock,meter,working,before=()=>true,valid=
  async function start(hold=false){
   if(current||mic.disabled||document.hidden||!before()||!valid())return
   const lang=new Intl.Locale(currentLanguage()).maximize()
-  const s=current={frames:[],language:lang.language+'-'+lang.region}
+  const s=current={practice:entertainment(),frames:[],language:lang.language+'-'+lang.region}
   if(hold){
    s.keys=new AbortController()
    const signal=s.keys.signal
@@ -145,7 +147,7 @@ export function voiceInput(id,text,{before,changed,accepted}={}){
  mic.innerHTML='<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6"/></svg><span></span>'
  mic.lastChild.textContent=idle
  mic.setAttribute('aria-pressed','false')
- mic.title='仅本机识别，每次最多 30 秒。录音不会发给员工。'
+ const hint='仅本机识别，每次最多 30 秒。录音不会发给员工。'
  status.className='talkStatus'
  status.innerHTML='<bdi hidden><meter min="0" max="1" value="0" aria-label="麦克风音量"></meter><span dir="ltr">0:00</span></bdi><span role="status"></span>'
  const info=status.lastChild,levels=status.firstChild
@@ -170,6 +172,11 @@ export function voiceInput(id,text,{before,changed,accepted}={}){
   if(key!==next){
    key=next
    clear()
+  }
+  if(!voice.busy){
+   const practice=entertainment()
+   mic.title=practice?rehearsal:hint
+   mic.lastChild.textContent=practice?'语音演练':idle
   }
   mic.disabled=!key
  }

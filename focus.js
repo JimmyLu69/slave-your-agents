@@ -95,7 +95,13 @@ function digest(api){
     if($('attention'))$('attention').click()
     else window.dispatchEvent(new Event('office-pending'))
    }
-   content.append(open,groups)
+   const detail=node('button','逐项回顾')
+   detail.id='digestReview'
+   detail.onclick=()=>{
+    panel.hidden=true
+    window.dispatchEvent(new CustomEvent('office-brief',{detail:{since:report.since,until:report.until}}))
+   }
+   content.append(open,detail,groups)
   }
   panel.hidden=false
  }
@@ -167,6 +173,7 @@ export async function recordingPacket(){
   workspaces:data.projects.map(p=>({project:{...p,cwd:''},revision:0}))}
 }
 function readOnlyScene(){
+ if($('playOnly'))$('playOnly').hidden=true
  const dialog=node('dialog'),head=node('div'),team=node('section'),btn=node('button','关闭')
  team.id='safeTeam';dialog.id='safeRoster'
  head.append(node('strong','录屏模式 · 只读'),btn);dialog.append(head,team)

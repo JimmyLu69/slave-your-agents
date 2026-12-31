@@ -158,6 +158,19 @@ try{
  await p.waitForFunction(()=>!document.querySelector('#manageMic').classList.contains('listening'))
  assert.equal(sent.length,5)
  assert.equal(clips.length,2)
+ if(!audio){
+  await p.evaluate(()=>localStorage.officePlayOnly='1')
+  const input=await p.locator('#manageMic').evaluate(n=>n.closest('form').querySelector('textarea').value)
+  await p.click('#manageMic')
+  await p.waitForSelector('#manageMic[aria-pressed=true]')
+  await p.waitForTimeout(650)
+  await p.click('#manageMic')
+  await p.waitForFunction(()=>document.querySelector('.talkStatus').textContent.includes('仅演练'))
+  assert.equal(await p.locator('#manageMic').evaluate(n=>n.closest('form').querySelector('textarea').value),input)
+  assert.equal(sent.length,5)
+  assert.equal(clips.length,3)
+  console.log('PASS 22 practice audio preview left the draft untouched')
+ }
  assert.deepEqual(errors,[])
  console.log('PASS Escape, changing employee, 3D workbench and local management')
 } catch(e){

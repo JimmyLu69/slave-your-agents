@@ -240,7 +240,36 @@ export function director(board,api){
    dialog.close()
    window.dispatchEvent(new CustomEvent('office-projects',{detail:{key}}))
   }))
-  body.append(cards,workflows,bar,list)
+  const floors=el('div');floors.id='coLevels'
+  const shortcuts=new Map()
+  function floorMap(){
+   const tasks=board.all()
+   const decks=api.directory().filter(f=>f.key&&!f.owner&&!f.key.startsWith('@'))
+   if(decks.length===0){floors.hidden=true;return}
+   floors.hidden=false
+   const buttons=[]
+   for(const f of decks){
+    const team=tasks.filter(t=>t.project.key===f.key)
+    const button=shortcuts.get(f.key)||action('',()=>{
+     if(api.jumpFloor(f.key))dialog.close()
+    })
+    shortcuts.set(f.key,button)
+    const kinds=team.map(board.state),busy=kinds.filter(k=>k==='work').length
+    const pending=kinds.filter(k=>['issue','review','wait'].includes(k)).length
+    const stamp=JSON.stringify([f.num,f.name,kinds,currentLanguage()])
+    if(button.dataset.stamp!==stamp){
+     button.dataset.stamp=stamp
+     const seats=el('span');seats.className='coSeatMap';seats.setAttribute('aria-hidden','true')
+     for(const k of kinds.slice(0,60)){const dot=el('i');dot.dataset.state=k;seats.append(dot)}
+     const heading=el('bdi',f.num+'F　'+f.name);heading.translate=false
+     button.replaceChildren(heading,seats,el('small',busy+' 工作中 · '+pending+' 待处理'))
+     button.dataset.floor=f.num
+    }
+    buttons.push(button)
+   }
+   reconcile(floors,buttons)
+  }
+  body.append(cards,floors,workflows,bar,list)
   function search(){
    const q=query.value.trim().toLowerCase(),tasks=all()
    const matches=tasks.filter(t=>{
@@ -261,6 +290,7 @@ export function director(board,api){
   let previous
   paint=()=>{
    jobCards(workflows)
+   floorMap()
    const tasks=all(),a=totals(dayRows(key,dayKey()),book.prefs.rate)
    const stats=[['在线会话',tasks.length],['工作中',tasks.filter(t=>board.state(t)==='work').length],['待处理',tasks.filter(t=>['wait','issue','review'].includes(board.state(t))).length],['今日 Token',fmt(a.total)]]
    const stamp=JSON.stringify(stats)

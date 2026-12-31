@@ -33,8 +33,8 @@ export function installTools(api,scene,read){
  document.body.append(panel)
  let mode,version=0,chip,filter=''
  const fmt={format:at=>new Intl.DateTimeFormat(currentLanguage(),{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(at)}
- async function fetchBrief(){
-  const report=await api('brief')
+ async function fetchBrief(period){
+  const report=await api('brief',period)
   if(Object.values(report.groups).some(rows=>rows.some(t=>t.manual))){
    const {visibleSeats,pendingReviews}=await import('./projects.js')
    for(const key of groupOrder)report.groups[key]=visibleSeats(report.groups[key])
@@ -48,7 +48,7 @@ export function installTools(api,scene,read){
   const {key,ref,id}=item
   window.dispatchEvent(ref?new CustomEvent('office-projects',{detail:{key,ref,tab:3}}):new CustomEvent('office-session',{detail:id}))
  }
- function summary({groups,offline,at}){
+ function summary({groups,offline,at,recent},period){
   desc.textContent=fmt.format(at)+(offline?' · '+tr('外部发现不可用'):'')
   const metrics=node('div',null,'toolsMetrics'),list=node('div',null,'toolsRows')
   function select(kind){
@@ -71,6 +71,16 @@ export function installTools(api,scene,read){
    metrics.append(b)
   }
   body.replaceChildren(metrics,list);select(filter)
+  if(period){
+   const rows=node('div',null,'toolsRows')
+   for(const item of recent||[]){
+    const b=button('',()=>jump(item)),text=node('div')
+    text.append(literal([item.project,item.name].join(' / ')),literal(item.title))
+    b.append(node('small',item.status+' · '+item.result),text,node('span','›'));rows.append(b)
+   }
+   if(!rows.childElementCount)rows.append(node('p','这段时间没有保留的交付明细。'))
+   body.prepend(node('h3','离开期间 · 本次服务保留的交付'),rows,node('h3','现在需要处理'))
+  }
  }
  function journal(rows){
   desc.textContent=tr('仅本次服务运行期间')+' · '+rows.length
@@ -86,7 +96,7 @@ export function installTools(api,scene,read){
   if(!rows.length)list.append(node('p','暂无记录'))
   body.replaceChildren(list)
  }
- async function open(value){
+ async function open(value,period){
   chip?.remove()
   if(document.pointerLockElement)document.exitPointerLock()
   document.querySelectorAll('#officeMore[open],#deskMore[open]').forEach(d=>d.open=false)
@@ -97,13 +107,13 @@ export function installTools(api,scene,read){
   desc.textContent='…';body.replaceChildren()
   if(!panel.open)panel.showModal()
   try{
-   const result=await (mode==='brief'?fetchBrief():api('journal'))
-   if(v===version&&panel.open)(value==='brief'?summary:journal)(result)
+   const result=await (mode==='brief'?fetchBrief(period):api('journal'))
+   if(v===version&&panel.open)(value==='brief'?summary:journal)(result,period)
   }catch(e){if(v===version)desc.textContent=e.message}
  }
  panel.onclose=()=>{version++;body.replaceChildren()}
  for(const key of Object.keys(titles)){
-  window.addEventListener('office-'+key,()=>open(key))
+  window.addEventListener('office-'+key,e=>open(key,e.detail))
   for(const b of document.querySelectorAll('[data-office-'+key+']'))b.addEventListener('click',()=>open(key))
  }
  // No polling and no extra request in an empty or first-run office.

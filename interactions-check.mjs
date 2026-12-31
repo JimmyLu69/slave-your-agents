@@ -166,7 +166,7 @@ try{
  await action('查看屏幕')
  await p.waitForSelector('#liveDesk[open]')
  await p.keyboard.press('Escape')
- await menu();await action('派单')
+ await menu();await action('同项目新开会话')
  await p.waitForSelector('aside:not([hidden]) #dispatch:not([hidden])')
  assert.equal(await p.inputValue('#workspace'),a)
  assert.equal(await p.inputValue('#deskAgent'),'Codex')

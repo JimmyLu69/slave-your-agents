@@ -1,3 +1,4 @@
+import {queuedSend} from './work-rules.js'
 import {rollChair,debrisContact} from './dynamics.js'
 import {recordingMode,publicDemo} from './focus.js'
 import {tr,currentLanguage,canvasSans,typographyKey,ask as confirm} from './language.js'
@@ -354,7 +355,7 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   const n=chosen().length
   $('attendance').textContent='已选 '+n+' / '+team.length
   $('gatherTeam').disabled=!n||sending
-  for(const id of ['assignTeam','consultTeam'])$(id).disabled=sending||!n||!board.connected()
+  for(const id of ['assignTeam','consultTeam','briefUpdate'])$(id).disabled=sending||!n||!board.connected()
   agenda.disabled=decision.disabled=sending
  }
  $('gatherTeam').onclick=()=>{
@@ -362,21 +363,21 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   if(!ids.length)return
   plan.closest('dialog')?.close();gather(ids,projectName)
  }
- async function sendTeam(consult){
+ async function sendTeam(consult,standup=false){
   if(sending)return
-  const team=chosen(),topic=room.topic.trim(),summary=room.summary.trim()
-  if(team.length<2&&consult)return notice('至少选择两位空闲成员进行讨论。')
+  const team=chosen(),topic=room.topic.trim()||(standup?'本项目进度':''),summary=room.summary.trim()
+  if(team.length<2&&consult&&!standup)return notice('至少选择两位空闲成员进行讨论。')
   if(!team.length||team.some(t=>!writable(t)))return notice('请取消选择忙碌或不可写的会话。')
   if(!topic){agenda.focus();return notice('请先填写共同议题。')}
   const batch=team.map(t=>{
    const m=room.members.get(t.id),job=m.job?.trim()
-   const text=consult?'项目讨论，请只回复建议，不执行命令、不改动文件。请简述需求、推荐分工和验收条件。\n'+topic+(summary?'\n供讨论的会议结论\n'+summary:''):
+   const text=standup?'项目例会。请仅根据本会话已有信息汇报，不执行命令、不改动文件。按已完成、当前阻塞、需要谁配合、下一步分工四项简述，未知项写未知。议题：'+topic:consult?'项目讨论，请只回复建议，不执行命令、不改动文件。请简述需求、推荐分工和验收条件。\n'+topic+(summary?'\n供讨论的会议结论\n'+summary:''):
     '项目议题\n'+topic+(summary?'\n会议结论\n'+summary:'')+'\n你的任务\n'+job
    return {t,m,text,job}
   })
   if(!consult&&batch.some(x=>!x.job))return notice('请给每位选中成员填写单独分工。')
   if(consult&&batch.some(({text,t})=>text.length>(t.number?6000:3000)))return notice('议题与结论过长，无法可靠匹配回复。请缩短后重试。')
-  const action=consult?'征求建议':'派发执行任务'
+  const action=standup?'汇报进度与阻塞':consult?'征求建议':'派发执行任务'
   if(!confirm(action+' · '+projectName+'\n'+batch.map(({t,job})=>name(t)+(consult?'':' — '+job.slice(0,60))).join('\n')+'\n将调用 '+team.length+' 条真实会话，可能消耗额度或修改文件。'))return
   sending=true;drawMeeting();notice('正在逐一提交…')
   let success=0
@@ -402,12 +403,40 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   notice(action+' · 已提交 '+success+' / '+team.length+'，提交不代表执行成功。')
   drawMeeting()
  }
+ $('briefUpdate').onclick=()=>sendTeam(true,true)
  $('consultTeam').onclick=()=>sendTeam(true)
  $('assignTeam').onclick=()=>sendTeam(false)
  const code=$('liveText'),photo=$('livePhoto'),img=photo.firstChild,frame=screen.querySelector('iframe')
+ const command=$('deskCommand'),draft=command.querySelector('input'),noticeDesk=command.querySelector('output')
+ const deskSend=$('deskSend'),decisionDesk=$('deskDecision')
+ let draftTo='',requesting=false
+ draft.oninput=()=>{if(!draft.value)draftTo='';else if(!draftTo&&board.get(watch))draftTo=stamp(board.get(watch));noticeDesk.textContent=''}
+ command.onsubmit=async e=>{
+  e.preventDefault()
+  const id=watch,t=board.get(id),text=draft.value.trim()
+  if(!text||!board.canSteer(t)||requesting||!screen.open)return
+  if(draftTo!==stamp(t))return noticeDesk.textContent='会话轮次已变化，请重新核对内容并重填'
+  if(t.mode==='background'&&t.busy&&!confirm('接续此后台会话？'))return
+  requesting=true;draft.disabled=deskSend.disabled=true
+  try{
+   await board.send('steer',id,text)
+   if(watch===id){draft.value=draftTo='';noticeDesk.textContent=queuedSend(t)?'已排队':'已发送'}
+  }catch(err){if(watch===id)noticeDesk.textContent=err.message}
+  finally{requesting=false;draft.disabled=false;if(screen.open)display()}
+ }
+ decisionDesk.onclick=()=>{
+  const t=board.get(watch)
+  if(!t||decisionDesk.dataset.ref!==stamp(t))return display()
+  const kind=board.state(t)
+  if(kind!=='wait'&&kind!=='review')return display()
+  screen.close()
+  if(kind==='review'&&t.number)window.dispatchEvent(new CustomEvent('office-projects',{detail:{key:t.project.key,tab:3,ref:t.id+'/'+t.round}}))
+  else $('openOps').dispatchEvent(new CustomEvent('approval',{detail:t.id}))
+ }
  function watchDesk(id){
   if(!board.get(id))return
   prepare();watch=id;mode='auto'
+  draft.value=draftTo=noticeDesk.textContent=''
   screen.showModal();display()
  }
  $('watchDesk').onclick=()=>watchDesk(board.selected())
@@ -429,6 +458,16 @@ export function projectTools(board,{binding,showSession,prepare,gather}){
   $('screenName').textContent=t?name(t)+' / '+t.project.name:'会话已离线'
   $('screenPhase').textContent=t?board.connected()?phaseName(t):'服务离线':''
   $('jumpSession').disabled=!t
+  const kind=t&&board.state(t),allowed=t&&!recordingMode&&board.canSteer(t)
+  decisionDesk.hidden=recordingMode||!['review','wait'].includes(kind)
+  decisionDesk.dataset.ref=t?stamp(t):''
+  decisionDesk.textContent=kind==='review'?'验收交付':'查看审批'
+  command.hidden=!allowed&&!requesting&&!draft.value&&decisionDesk.hidden
+  draft.hidden=deskSend.hidden=!allowed&&!requesting&&!draft.value
+  deskSend.disabled=requesting||!allowed
+  deskSend.textContent=queuedSend(t)?'排队追加':'发给本人'
+  if(!draft.value&&!requesting&&t)noticeDesk.textContent=board.receipts?.(t.id)[0]?.label||''
+  if(draft.value&&(!t||draftTo!==stamp(t)))noticeDesk.textContent='轮次变化，请清空后重填'
   for(const b of screen.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===mode)
   frame.hidden=!web;photo.hidden=!showImage;code.hidden=!!(web||showImage)
   $('reloadPreview').hidden=!web
@@ -955,6 +994,8 @@ export function officeWorld(api){
   for(const r of data.rows){
    const row=el('div',null,'wallRow'),project=el('div')
    project.append(el('strong',r.name),el('small',r.total+' 个会话　'+r.busy+' 工作中　'+r.blocked+' 需处理　'+r.done+' 本轮完成'))
+   const deck=api.deckFor?.(r.key)
+   if(deck)project.append(btn(deck.num+'F · 进入项目',jump(()=>api.visitFloor(r.key))))
    row.append(project,btn('看板',jump(()=>toolsUI.open('board',r.key))),btn('项目会议',jump(()=>toolsUI.open('meeting',r.key))))
    rows.append(row)
   }

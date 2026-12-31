@@ -1,3 +1,4 @@
+import {verdict} from './work-rules.js'
 import {visibleText} from './conversation.mjs'
 import {sessionState,diagnose} from './session-state.js'
 
@@ -17,7 +18,15 @@ export function deskTools(reports,projects,external){
   if(events.length>300)events.pop()
  }
  const reportRow=r=>({key:r.key,ref:r.ref,id:r.id,project:names.get(r.key),name:r.name,at:r.at})
- function brief({tasks,offline}){
+ function brief({tasks,offline},{since,until}={}){
+  const recent=[]
+  if(Number.isSafeInteger(since)&&since>0&&Number.isSafeInteger(until)&&since<until){
+   for(const r of [...reports.values()].reverse()){
+    if(r.at<=since||r.at>until)continue
+    recent.push({...reportRow(r),title:compact(r.title).slice(0,130),status:r.status,
+     result:r.rolled?'已回滚':r.reworked?'已返工':r.accepted?'已验收':r.status==='已完成'?verdict(r.testRuns).label:'查看原因'})
+   }
+  }
   const groups={wait:[],issue:[],review:[],work:[]}
   for(const t of tasks){
    const kind=diagnose(t)?.kind==='stall'?'issue':sessionState(t,t.manual&&t.review!=='closed'&&t.review!=='accepted')
@@ -29,7 +38,7 @@ export function deskTools(reports,projects,external){
    if(r.status==='已完成'&&!r.accepted&&!r.reworked&&!r.rolled)
     groups.review.push({...reportRow(r),title:compact(r.title).slice(0,130)})
   }
-  return {groups,offline,at:Date.now()}
+  return {groups,offline,at:Date.now(),recent}
  }
  function find(tasks,query){
   const q=typeof query==='string'?query.trim().slice(0,128):''

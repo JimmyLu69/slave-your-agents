@@ -1,3 +1,5 @@
+import {conflicts} from './social.js'
+import {activity,dispatchLedger,verdict,retest,confirmReview,queuedSend} from './work-rules.js'
 import {composerFiles} from './attachment.js'
 import {voiceInput} from './voice-input.js'
 import {recordingMode,recordingPacket,publicDemo} from './focus.js'
@@ -7,6 +9,7 @@ const $=s=>document.querySelector(s)
 const stageNames={think:'思考中',code:'编辑代码',image:'生成图片',review:'查看图片',test:'运行测试',read:'查阅资料',terminal:'执行命令',reply:'正在回复',work:'工作中',wait:'等待确认',error:'出错',done:'本轮结束',report:'本轮汇报',idle:'待命',stop:'已停止',stopping:'停止中',conflict:'多个来源'}
 export function phaseOf(t){
  if(!t)return 'idle'
+ if(t.approvals?.length)return 'wait'
  const terminal={'等待确认':'wait','多个来源':'conflict','出错':'error','已完成':'done','已停止':'stop','停止中':'stopping'}
  if(Object.hasOwn(terminal,t.status))return terminal[t.status]
  if(!active(t))return 'idle'
@@ -168,11 +171,12 @@ export function taskPanel(change,seatName){
   if(item.top<area.top)rows.scrollTop+=item.top-area.top
   else if(item.bottom>area.bottom)rows.scrollTop+=item.bottom-area.bottom
  }
- const feedback=new Map(),folded=new Set()
+ const feedback=dispatchLedger(),folded=new Set()
+ let clashes=[]
  let filter='all',firstScan=true,transcriptKey='',lastSelection='',syncProblem=false
  let reviewNeeded,refreshPending,signalQueued=false
  const group=t=>sessionState(t,!recordingMode&&t?.status==='已完成'?reviewNeeded?.(t):undefined)
- const label=t=>labels[group(t)]
+ const label=t=>activity(t,labels[group(t)])
  const writable=t=>!!(!recordingMode&&t&&online&&!pending.has(t.id)&&(t.number||t.control))
  const canSteer=t=>writable(t)&&!t.stopOnly&&!t.tempJob&&group(t)!=='wait'&&(!active(t)||t.status==='工作中'&&t.canSteer!==false)
  const voice=voiceInput('taskMic',input,{
@@ -230,7 +234,7 @@ export function taskPanel(change,seatName){
    for(const t of tasks){
     const seat=who(t)
     const tag=[t.provider,mode(t),t.ref].filter(Boolean).join(' · ')
-    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),label(t)+(t.approvals?.length>1?' ×'+t.approvals.length:t.queued?' +'+t.queued:''),tag,shortTime(t.updatedAt||t.startedAt),group(t),seat])
+    entries.push([t.id,t.provider,brief(t).replace(/\s+/g,' ').slice(0,150),label(t)+(t.approvals?.length>1?' ×'+t.approvals.length:''),tag,shortTime(t.updatedAt||t.startedAt),group(t),seat])
    }
   }
   $('#revealSession').hidden=!get(selected)||entries.some(([id])=>id===selected)
@@ -332,7 +336,7 @@ export function taskPanel(change,seatName){
   const name=task?.provider||picker.value
   const available=providers[name]
   const queueOnly=task?.mode==='queue',background=task?.mode==='background'
-  const queued=queueOnly||task?.mode==='editor'||task?.number&&name!=='Codex'
+  const queued=queuedSend(task)
   $('#newTask').hidden=newTask
   $('#dispatch').hidden=!newTask
   $('#run').hidden=!newTask
@@ -426,6 +430,11 @@ export function taskPanel(change,seatName){
    const awaiting=group(task)==='review'
    hint(awaiting?'待验收':'本轮已交付',awaiting?'查看执行结果和代码差异，可接受或返工。':'查看本轮产出','查看交付',()=>showProjects({ref:task.id+'/'+task.round}),'done')
   }
+  else if(task&&clashes.some(c=>c.ids.includes(task.id))){
+   const conflict=clashes.find(c=>c.ids.includes(task.id))
+   const peers=conflict.ids.filter(id=>id!==selected).map(id=>get(id)).filter(Boolean)
+   hint('多人修改同一文件',conflict.file+' · '+peers.map(t=>who(t)||t.provider).join(' / '),'核对分工',()=>showProjects({tab:0}),'error',true)
+  }
   else if(task?.tempJob)hint('临时团队执行中','本阶段完成后会自动释放会话。','查看团队',()=>showProjects({tab:2}),'done')
   $('.sendHint').hidden=input.hidden
   $('.sendHint').textContent=(/Mac/.test(navigator.platform)?'⌘':'Ctrl')+' ↵'
@@ -434,12 +443,23 @@ export function taskPanel(change,seatName){
   $('#path').textContent=path||''
   $('#path').title=task?.project.cwd||path||''
   $('#composer').hidden=readOnly
-  const note=feedback.get(selected)
-  if(note&&task?.messages){
-   const i=task.messages.findLastIndex(m=>m.role==='user'&&m.at>=note.at-1500&&m.text?.trim()===note.text.trim())
-   if(i>=0)note.label=task.messages.slice(i+1).some(m=>m.role==='assistant')?'收到回复 · '+shortTime(task.messages.at(-1).at):'原会话已收到 · '+shortTime(task.messages[i].at)
+  const notes=feedback.read(task),receipt=$('#receipt')
+  const stamp=JSON.stringify([selected,...notes.map(n=>[n.at,n.label])])
+  if(receipt.dataset.stamp!==stamp){
+   receipt.dataset.stamp=stamp
+   const expanded=receipt.querySelector('details')?.open
+   receipt.replaceChildren()
+   if(notes.length){
+    const list=element('details')
+    list.open=!!expanded
+    list.append(element('summary','',notes[0].label+' · '+shortTime(notes[0].at)))
+    for(const n of notes){
+     const line=element('p','',shortTime(n.at)+' · '+n.label+'　'+n.text.slice(0,100))
+     line.translate=false;list.append(line)
+    }
+    receipt.append(list)
+   }
   }
-  $('#receipt').textContent=note?.label||''
   $('#agentInfo').textContent=!task&&!newTask?'':readOnly?'只读会话，请在原客户端操作。':
    task?.desktopStop?'追加指令会排队。中断只针对当前轮次，收到中断记录后才会更新状态。':
    queueOnly&&task.desktop&&busy?'桌面端未开放中断接口。可排队追加，或打开原会话手动停止。':
@@ -507,6 +527,7 @@ export function taskPanel(change,seatName){
  let floorKey='',suiteOwner=''
  function sync(snapshot=false,externalFresh=false){
   for(const t of all()){preserveName(t.project?.name);preserveName(who(t));record(t)}
+  clashes=recordingMode?[]:conflicts(all())
   const notices=history.update(all(),performance.now())
   for(const {project} of projects.values())preserveName(project.name)
   const home=projects.get(floorKey)||projects.values().next().value
@@ -583,10 +604,8 @@ export function taskPanel(change,seatName){
    if(bundle?.length)files.clear(bundle)
    if(action==='open')return result
    if(externalRevision)record(task).rework++
-   if(!create){
-    if(action==='steer'||action==='continue')feedback.set(id,{at:sentAt,text:action==='continue'?'继续干活':text,label:task.mode==='queue'?'已入队 · 等待原会话接收':active(task)&&task.number&&task.provider!=='Codex'?'已排队 · 本轮结束后发送':'已发送 · '+shortTime(sentAt)})
-    else feedback.delete(id)
-   }
+   if(create||['steer','continue','rework'].includes(action))
+    feedback.sent(create?result:id,task,action==='continue'?'继续干活':text,sentAt,null,!create&&queuedSend(task))
    if(task?.control){
     await scan()
     if(task.mode!=='queue')for(const delay of [450,1400,2700])setTimeout(()=>{
@@ -594,6 +613,9 @@ export function taskPanel(change,seatName){
     },delay)
    }
    return result
+  }catch(e){
+   if(!create&&['steer','continue','rework'].includes(action))feedback.sent(id,task,action==='continue'?'继续干活':text,sentAt,e.message)
+   throw e
   }finally{pending.delete(id);render()}
  }
  $('#openDesktop').onclick=async()=>{
@@ -730,7 +752,7 @@ export function taskPanel(change,seatName){
   jobs:()=>[...jobs.values()].sort((a,b)=>Number(b.running)-Number(a.running)||b.startedAt-a.startedAt),scope(key,owner){floorKey=key;suiteOwner=owner;sync()},
   sources:()=>providers,departures:()=>[...past.values()].sort((a,b)=>b.endedAt-a.endedAt),
   detached:()=>[...external.values()].filter(t=>hidden.has(t.id)),lead:()=>lead,projects:()=>[...projects.values()].map(w=>w.project),
-  selected:()=>selected,who,connected:()=>online,workspace:key=>projects.get(key)}
+  clashes:()=>clashes,receipts:id=>feedback.read(get(id)),selected:()=>selected,who,connected:()=>online,workspace:key=>projects.get(key)}
 }
 
 // This panel never requests new permissions. It displays callbacks held by
@@ -783,6 +805,7 @@ export function management(board,tools,scene){
   const record={kind:'delivery',key,id:t.id,ref,project:t.project,name:identify(t),at,
    request:d?d.request:request(t),answer:d?d.answer:t.answer||reply?.text,
    image:d?d.image:reply?.image,sharedImage:d?.sharedImage,
+   testRuns:d?d.testRuns:t.testRuns,terminal:d?d.terminal:t.terminal,
    patch:d?d.patch:t.patch,diff:ref===round(t)?t.diff:'',fresh}
   deliveries.set(key,record)
   if(fresh)scene.notify(t.id)
@@ -936,6 +959,10 @@ export function management(board,tools,scene){
  }
  function showDelivery(r){
   const t=board.get(r.id),available=reviewable(t,r)
+  const outcome=verdict(r.testRuns)
+  const evidence=node('strong',outcome.label,'prEvidence')
+  evidence.dataset.verdict=outcome.key
+  detail.append(evidence)
   const actions=node('div',null,'ticketActions')
   if(available){
    const accept=!r.accepted
@@ -943,12 +970,13 @@ export function management(board,tools,scene){
     if(updating.has(r.key))return
     const latest=board.get(r.id)
     if(!reviewable(latest,r)||tools.accepted(latest)===accept)return note('会话轮次已更新')
+    if(accept&&!confirmReview(r.testRuns,confirm))return
     updating.add(r.key)
     for(const b of actions.children)b.disabled=true
     try{
      if(latest.number){
       const response=await fetch('/desk/project',{method:'POST',headers:{'Content-Type':'text/plain'},
-       body:JSON.stringify({action:'accept',key:r.project.key,ref:r.id+'/'+r.ref,accepted:accept}),signal:AbortSignal.timeout(15000)})
+       body:JSON.stringify({action:'accept',key:r.project.key,ref:r.id+'/'+r.ref,accepted:accept,acknowledgeFailure:accept&&outcome.key==='fail'||undefined}),signal:AbortSignal.timeout(15000)})
       const result=await response.json()
       if(!response.ok||!result.ok)throw Error(result.error||'操作失败')
      }
@@ -959,8 +987,23 @@ export function management(board,tools,scene){
      note(accept?'已验收':'已撤回验收')
     }catch(e){note(e.message)}
     finally{updating.delete(r.key);signature='';updateInbox()}
-   },'ink')
+   },outcome.key==='fail'&&accept?'':'ink')
    actions.append(button)
+   if(accept&&outcome.key!=='pass'&&board.canSteer(t))actions.prepend(btn('补测',async()=>{
+    if(!reviewable(board.get(r.id),r)||updating.has(r.key)||!confirm('请原员工补测并回传结果？'))return
+    updating.add(r.key)
+    try{
+     if(t.number){
+      const res=await fetch('/desk/project',{method:'POST',headers:{'Content-Type':'text/plain'},
+       body:JSON.stringify({action:'rework',key:r.project.key,ref:r.id+'/'+r.ref,text:retest,newSession:false}),signal:AbortSignal.timeout(15000)})
+      const result=await res.json()
+      if(!res.ok||!result.ok)throw Error(result.error||'操作失败')
+     }else await board.send('rework',r.id,retest)
+     note('已提交补测')
+    }
+    catch(e){note(e.message)}
+    finally{updating.delete(r.key);signature='';updateInbox()}
+   },outcome.key==='fail'?'ink':''))
    if((t.number||t.control)&&!t.stopOnly&&!t.worker&&accept)actions.append(btn('打回返工',()=>{
     const latest=board.get(r.id)
     if(!reviewable(latest,r)||tools.accepted(latest))return note('会话轮次已更新')
@@ -982,6 +1025,7 @@ export function management(board,tools,scene){
    img.onclick=()=>img.classList.toggle('large')
    detail.append(node('small',img.alt+' · 点击缩放'),img)
   }
+  section('运行结果',r.terminal)
   section('本轮补丁',r.patch)
   section('项目共享 Git 改动 · 可能包含其他进程的修改',r.diff)
   section('原始任务',r.request)

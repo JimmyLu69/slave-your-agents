@@ -1,3 +1,4 @@
+import {deskFocus} from './performance.js'
 import {tools as fieldTools,receipts,hitSummary} from './field-tools.js'
 import {lookSettings} from './view-input.js'
 import {tr,currentLanguage,canvasSans,typographyKey} from './language.js'
@@ -3512,7 +3513,7 @@ function workstationHardware(){
  for(const unit of units){
  const {d,transform,bounds,fans}=unit
  if(!d.pod.active)continue
- const working=!d.smoking&&(d.real?busy&&!drawRig.away:d.occupant?.lit===true)
+ const working=!d.smoking&&(d.real?busy&&!drawRig.away:d.occupant?.lit===true&&d.occupant.onDuty)
  unit.speed=T.MathUtils.damp(unit.speed,working?8.5:0,4,dt)
  unit.angle=(unit.angle+unit.speed*dt)%(2*PI)
  if(!frustum.intersectsSphere(bounds)||blocked(view.position,bounds.center,.55,1.6))continue
@@ -3753,7 +3754,7 @@ const wakeScene=()=>{
  if(hudQuiet){hudQuiet=false;document.body.classList.remove('hudQuiet')}
  pacer.wake(lastInput)
 }
-for(const name of ['pointerdown','pointermove','wheel','keydown','keyup','focus']){
+for(const name of ['pointerdown','pointermove','wheel','keydown','keyup','focus','resize','office-language']){
  window.addEventListener(name,wakeScene,{capture:true,passive:true})
 }
 const popups=[$('#officeMore'),$('#keysHelp'),$('#deskMore')]
@@ -4258,6 +4259,7 @@ canvas.onpointermove=e=>{
  const delta=motion.read(e,locked)
  if(!delta)return
  const {dx,dy}=delta
+ if(field?.watching&&Math.hypot(dx,dy)>1)field.stop()
  if(employeePress&&(employeePress.travel+=Math.hypot(dx,dy))>6)employeePress=null
  if(drink.look&&keys.has('KeyH')&&!e.buttons){
  const p=drink.look
@@ -4898,10 +4900,10 @@ function employeeLabels(){
  }
  visible.sort((a,b)=>a.score-b.score)
  for(const r of visible){
- if(placed.length>=(mode===2?1:10))break
+ if(placed.length>=(mode===2?1:zoomed?5:4))break
  const {m,tag,dist,x,y}=r
  const focus=!placed.length&&r.aim<.6
- const compact=dist>3.6&&!focus
+ const compact=!focus&&dist>2.45
  const visitTask=m?.visitorTask
  const provider=visitTask?.provider||(m?m.provider:state.provider)
  const owner=visitTask||taskBoard?.get(m?m.live:taskBoard.lead())
@@ -4919,7 +4921,7 @@ function employeeLabels(){
  if(nearTrace(view.position,r.dir,dist-.24,1.56,true)||nearTrace(view.position,r.dir,dist-1.05,1.4,true))continue
  placed.push({left,top,right:left+width,bottom:top+height})
  r.draw=true
- const working=visitTask?.busy??(m?m.onDuty:busy)
+ const working=(visitTask?.busy??(m?m.onDuty:busy))&&(!owner||taskBoard.state(owner)==='work')
  const occupying=owner
  if(!maskDisplays&&owner)put(r.id,'#'+String(owner.number??owner.id.slice(-4))+' · '+tr(company?.amount(owner)||'费用未知'))
  if(maskDisplays)put(r.id,/^staff-\d+$/.test(occupying?.id)?'#'+occupying.id.slice(6):'')
@@ -4984,7 +4986,7 @@ function employeeLabels(){
  say('员工标识 · '+modeNames[mode]+'　N 切换')
  }}
 }
-const badges=employeeLabels()
+const badges=employeeLabels(),stableTarget=deskFocus()
 function converse(m){
  if(m?.live)quickEmployee.open(m.live)
 }
@@ -5358,6 +5360,10 @@ async function recallWorker(m){
  if(!id)return receive('未发送','没有绑定会话')
  const t=taskBoard.get(id)
  const warn=reason=>receive('未发送','未发送 · '+reason)
+ if(t?.approvals?.length||t?.status==='等待确认'){
+  if(!drink.reportQueue.includes(id)&&drink.reporter!==id)drink.reportQueue.unshift(id)
+  return warn('等待审批 · 按 J 查看求助')
+ }
  if(!online||!t)return warn('会话已离线')
  if(!t.number&&(!t.control||t.stopOnly))return warn('当前连接不支持发消息')
  const working=t.busy??(t.status==='工作中')
@@ -6421,9 +6427,9 @@ function visitors(ms){
  reportPad.offer(visit.actor,notice?{...task,notice}:task,alert?.title||taskBoard.label(task))
 }
 // Pause only the 3D loop. Events, approvals and server workflows remain live.
-let field,frameHandle,pausedAt=null,firstView=startup?'roster':''
+let field,frameHandle,patrolMove=null,pausedAt=null,firstView=startup?'roster':''
 function syncRendering(){
- const managing=!drawer.hidden||document.querySelector('#prCenter[open],#ops[open],#workReplay[open],#deliveryHall[open],#safeRoster[open],#liveDesk[open]')
+ const managing=!drawer.hidden||document.querySelector('#playback[open],#nativeGame[open],#review[open],#prCenter[open],#ops[open],#workReplay[open],#deliveryHall[open],#safeRoster[open],#liveDesk[open]')
  const sceneNeeded=deskDialog.open||transit||companyDialog.open&&['cctv','phone','decor'].includes(companyDialog.dataset.page)
  const paused=!!(document.hidden||!firstView&&!sceneNeeded&&(managing||companyDialog.open))
  document.body.dataset.scenePaused=String(paused)
@@ -6449,7 +6455,9 @@ function frame(ms){
  const playing=keys.size||stick.x||stick.z||pressed||pending||aimHeld||attack||drink.reload||drink.air||drink.stairs||drink.elapsed||transit||exitShot
  if(!pacer.due(ms,frameMode,document.hasFocus(),playing,reading&&!transit&&!deskDialog.open))return
  if(playing||reading||drag||drink.stationView||popups.some(p=>p.open))lastInput=ms
- const quiet=ms-lastInput>5500
+ const quiet=ms-lastInput>3200
+ drink.crowd=staff.team.length
+ drink.inspecting=field?.watching||drink.viewingSession
  if(hudQuiet!==quiet)document.body.classList.toggle('hudQuiet',hudQuiet=quiet)
  if(autoQuality){
   const step=governor.sample(ms,quality,pacer.capped||!!transit||reading)
@@ -6561,6 +6569,7 @@ function frame(ms){
  executive.kb.release()
  }
  if(field?.watching)followWorker(field.watching,dt,ms)
+ else patrolMove=null
  cam.rotation.set(pitch,yaw,0,'YXZ')
  if(!drink.action&&!drink.stairs&&!free(p.x,p.z)){
  for(let k=0;k<32;k++){
@@ -6609,6 +6618,7 @@ function frame(ms){
  target={desk:deskX,screenId,name:(screenId?'放大屏幕 · ':'查验成果 · ')+deskX.project+' / '+deskX.provider}
  }else if(!target?.employee&&target?.name!=='Alex')target=null
  }
+ target=stableTarget(ms,target,!drink.gear&&!drink.action&&deskX,deskX?.real?taskBoard?.lead():deskX?.occupant?.live)
  caseDesk=null
  if(!drink.action&&!drink.kind&&!drink.gear&&!drink.air&&!drink.crouch&&!oldAngle&&!target?.type&&pitch>-.85){
  let best=3
@@ -6630,7 +6640,7 @@ function frame(ms){
  const menuHint=!maskDisplays&&!drink.gear&&!drink.look&&(target?.employee?.live||target?.name==='Alex'&&drink.hasLead)
  const affordance=$('#prompt')
  if(menuHint){
-  const tip=tr('右键查看操作')+' · '+tr('按住 T 喊话')
+  const tip=tr('按住 T 喊话')
   if(affordance.dataset.menu!==tip)affordance.dataset.menu=tip
  }else if(affordance.hasAttribute('data-menu'))delete affordance.dataset.menu
  if(target)$('#prompt').lastChild.textContent='　'+(pendingUse?'正在让出位置…':occupying?'优先使用 · '+(target.machine?.name||target.name)+'　/　'+occupying+' 让位':target.name==='Alex'?(drink.hasLead?'与'+(drink.leadName||'陈致远 · Alex')+' 对话　/　I 查验':'打开工作台　/　I 查验'):target.name)
@@ -6645,10 +6655,10 @@ function frame(ms){
   else if(drink.gear)hint=gearHint(drink.gear)
   else if(!meeting&&drawRig.away)hint=(drink.leadName||'Alex')+'  /  '+drawRig.status
  }
- if(ms>=until&&!meeting&&!drink.gear&&!drink.action&&!drink.kind&&!drink.air&&!drink.crawl&&!drink.stairs){
+ if(ms>=until&&!menuHint&&!target?.desk&&!meeting&&!drink.gear&&!drink.action&&!drink.kind&&!drink.air&&!drink.crawl&&!drink.stairs){
   hint=props.hint()||hint
  }
- if(caseDesk&&!props.carried)hint='F　近看机箱'+(hint?'　·　'+hint:'')
+ if(caseDesk&&!props.carried&&!menuHint&&!target?.desk&&ms>=until)hint='F　近看机箱'+(hint?'　·　'+hint:'')
  const note=$('#note')
  if(note.textContent!==hint)note.textContent=hint
  if(drink.arrival&&drawer.hidden&&tour.hidden){
@@ -6853,7 +6863,7 @@ taskBoard=taskPanel(data=>{
  if(!drink.hasLead)drawRig.actor.visible=false
  drink.leadId=state.conversation
  drink.leadTitle=deskDuty(state)
- drink.workPhase=state.behavior||'idle'
+ drink.workPhase=online&&state.behavior||'idle'
  for(const b of document.querySelectorAll('[data-trip]'))b.hidden=!drink.hasLead||!!meeting
  busy=state.busy??['工作中','停止中'].includes(state.status)
  if(data.local)applyActivity({local:data.local,agents:data.agents})
@@ -6867,7 +6877,7 @@ taskBoard=taskPanel(data=>{
  for(const m of staff.team)if(m.live){
   const task=taskBoard.get(m.live)
   if(!task)continue
-  m.behavior=task.behavior
+  m.behavior=online?task.behavior:'idle'
   m.liveStatus=taskBoard.label(task)
   if(m.reserved?.occupant===m){
    paintSeatTag(m.reserved,task)
@@ -6914,7 +6924,23 @@ const managerUI=management(taskBoard,toolsUI,{
 })
 // Inspect work without sending a turn or changing the worker's reported status.
 const patrolScreen=panel(768,432,()=>{})
-function visitWorker(id){
+function glideTo(id,x,z,heading,tilt){
+ const p=cam.position,short=Math.hypot(x-p.x,z-p.z)<4&&Math.abs(p.y-1.58)<.16
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+ let clear=short&&!reduced
+ for(let i=1;clear&&i<20;i++)clear=free(p.x+(x-p.x)*i/20,p.z+(z-p.z)*i/20,true)
+ if(!clear){
+  p.set(x,1.58,z)
+  if(!reduced)canvas.animate?.([{opacity:.35},{opacity:1}],{duration:300})
+ }
+ const turn=Math.atan2(Math.sin(heading-yaw),Math.cos(heading-yaw))
+ if(reduced){yaw=heading;pitch=tilt;patrolMove=null;return}
+ patrolMove={id,from:p.clone(),to:new T.Vector3(x,1.58,z),elapsed:0,duration:clear?.58:.33,
+  heading:clear?yaw:heading-Math.sign(turn)*Math.min(.19,Math.abs(turn)),tilt:clear?pitch:tilt-.05,
+  endPitch:tilt,endYaw:yaw+turn}
+ if(!clear)patrolMove.endYaw=heading
+}
+function visitWorker(id,glide=false){
  if(meeting)return '请先结束会议再巡视。'
  const d=id===taskBoard.lead()?fixed:staff.team.find(m=>m.live===id)?.reserved
  if(!d?.pod.active)return '这名员工暂时没有工位。'
@@ -6923,7 +6949,8 @@ function visitWorker(id){
   const x=d.x+dx*s,z=d.z+s*back
   if(!free(x,z,true))continue
   exitShot=null;openPanel(false);endAction();resetHeight();tour.hidden=true
-  cam.position.set(x,1.58,z);yaw=Math.atan2(x-d.x,z-d.z);pitch=-.23
+  if(glide)glideTo(id,x,z,Math.atan2(x-d.x,z-d.z),-.23)
+  else{cam.position.set(x,1.58,z);yaw=Math.atan2(x-d.x,z-d.z);pitch=-.23}
   return
  }
  return '工位旁没有可用的落脚点。'
@@ -6934,11 +6961,18 @@ let following='',lastAngleAt=0
 const vantage=new T.Vector3()
 function followWorker(id,dt,ms){
  const lead=id===taskBoard.lead(),m=lead?null:staff.team.find(r=>r.live===id)
+ if(patrolMove?.id===id){
+  const a=patrolMove,u=T.MathUtils.smootherstep(a.elapsed+=dt,0,a.duration)
+  cam.position.lerpVectors(a.from,a.to,u)
+  yaw=T.MathUtils.lerp(a.heading,a.endYaw,u);pitch=T.MathUtils.lerp(a.tilt,a.endPitch,u)
+  if(u>=1)patrolMove=null
+  return
+ }
  const desk=lead?fixed:m?.reserved,at=lead?drawRig.at:m?.at
  if(!at||!desk||drink.stairs||drink.action||drink.traffic?.away(id)||staff.arrivals.has(id)||
     m?.place?.kind==='wc'||at.z>6.68&&Math.abs(at.x)>11.4)return
  if((lead?!drawRig.away:m.phase==='work')||Math.hypot(at.x-desk.x,at.z-desk.z)<1.16){
-  if(following===id){following='';visitWorker(id)}
+  if(following===id){following='';visitWorker(id,true)}
   return
  }
  const pos=cam.position
@@ -6953,14 +6987,15 @@ function followWorker(id,dt,ms){
     const angle=back+k*Math.PI/4
     vantage.set(at.x+radius*Math.sin(angle),1.58,at.z+radius*Math.cos(angle))
     if(!free(vantage.x,vantage.z,true)||blocked(vantage,at,.22,1.69))continue
-    pos.copy(vantage);distance=radius;found=true;break
+    glideTo(id,vantage.x,vantage.z,angle,-Math.atan2(.32,radius));distance=radius;found=true;break
    }
    if(found)break
   }
   if(!found)return
   following=id
+  return
  }
- const angle=Math.atan2(pos.x-at.x,pos.z-at.z),mix=cut?1:1-Math.exp(-dt*9)
+ const angle=Math.atan2(pos.x-at.x,pos.z-at.z),mix=1-Math.exp(-dt*6)
  yaw+=Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw))*mix
  pitch+=(-Math.atan2(.32,distance)-pitch)*mix
 }
@@ -7056,6 +7091,7 @@ peopleUI=personnel(taskBoard,{
 })
 world=officeWorld({
  scene,desks,chair,limits,board:taskBoard,screen:executive.dashboard,toolsUI,managerUI,say,
+ deckFor:key=>building?.directory().find(f=>f.key===key),visitFloor:key=>jumpFloor(key),
  prepare(){keys.clear();unlock()},
  meeting:()=>!!meeting,toggle:()=>toggleMeeting(),
  weather(level,cloud){weatherLevel=level;cloudLevel=cloud},
@@ -7168,12 +7204,18 @@ window.addEventListener('storage',e=>{if(e.key==='office-tickets-v1')queueMicrot
 if(!maskDisplays){
  field=fieldTools(taskBoard,{
   inspect:reviews.exhibit,prepare(){closeMenus();releaseControls()},
-  stopReason:()=>meeting||transit||drink.action||drink.stairs||drink.crawl||drink.stationView||drink.air||props.carried||document.hidden||!!document.querySelector('dialog[open]'),
+  handle(t){
+   const kind=taskBoard.state(t)
+   if(kind==='wait'||kind==='issue')managerUI.open('issues',t.id)
+   else if(kind==='review')managerUI.report(t.id)
+   else toolsUI.watchDesk(t.id)
+  },
+  stopReason:()=>!drawer.hidden||meeting||transit||drink.action||drink.stairs||drink.crawl||drink.stationView||drink.air||props.carried||document.hidden||!!document.querySelector('dialog[open]'),
   visit(t){
    following=''
    if(building.level()!==68&&!jumpFloor(''))return true
-   if(!visitWorker(t.id))return false
-   return !jumpFloor(t.project.key)||!!visitWorker(t.id)
+   if(!visitWorker(t.id,true))return false
+   return !jumpFloor(t.project.key)||!!visitWorker(t.id,true)
   },say
  })
 }
@@ -7237,6 +7279,41 @@ function createReview(){
  }
  let current,member,zone,position=0,items=[],archives=[],reports=new Map(),revision=new Map(),waiting=null
  let playbackURL,db
+ const retests=new Map()
+ function buildKey(game){
+  if(!game)return ''
+  return game.native?game.ticket:game.entry+'@'+game.stamp
+ }
+ function trackRetests(){
+  let changed=false
+  for(const [key,r] of retests){
+   const t=taskBoard?.get(r.id),build=buildsByKey.get(key)
+   const sent=t?.messages?.findLast(m=>m.role==='user'&&m.at>=r.submitted-1500&&m.text?.startsWith('[office-feedback]')&&m.text.includes(r.text))
+   if(sent?.round)r.round=sent.round
+   if(r.round&&t?.project?.key===key&&((t.delivery?.round===r.round&&t.delivery.at>=r.submitted)||
+    (t.round===r.round&&t.status==='已完成'&&t.endedAt>=r.submitted)))r.complete=true
+   const revision=build?.revision?.split('/')||[]
+   const updated=!!build&&(buildKey(build)!==r.initial||r.files.some((stamp,i)=>stamp!==revision[i]))
+   const ready=!!(r.complete&&updated)
+   if(ready!==r.ready){
+    changed=true;r.ready=ready
+    if(ready)say('游戏墙 · '+build.name+' 有新版待复测')
+   }
+  }
+  if(playback.open)showRetest($('#playback iframe').dataset.project)
+  return changed
+ }
+ function showRetest(key){
+  const item=retests.get(key),ack=$('#verifyBuild')
+  ack.hidden=!item
+  if(!item)return
+  const same=playbackURL===buildsByKey.get(key)?.url
+  ack.textContent=item.ready&&same&&!item.reloaded?'加载新版复测':'标记已解决'
+  ack.title=item.text
+  const hint=$('#playHint')
+  if(hint.dataset.state==='error')return
+  playHint(item.ready&&!item.reloaded?'有新版待复测':item.complete?'反馈已回复，请核对修复':'反馈已发送 · 等待处理',item.ready?'ready':'sent')
+ }
  const message=text=>$('#reviewMessage').textContent=text
  let buildsByKey=new Map(),signature='',reading
  function discover(){
@@ -7247,7 +7324,7 @@ function createReview(){
    const {games}=await response.json(),next=JSON.stringify(games)
    if(signature!==next){
     buildsByKey=new Map(games.map(g=>[g.key,g]))
-    signature=next;walls()
+    signature=next;trackRetests();walls()
     if(dialog.open){projectOptions();refresh()}
    }
    return true
@@ -7350,10 +7427,11 @@ function createReview(){
  const photo=pinned?(pinned.image||pinned.delivery?.image||pinned.messages?.findLast(m=>m.image)?.image):catalog(p.key).find(r=>r.url)
  const exported=!!build?.url&&binding(p.key)===build.url
  const name=(exported||build?.native)&&build.title&&build.title!==p.name?build.title+' · '+p.name:p.name
- const token=JSON.stringify([typographyKey(),zones[i],p.key,name,pinned?.id,pinned?.answer,pinned?.current,photo?.url,linked,build?.ticket,build?.poster,exported&&build.stamp,exported&&build.cover])
+ const ready=retests.get(p.key)?.ready
+ const token=JSON.stringify([ready,typographyKey(),zones[i],p.key,name,pinned?.id,pinned?.answer,pinned?.current,photo?.url,linked,build?.ticket,build?.poster,exported&&build.stamp,exported&&build.cover])
  if(w.token===token)continue
  w.token=token
- const sample=p.key.startsWith('sim:'),label=build?.native?'启动游戏 · EXE':linked?'进入试玩':pinned?'查看交付':sample?'飞行试玩 · 示例':'设置试玩'
+ const sample=p.key.startsWith('sim:'),label=ready?'新版待复测':build?.native?'启动游戏 · EXE':linked?'进入试玩':pinned?'查看交付':sample?'飞行试玩 · 示例':'设置试玩'
  w.name=name+' · '+label+'   /   I 查验'
  buttons[24+i].textContent=(linked?'游戏墙 · ':pinned?'成果墙 · ':'')+name+(linked||pinned?'':sample?' · 试玩示例':' · 设置试玩')
  replacePanel(w.title,signPanel(name,'0'+(i+1),1536,144))
@@ -7378,7 +7456,7 @@ function createReview(){
  g.fillStyle='#bfddff';g.font='600 23px '+canvasSans();g.fillText(build?.native?'WINDOWS    /    EXE     ·     '+build.version:exported?'LIVE BUILD    /    '+new Date(build.stamp).toLocaleTimeString(currentLanguage()):linked?'PLAYTEST     /     0'+(i+1):tr('I    /    绑定游戏或导出 play/index.html'),62,102,890)
  g.fillStyle='white';g.font='600 86px '+canvasSans();g.fillText(name,58,304,915)
  }
- g.fillStyle='#0e151bf5';g.fillRect(0,507,1024,69)
+ g.fillStyle=ready?'#9a4b23':'#0e151bf5';g.fillRect(0,507,1024,69)
  g.fillStyle='#f5f5f7';g.font='600 24px '+canvasSans()
  g.fillText('E    '+tr(label)+'      /      '+tr('I    查验成果'),30,551,466)
  g.textAlign='right';g.fillText(p.name,992,551,480);g.textAlign='left'
@@ -7591,6 +7669,8 @@ function createReview(){
   showTitle(p.key,p.name,url)
   frame.onload=()=>{if(playback.open){frame.focus();frame.contentWindow.focus()}}
   frame.dataset.project=p.key;frame.src=url;playback.showModal();frame.focus()
+  if(retests.get(p.key)?.ready)retests.get(p.key).reloaded=true
+  showRetest(p.key)
  }
  if(dialog.open){dialog.close();return launch()}
  if(!wall||matchMedia('(prefers-reduced-motion: reduce)').matches)return launch()
@@ -7613,14 +7693,25 @@ function createReview(){
  }
  const webReport=feedbackButton('gameFeedback',$('#reloadBuild'))
  const nativeReport=feedbackButton('nativeFeedback',$('#leaveNative'))
- function openGameNote(key,frame){
+ const verify=feedbackButton('verifyBuild',$('#reloadBuild'))
+ verify.hidden=true
+ verify.onclick=()=>{
+  const key=$('#playback iframe').dataset.project,r=retests.get(key)
+  if(!r)return
+  if(r.ready&&!r.reloaded&&playbackURL===buildsByKey.get(key)?.url)return $('#reloadBuild').click()
+  if(!window.confirm(tr('已复测并确认解决？')+'\n'+r.text))return
+  retests.delete(key);walls();verify.hidden=true;playHint('已确认解决')
+ }
+ function openGameNote(key,frame,wallKey=key){
   if(!key||maskDisplays)return
   const targets=taskBoard.all().filter(t=>t.project.key===key&&t.number&&!t.tempJob&&!t.departing&&t.status!=='等待确认'&&t.status!=='停止中')
    .map(t=>({id:t.id,provider:t.provider,name:taskBoard.who(t)||t.hireName,number:t.number,round:t.round}))
   const source=frame&&playbackURL===buildsByKey.get(key)?.url?gameFrame(frame):null
-  annotate({key,targets,source,done:()=>{
-   if(frame&&playback.open)playHint('已发送反馈，修复后点重新加载','sent')
-   else say('已发送反馈')
+  const build=buildsByKey.get(wallKey)
+  annotate({key,targets,source,done:(id,info)=>{
+   retests.set(wallKey,{...info,id,ready:false,initial:buildKey(build),files:build?.revision?.split('/')||[]})
+   trackRetests();walls()
+   if(!frame||!playback.open)say('已发送反馈')
   }})
  }
  webReport.onclick=()=>{
@@ -7632,7 +7723,7 @@ function createReview(){
  async function playNative(game){
   const visit=++nativeVisit,status=$('#nativeState')
   nativeReport.hidden=maskDisplays||!game.projectKey
-  nativeReport.onclick=()=>openGameNote(game.projectKey)
+  nativeReport.onclick=()=>openGameNote(game.projectKey,null,game.key)
   $('#nativeTitle').textContent=game.title
   const confirm=$('#confirmNative'),source=$('#nativeSource')
   source.hidden=confirm.hidden=!game.entry
@@ -7698,6 +7789,8 @@ function createReview(){
   playbackURL=binding(key)
   showTitle(key,gameProjects().get(key)?.name||'本机试玩',playbackURL)
   frame.src=playbackURL
+  if(retests.get(key)?.ready)retests.get(key).reloaded=true
+  showRetest(key)
  }
  function leavePlayback(){
   playback.close()
@@ -7794,7 +7887,7 @@ function createReview(){
  }
  function sync(workspaces){
  if(maskDisplays)return
- if(pins.size)walls()
+ if(trackRetests()||pins.size)walls()
  for(const {project,revision:v} of workspaces){
  const key=project.key
  if(revision.get(key)===v)continue

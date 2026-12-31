@@ -1,3 +1,4 @@
+import {conflicts} from './social.js'
 import {recordingFeed} from './away.mjs'
 import {randomBytes} from 'node:crypto'
 import {spawn} from 'node:child_process'
@@ -20,8 +21,8 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
   return {...view,offline:!agents,tasks:[...view.tasks,...(agents||[]).filter(t=>!manager.has(t.id))]}
  }
  function who(t){return t.hireName||t.provider+' · '+(t.number?'#'+t.number:t.ref?.slice(-6)||t.id.slice(-6))}
- async function snapshot(){
-  const {tasks,providers,workspaces,offline}=await people()
+ async function snapshot(source){
+  const {tasks,providers,workspaces,offline}=source||await people()
   return {projects:workspaces.map(({project:{name,key}})=>({name,key})),providers,offline,
    flows:flows.list().filter((f,i,all)=>f.running||i>=all.length-12)
     .map(({id,key,project,goal,status,mode,running,cancel,startedAt,updatedAt,total,lines})=>({
@@ -29,11 +30,12 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
      lines:(lines||[]).map(({role,name,id,round,state,startedAt,endedAt})=>({role,name,id,round,state,startedAt,endedAt}))
     })),
    tasks:tasks.map(t=>({
+    queued:t.queued,testRuns:t.testRuns,
     review:t.delivery?.round===t.round?t.delivery?.review:undefined,
     statusKey:t.round||t.turnKey||t.version||t.messages?.findLast(m=>m.role==='user')?.at||t.startedAt||t.title,lastPrompt:t.messages?.findLast(m=>m.role==='user')?.at,
     key:t.project.key,number:t.number,tempJob:t.tempJob,canAssign:!!(!t.busy&&!t.worker&&!t.tempJob&&!t.stopOnly&&(t.number||t.control)&&!['等待确认','多个来源','停止中'].includes(t.status)),
     id:t.id,name:who(t),provider:t.provider,model:t.model,project:t.project.name,ref:t.round??t.version,
-    busy:t.busy,status:t.status,stage:t.stage,manual:!t.number,background:t.mode==='background',
+    busy:t.busy,status:t.status,stage:t.stage,control:!!t.control,stopOnly:!!t.stopOnly,manual:!t.number,background:t.mode==='background',
     stop:!!((t.number||t.control)&&(t.busy||t.worker)&&(t.mode!=='queue'||t.desktopStop)),
     steer:!!(!t.tempJob&&(t.number||t.control)&&!t.stopOnly&&t.status!=='等待确认'&&(!t.busy||t.canSteer!==false)),
     title:t.current||t.title||t.prompt||'',text:(t.problem||t.stream||t.answer||t.terminal||t.messages?.at(-1)?.text||t.log||'').slice(-3500),
@@ -106,7 +108,7 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
  async function handle(path,data){
   switch(path){
    case 'snapshot':return snapshot()
-   case 'brief':return ops.tools.brief(await snapshot())
+   case 'brief':return ops.tools.brief(await snapshot(),data)
    case 'journal':return ops.tools.journal()
    case 'find':return ops.tools.find((await people()).tasks,data.q)
    case 'recording':return recording(await people())
@@ -124,7 +126,7 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
     if(updates.busy)throw Error('更新中')
     return ops.shift.action(data)
    case 'projects':{
-    const view=await snapshot()
+    const live=await people(),view=await snapshot(live)
     for(const t of view.tasks)if(!view.projects.some(p=>p.key===t.key))
      view.projects.push({key:t.key,name:t.project,external:true})
     const project=view.projects.find(p=>p.key===data.key)||view.projects[0]
@@ -132,10 +134,11 @@ export function controls({url,manager,live,flows,fixture,shutdown,ops}){
     const info=ops.dispatchDesk.view(key,detail)
     if(detail){
      info.targets=targets(view.tasks)
-     info.trees=manager.snapshot().tasks.filter(t=>t.project.key===key&&t.worktree)
+     info.trees=live.tasks.filter(t=>t.project.key===key&&t.number&&t.worktree)
       .map(t=>({...t.worktree,id:t.id,name:who(t)}))
     }
-    return {projects:view.projects,providers:view.providers,project,dispatch:info,tasks:view.tasks.filter(t=>t.key===key),...ops.snapshot(key,data.view)}
+    const clashes=conflicts(live.tasks.filter(t=>t.project.key===key))
+    return {projects:view.projects,providers:view.providers,project,clashes,dispatch:info,tasks:view.tasks.filter(t=>t.key===key),...ops.snapshot(key,data.view)}
    }
    case 'assign':{
     const t=(await snapshot()).tasks.find(t=>t.id===data.id)

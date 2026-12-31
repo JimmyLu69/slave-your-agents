@@ -61,6 +61,16 @@ if(parent!==window){
 export function playWall(root,office){
  const mounts=['play','dist','build'].map(base=>({base,prefix:'/'+randomUUID()+'/'}))
  let cached
+ // Recheck only scripts, styles and data the game actually loaded. No tree scan.
+ const watched=new Map()
+ function revision(base,entry){
+  const versions=[entry.stamp]
+  for(const [name,source] of watched){
+   if(source!==base)continue
+   versions.push(asset(base,name)?.stamp||0)
+  }
+  return versions.join('/')
+ }
  async function title(entry){
   if(cached?.path===entry.path&&cached.stamp===entry.stamp)return cached.title
   const file=await open(entry.path,'r')
@@ -94,9 +104,10 @@ export function playWall(root,office){
   const selected=mounts.find(m=>req.url.startsWith(m.prefix))
   if(!selected)return fail()
   const {base,prefix}=selected
-  let file
-  try{file=asset(base,decodeURIComponent(req.url.split('?')[0].slice(prefix.length))||'index.html')}catch{}
+  let file,name
+  try{name=decodeURIComponent(req.url.split('?')[0].slice(prefix.length))||'index.html';file=asset(base,name)}catch{}
   if(!file)return fail()
+  if(/\.(?:m?js|wasm|css|json)$/i.test(name)&&watched.size<48)watched.set(name,base)
   r.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
    'Access-Control-Allow-Origin':'null','Content-Security-Policy':"sandbox allow-scripts allow-pointer-lock; default-src 'none'; script-src "+origin+" 'unsafe-inline' 'wasm-unsafe-eval'; style-src "+origin+" 'unsafe-inline'; img-src "+origin+" data: blob:; connect-src "+origin+"; font-src "+origin+" data:; media-src "+origin+" data: blob:; frame-ancestors "+office})
   if(req.method==='HEAD')return r.end()
@@ -126,6 +137,6 @@ export function playWall(root,office){
    })
   })
   await starting
-  return {url:'http://'+host+prefix,title:await title(entry).catch(()=>undefined),entry:base+'/index.html',stamp:entry.stamp,cover:asset(base,'cover.png')?.stamp}
+  return {url:'http://'+host+prefix,title:await title(entry).catch(()=>undefined),entry:base+'/index.html',revision:revision(base,entry),stamp:entry.stamp,cover:asset(base,'cover.png')?.stamp}
  }
 }

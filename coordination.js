@@ -1,3 +1,4 @@
+import {entertainment,rehearsal} from './work-rules.js'
 import {addresses,conflicts,pressure,incident,history,money,profile,setPersona,temperaments} from './social.js'
 import {voiceInput} from './voice-input.js'
 import {replay,highlight} from './reel.js'
@@ -44,7 +45,7 @@ const noteKey=t=>t.id+'@'+(t.round||t.version)
 export function coordination(board,api){
  const now=new Map(),seen=new Set(),reports=new Map()
  let clashes=[],cases=[],chosen='live',pending,revision=0,dirty=false,last='',lastCheck=0
- const stamp=t=>t&&[version(t),t.changed?.length,t.patch?.length].join('/')
+ const stamp=t=>[version(t),t.busy,t.worktree?.id]
  const who=t=>[board.who(t)||t.hireName,t.provider,t.number?'#'+t.number:t.id.slice(-5)].filter(Boolean).join(' · ')
  function identify(id){const t=board.get(id);return t?who(t):'已离开'}
  function visit(id,title,message,caseId){
@@ -60,7 +61,9 @@ export function coordination(board,api){
  }
  function collect(){
   if(recordingMode||!board.connected())return
-  const all=board.all(),sig=all.map(stamp).join(',')
+  // Reuse the workbench snapshot instead of scanning every patch again on each token.
+  const all=board.all(),detected=board.clashes?.()??conflicts(all)
+  const sig=JSON.stringify([all.map(stamp),detected])
   if(sig===last)return
   last=sig
   const members=new Set(all.map(t=>t.id))
@@ -77,7 +80,7 @@ export function coordination(board,api){
    }
   }
   const prev=clashes
-  clashes=conflicts(all)
+  clashes=detected
   for(const item of clashes){
    if(prev.some(c=>c.file===item.file&&c.ids.join()===item.ids.join()))continue
    const t=board.get(item.ids[0])
@@ -203,6 +206,7 @@ export function coordination(board,api){
      let sent=false
      const deliver=button('核对并发送',async()=>{
       if(sent||voice.busy)return
+      if(entertainment())return done(rehearsal)
       const ids=new Set()
       function valid({item,select,msg}){
        const id=select.value,t=board.get(id)

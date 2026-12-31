@@ -59,3 +59,27 @@ export function hiddenByWall(walls,eye,p,r,height){
  }
  return false
 }
+
+// Keep nearby hands and active physics at full rate. Only decimate distant poses.
+export function poseInterval(distance,quality,crowd,priority){
+ if(priority||distance<=[6,9,11][quality])return 0
+ const load=Math.min(1,Math.max(0,(crowd-12)/36))
+ return Math.min(.26,[.135,.095,.067][quality]*(distance>18?1.55:1)*(1+.58*load))
+}
+// Hysteresis is restricted to the same desk and occupant. Never retain a
+// previous person when the player looks at a new one, or they leave the seat.
+export function deskFocus(){
+ let identity='',since=0,last=null
+ return (now,target,desk,id)=>{
+  const valid=desk&&id&&(target?.desk===desk||target?.employee?.live===id||target?.name==='Alex'&&desk.real)
+  if(!valid){identity='';last=null;return target}
+  const changed=identity!==id||desk!==last?.desk
+  if(changed){identity=id;last={desk,value:target};since=now;return target}
+  if(Boolean(target.desk)===Boolean(last.value.desk)){
+   last.value=target;since=now
+  }else if(now-since>145||last.value.employee&&last.value.employee.live!==id){
+   last.value=target;since=now
+  }
+  return last.value
+ }
+}

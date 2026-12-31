@@ -99,6 +99,7 @@ export function annotate({key,targets,source,review=false,done}){
   if(review&&!picture){status.textContent=tr('请先选择图片');return}
   if(!ask([tr('确认将反馈发送给真实会话？'),(t.name||t.hireName||t.provider)+' #'+t.number,
    picture?tr('将发送图中全部内容，临时图保留约 30 分钟。'):tr('仅发送文字')].join('\n')))return
+  const submitted=Date.now()
   sending=true;send.disabled=true;cancel.disabled=true;note.disabled=true;pick.disabled=true
   try{
    const pct=x=>Math.round(x*10000)/100
@@ -107,7 +108,7 @@ export function annotate({key,targets,source,review=false,done}){
    const res=await fetch('/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
     kind:review?'review':'game',key,id:t.id,round:t.round??t.ref,text,areas,jpeg,confirm:true})})
    if(!res.ok)throw Error(await res.text()||'无法发送，请检查图片大小和会话状态')
-   dialog.close();done?.(t.id)
+   dialog.close();done?.(t.id,{text:text.trim(),submitted})
   }catch(err){status.textContent=tr(err.message)}
   finally{sending=false;cancel.disabled=false;send.disabled=false;note.disabled=false;pick.disabled=targets.length<2}
  })

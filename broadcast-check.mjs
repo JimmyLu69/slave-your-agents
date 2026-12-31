@@ -72,6 +72,15 @@ try{
  await snap('radio')
  let consent=false,dialogs=0
  p.on('dialog',async d=>{dialogs++;if(consent)await d.accept();else await d.dismiss()})
+ if(!live){
+  await p.evaluate(()=>localStorage.officePlayOnly='1')
+  await p.click('#coSendRadio')
+  assert.match(await p.innerText('#coReceipt'),/娱乐模式/)
+  assert.equal(dialogs,0)
+  assert(await p.evaluate(()=>qa.board.all().every(t=>t.round===1)))
+  await p.evaluate(()=>localStorage.officePlayOnly='0')
+  console.log('PASS 22 practice broadcast kept both rounds unchanged')
+ }
  await p.click('#coSendRadio')
  assert.equal(dialogs,1)
  assert(await p.evaluate(()=>qa.board.all().every(t=>t.round===1)))

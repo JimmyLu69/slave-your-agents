@@ -1,3 +1,4 @@
+import {entertainment,rehearsal} from './work-rules.js'
 import {listen} from './voice-input.js'
 import {tr,currentLanguage,languages} from './language.js'
 import {ready,version} from './company.js'
@@ -34,6 +35,7 @@ export function createBroadcast({body,board,all,confirmSend,draft}){
  </div>`
  body.append(shell)
  const find=s=>shell.querySelector(s)
+ if(entertainment())find('.radioCompose h3').textContent='广播演练 · 不会发送'
  const mic=find('#coMic'),text=find('#coBroadcast'),receipt=find('#coReceipt'),send=find('#coSendRadio')
  const checkAll=find('#coRadioAll'),checkNone=find('#coRadioNone'),count=find('#coRadioCount'),list=find('.radioList')
  const entries=new Map(),names=new Map()
@@ -104,6 +106,7 @@ export function createBroadcast({body,board,all,confirmSend,draft}){
  send.onclick=async()=>{
   if(sending||recording||closed||!board.connected())return
   const msg=text.value.trim()
+  if(entertainment()){receipt.textContent=rehearsal;return}
   const chosen=[...entries].filter(([,e])=>e.input.checked&&!e.input.disabled)
   if(!msg||!chosen.length||!confirmSend(tr('广播给 '+chosen.length+' 人')+'\n'+chosen.map(([id])=>names.get(id)).join('\n')+'\n\n'+msg,true))return
   sending=true;tally()
@@ -117,7 +120,7 @@ export function createBroadcast({body,board,all,confirmSend,draft}){
   async function worker(){
    while(index<chosen.length){
     const [id,e]=chosen[index++],t=board.get(id)
-    if(reason(t)||version(t)!==e.stamp||!board.connected()){
+    if(entertainment()||reason(t)||version(t)!==e.stamp||!board.connected()){
      e.result='已跳过 · 状态变化';e.input.checked=false;skipped++
     }else{
      e.state.textContent='提交中'

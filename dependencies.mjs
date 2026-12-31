@@ -103,6 +103,20 @@ export function dependencies({get,report,over,send,desk}){
   }
   return {id:job.id}
  }
+ // Build both edges synchronously. No tick can dispatch half a plan.
+ function sequence({key,source,reviewer,tester,accept}){
+  if(!source||source.via||!reviewer||!tester||new Set([source.id,reviewer.id,tester.id]).size!==3)
+   throw Error('请选择同一项目的三位不同成员')
+  const first=create({key,target:reviewer.id,round:reviewer.round,needs:[source],text:reviewer.text,accept})
+  let next
+  try{
+   next=create({key,target:tester.id,round:tester.round,needs:[{id:reviewer.id,round:reviewer.round+1,via:first.id}],text:tester.text,accept})
+  }catch(e){
+   jobs.delete(first.id);desk?.forget(key,first.id);throw e
+  }
+  for(const id of [first.id,next.id])jobs.get(id).handoff=true
+  return {ids:[first.id,next.id]}
+ }
  function cancel({key,id}){
   const job=jobs.get(id)
   if(!job||job.key!==key||job.state!=='waiting')throw Error(stale)
@@ -117,5 +131,5 @@ export function dependencies({get,report,over,send,desk}){
   desk?.remember(job.key,job.id,{kind:'dependency',queue:[job.text],name:job.name,needs:job.needs.map(n=>n.name),accept:job.accept})
  }
  function checkpoint(key){for(const j of list(key))if(live(j))remember(j)}
- return {create,cancel,list,check,complete,checkpoint,busy:()=>[...jobs.values()].some(live)}
+ return {create,sequence,cancel,list,check,complete,checkpoint,busy:()=>[...jobs.values()].some(live)}
 }

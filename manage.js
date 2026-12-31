@@ -1,3 +1,4 @@
+import {activity} from './work-rules.js'
 import {composerFiles} from './attachment.js'
 import {recordingMode} from './focus.js'
 import {tr,currentLanguage,initLanguage,preserveName,ask as confirm} from './language.js'
@@ -68,7 +69,7 @@ const filterButtons=filters.map(([text],i)=>{
  return b
 })
 const priority=t=>stateOrder.indexOf(kind(t))
-const statusText=t=>labels[kind(t)]
+const statusText=t=>activity(t,labels[kind(t)])
 const statusClass=t=>({wait:'warn',issue:'error',review:'warn',work:'running',idle:'idle'})[kind(t)]
 function order(a,b){
  const rank=priority(a)-priority(b)

@@ -1,3 +1,4 @@
+import {entertainment,rehearsal} from './work-rules.js'
 import {tr,ask} from './language.js'
 import {approvalLine,incident,profile,temperaments,setPersona,partners} from './social.js'
 import {highlight} from './reel.js'
@@ -246,7 +247,7 @@ export function employeeMenu(board,prepare,show,scene){
  }
  const trait=el('label','性格','employeeTrait'),peers=original('small','')
  trait.append(style)
- const assign=button('派单',()=>jump(assign,scene.assign))
+ const assign=button('同项目新开会话',()=>jump(assign,scene.assign))
  const recall=button('召回',()=>dispatch('recall'))
  recall.title='向此会话发送「继续干活」'
  function jump(control,go){
@@ -345,6 +346,7 @@ export function employeeMenu(board,prepare,show,scene){
    screen.disabled=assign.disabled=recall.disabled=more.disabled=stop.disabled=send.disabled=true;view.disabled=!t||sending
    return
   }
+  send.textContent=t.mode==='queue'||t.busy&&(t.mode==='editor'||t.number&&t.provider!=='Codex')?'排队追加':t.mode==='background'&&t.busy?'中断并追加':'发给本人'
   context.textContent=[t.project.name,t.provider,t.number?'#'+t.number:null,tr(board.label(t))].filter(Boolean).join('  ·  ')
   brief.textContent=(t.current||t.title||t.messages?.findLast(m=>m.role==='user')?.text||'').split('\n\n')[0].slice(0,180)
   more.disabled=recall.disabled=!board.canSteer(t)||sending
@@ -361,6 +363,9 @@ export function employeeMenu(board,prepare,show,scene){
  }
  async function dispatch(action){
   if(!valid(action))return
+  if(entertainment()&&(action==='recall'||spoken||dialog.classList.contains('talkLive')||enabled.checked)&&action!=='stop'){
+   note.textContent=rehearsal;return
+  }
   if(action!=='stop'){
    if(action==='steer'&&(voice.busy||!message.value.trim()))return message.focus()
    if(action==='recall'&&!ask(owner+' · '+tr('向此会话发送「继续干活」')+'?'))return
@@ -431,11 +436,8 @@ export function employeeMenu(board,prepare,show,scene){
   anchor=scene&&point
   dialog.classList.toggle('employeeContext',!!anchor)
   dialog.classList.toggle('talkLive',hold)
-  if(anchor)actions.replaceChildren(view,screen,replay,assign,more,recall,stop)
-  else{
-   dialog.style.left=dialog.style.top=''
-   actions.replaceChildren(view,replay,more,stop)
-  }
+  if(!anchor)dialog.style.left=dialog.style.top=''
+  actions.replaceChildren(view,screen,replay,more,assign,recall,stop)
   dialog.showModal();sync();place()
   if(hold&&!voice.mic.disabled)voice.hold()
   else{
@@ -449,14 +451,27 @@ export function employeeMenu(board,prepare,show,scene){
 export function hitSafety(say){
  const k='officeSafeHits'
  const check=$('safeHits'),warning=document.querySelector('.liveTip')
- const enabled=()=>localStorage.getItem(k)==='1'
+ const play=$('playOnly'),enabled=()=>entertainment()||localStorage.getItem(k)==='1'
  const copy=warning?.textContent
  const safe='防误操作已开启，命中不会发送指令。'
  function update(){
   const on=enabled()
+  const practice=entertainment()
+  play.disabled=false
+  play.setAttribute('aria-pressed',String(practice))
+  play.lastChild.textContent=practice?'开':'关'
+  check.disabled=practice
+  if($('ammo'))$('ammo').dataset.link=tr(practice?'娱乐模式':on?'命中仅动画':'命中会催工')
   check.setAttribute('aria-pressed',String(on))
   check.lastChild.textContent=on?'开':'关'
-  if(warning)warning.textContent=on?safe:copy
+  if(warning)warning.textContent=practice?'娱乐模式 · 命中、语音和广播仅演练。文字管理仍连接真实会话。':on?safe:copy
+ }
+ play.onclick=()=>{
+  const practice=entertainment()
+  if(practice&&!ask('退出娱乐模式？语音和广播可发送给真实会话，命中恢复原防误操作设置。'))return
+  localStorage.setItem('officePlayOnly',practice?'0':'1')
+  update()
+  say(practice?'已恢复真实联动':'娱乐模式 · 命中、语音和广播不发指令。文字派单仍生效。')
  }
  check.onclick=()=>{
   if(enabled()&&!ask('命中员工将尝试发送「继续干活」，可能扣费或改动文件。'))return
@@ -465,7 +480,8 @@ export function hitSafety(say){
   say(enabled()?safe:'命中员工将尝试发送「继续干活」，可能扣费或改动文件。')
  }
  check.disabled=false
- window.addEventListener('storage',e=>{if(!e.key||e.key===k)update()})
+ window.addEventListener('office-language',update)
+ window.addEventListener('storage',e=>{if(!e.key||e.key===k||e.key==='officePlayOnly')update()})
  update()
  return enabled
 }

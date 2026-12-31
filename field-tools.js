@@ -1,3 +1,4 @@
+import {patrolOrder} from './work-rules.js'
 import {currentLanguage,tr} from './language.js'
 const $=id=>document.getElementById(id)
 function element(tag,text,cls){
@@ -73,7 +74,7 @@ export function journal(){
  return {observe,read:t=>records.get(t.id)?.key===t.project.key?records.get(t.id).rows.slice():[]}
 }
 
-export function tools(board,{inspect,visit,stopReason,prepare,say}){
+export function tools(board,{inspect,visit,stopReason,prepare,say,handle}){
  const log=journal(),replay=modal('workReplay','工作回放'),hall=modal('deliveryHall','交付展示厅')
  const events=element('div',null,'journalSteps'),view=element('article'),nav=element('div',null,'fieldControls')
  const at=element('span'),bar=element('input'),text=literal('pre',''),owner=literal('strong','')
@@ -155,9 +156,24 @@ export function tools(board,{inspect,visit,stopReason,prepare,say}){
  // Use stable IDs. Recheck availability and seating before every camera move.
  const panel=element('section',null,'fieldPatrol'),label=literal('strong',''),note=literal('span','')
  panel.id='fieldPatrol';panel.hidden=true
- let route=[],index=-1,clock=null
+ let route=[],index=-1,clock=null,handling=false,waiting=null
+ function restore(){
+  if(!handling||document.hidden||stopReason())return
+  clearInterval(waiting);handling=false
+  const t=board.get(route[index])
+  if(t&&['wait','issue','review'].includes(board.state(t))){
+   report(t);panel.hidden=false;suspend.textContent='继续'
+  }else advance()
+ }
+ function attend(fn){
+  const t=board.get(route[index])
+  if(!t)return advance()
+  clearTimeout(clock);clock=null;handling=true;panel.hidden=true
+  fn(t)
+  waiting=setInterval(restore,300)
+ }
  function stop(){
-  clearTimeout(clock);route=[];index=-1;panel.hidden=true;note.textContent=label.textContent=''
+  handling=false;clearInterval(waiting);clearTimeout(clock);clock=null;route=[];index=-1;panel.hidden=true;note.textContent=label.textContent=''
  }
  const more=button('下一位',advance),suspend=button('暂停',()=>{
   if(!clock){schedule();return}
@@ -165,31 +181,36 @@ export function tools(board,{inspect,visit,stopReason,prepare,say}){
  })
  function schedule(){clearTimeout(clock);suspend.textContent='暂停';clock=setTimeout(advance,8500)}
  function report(t){
+  action.textContent=({wait:'审批',issue:'排查',review:'验收'})[board.state(t)]||'看屏幕'
   label.textContent=(index+1)+' / '+route.length+'   '+[board.who(t),t.provider,t.project.name].filter(Boolean).join('  ·  ')
-  note.textContent=[tr(board.label(t)),t.current||t.title,(t.stream||t.answer||t.terminal||t.messages?.at(-1)?.text||'').trim().slice(-120)].filter(Boolean).join('   /   ')
+  const latest=t.stream||t.answer||t.terminal||t.messages?.findLast(m=>m.role==='assistant')?.text
+  const lines=[tr(board.label(t)),t.current||t.title,latest?.trim().slice(-120)]
+  note.textContent=[...new Set(lines.filter(Boolean))].join('   /   ')
  }
  function advance(){
   if(stopReason())return stop()
   while(++index<route.length){
    const t=board.get(route[index])
-   if(!t||board.state(t)!=='work'||visit(t))continue
+   if(!t||board.state(t)==='idle'||visit(t))continue
    report(t);panel.hidden=false;schedule();return
   }
   const empty=panel.hidden;stop();say(empty?'暂无可巡视工位':'巡视结束')
  }
- const read=button('工作回放',()=>{const id=route[index];stop();open(id)})
- panel.append(label,note,suspend,more,read,button('退出',stop))
+ const read=button('工作回放',()=>attend(t=>open(t.id)))
+ const action=button('看屏幕',()=>attend(handle))
+ action.id='fieldHandle'
+ panel.append(label,note,action,suspend,more,read,button('退出',stop))
  document.body.append(panel)
  $('rounds').onclick=()=>{
   stop();prepare()
   if(stopReason())return say('请先结束当前动作')
-  route=board.all().filter(t=>board.state(t)==='work').map(t=>t.id)
+  route=patrolOrder(board.all(),board.state)
   advance()
  }
- window.addEventListener('keydown',e=>{if(route.length&&['Escape','KeyA','KeyS','KeyW','KeyD','KeyM','KeyE','KeyV','Space'].includes(e.code))stop()},true)
- window.addEventListener('pointerdown',e=>{if(route.length&&!panel.contains(e.target))stop()},true)
+ window.addEventListener('keydown',e=>{if(!handling&&route.length&&['Escape','KeyA','KeyS','KeyW','KeyD','KeyM','KeyE','KeyV','Space'].includes(e.code))stop()},true)
+ window.addEventListener('pointerdown',e=>{if(!handling&&route.length&&!panel.contains(e.target))stop()},true)
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
- return {open,get watching(){return panel.hidden||!clock?'':route[index]},observe(){
+ return {open,stop,get watching(){return panel.hidden||!clock?'':route[index]},observe(){
   log.observe(board.all())
   if(!panel.hidden){
    const t=board.get(route[index])

@@ -1530,3 +1530,23 @@ dialog.actionPanel#employeeMenu.employeeContext::backdrop{background:#18181c26;b
 
 body:has(#fieldPatrol:not([hidden])) #patrol{display:none}
 .fieldDialog .journalSteps button[aria-current=true]{color:white;background:#34373b}
+
+#deskCommand:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px var(--rail);background:#272729}
+#deskCommand input{min-width:100px;flex:1 1 200px;padding:10px 12px;border:0;border-radius:9px;color:inherit;background:#39393d;font:inherit}
+#deskCommand button{border:0;border-radius:8px;padding:10px 14px;background:#eeeff4;color:#222227;cursor:pointer}
+#deskCommand button:disabled{opacity:.6}
+#deskCommand output{font-size:13px}
+#employeeMenu:not(.employeeContext) .employeeActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#employeeMenu .employeeActions[hidden]{display:none!important}
+#employeeMenu:not(.employeeContext) .employeeActions button:last-child{grid-column:1/-1;color:var(--red,#a34233)}
+
+#ammo[data-link]::after{content:attr(data-link);font-size:11px;display:block;opacity:.86}
+
+#coLevels:not([hidden]){display:flex;gap:16px;max-width:100%;overflow:auto;padding:8px 0 14px;scroll-snap-type:x proximity}
+#coBody #coLevels button{display:grid;flex:0 0 204px;text-align:start;background:var(--mist);border:none;border-radius:14px;padding:14px 16px;gap:9px;scroll-snap-align:start}
+#coLevels bdi{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#coLevels .coSeatMap{display:grid;grid-template-columns:repeat(12,9px);gap:5px;min-height:10px}
+.coSeatMap i{height:8px;border-radius:2px;background:#c3c5c9}
+.coSeatMap i[data-state="work"]{background:#3567a3}
+.coSeatMap i:is([data-state="wait"],[data-state="issue"]){background:#b26a32}
+.coSeatMap i[data-state="review"]{background:#8268aa}

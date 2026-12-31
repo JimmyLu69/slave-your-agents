@@ -94,7 +94,7 @@ try{
  await action('查看会话')
  await page.waitForSelector('aside:not([hidden])')
  assert.equal(await page.getAttribute('#taskRows [aria-pressed=true]','data-task'),issue)
- assert.equal(await page.innerText('#taskPhase'),'异常')
+ assert.equal(await page.innerText('#taskPhase'),'出错')
  for(const [id,state] of [[issue,'issue'],[permission,'wait'],[review,'review']]){
   const button=page.locator('#filters [data-status='+state+']')
   await button.click()

@@ -546,3 +546,9 @@ body > aside :is([data-state=wait] .health,#taskPhase[data-kind=wait])::before {
 body > aside :is([data-state=review] .health,#taskPhase[data-kind=review])::before { background: var(--accent) }
 body > aside #taskPhase[data-kind=issue] { color: var(--danger) }
 body > aside #taskPhase[data-kind=issue]::before { background: var(--danger) }
+
+#receipt details{max-height:112px;overflow:auto;overflow-wrap:anywhere;white-space:normal}
+#receipt summary{cursor:pointer}
+#receipt details p{margin:5px 0}
+#opsDetail .prEvidence{display:block;margin-bottom:9px;font-size:14px}
+#opsDetail .prEvidence[data-verdict=fail]{color:#a24729}

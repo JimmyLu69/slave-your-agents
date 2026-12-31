@@ -110,7 +110,7 @@ export function office(projects,available,emit,hooks={}){
   }
   const review=approvals(state,publish)
   function message(role,text,image){
-   state.messages.push({role,text:text?.slice(-6000)||'',image,at:Date.now()})
+   state.messages.push({role,round:state.round,text:text?.slice(-6000)||'',image,at:Date.now()})
    if(state.messages.length>16)state.messages.shift()
   }
   function publish(line=''){
@@ -150,7 +150,7 @@ export function office(projects,available,emit,hooks={}){
    if(status==='已完成'){
     const image=state.messages.findLast(m=>m.role==='assistant'&&m.at>=state.startedAt&&m.image)?.image||
      (worktree&&process.env.SYA_PREVIEWS!=='off'&&ws.image?.revision>state.startRevision?ws.image:undefined)
-    state.delivery={round:state.round,at:state.endedAt,startedAt:state.startedAt,request:prompt.slice(0,2000),
+    state.delivery={testRuns:state.testRuns,terminal:state.terminal?.slice(-6000),round:state.round,at:state.endedAt,startedAt:state.startedAt,request:prompt.slice(0,2000),
      answer:state.answer?.slice(-6000),patch:state.patch,image,sharedImage:!image&&ws.revision>state.startRevision&&ws.image?.revision>state.startRevision?ws.image:undefined}
    }
    hooks.finish?.(state)
@@ -176,7 +176,7 @@ export function office(projects,available,emit,hooks={}){
    const turnId=q.turnId||q.turn?.id
    if(turn&&turnId&&turnId!==turn)return
    if(!turn&&turnId&&previousTurn===turnId)return
-   if(method==='turn/started'&&turnId){turn=turnId;publish()}
+   if(method==='turn/started'&&turnId){turn=turnId;state.startedRound=state.round;publish()}
    if(method==='thread/tokenUsage/updated'&&q.threadId===thread){
     const usage=counters(q.tokenUsage?.total)
     if(usage){state.usage=combine(priorUsage,usage);hooks.measured?.(state,usage);publish()}
@@ -208,6 +208,7 @@ export function office(projects,available,emit,hooks={}){
      state.display='terminal';publish()
     }
     if((start||done)&&item?.type==='fileChange'&&item.changes?.length){
+     state.editing=start?item.changes.map(c=>c.path).filter(v=>typeof v==='string').slice(0,32):[]
      state.patch=item.changes.slice(-12).map(c=>[c.path,c.diff?.slice(-12000)].filter(Boolean).join('\n')).join('\n').slice(-12000)
      state.display='patch';publish()
     }
@@ -284,7 +285,7 @@ export function office(projects,available,emit,hooks={}){
    const round=++state.round
    commands.clear();fileReviews.clear()
    message('user',text)
-   Object.assign(state,{stage:'work',adjustments:0,changed:[],stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now(),
+   Object.assign(state,{stage:'work',adjustments:0,changed:[],editing:[],stream:'',status:'工作中',answer:'',diff:'',current:text.slice(0,100),startedAt:Date.now(),
     patch:'',terminal:'',testRuns:null,display:'',problem:'',endedAt:null,startRevision:ws.revision})
    hooks.begin?.(state,text)
    hooks.tools?.record(state.round===1?'run':source,state,text)

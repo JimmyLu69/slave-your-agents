@@ -440,7 +440,7 @@ try{
  console.log('PASS: chair, lamp, skeletal hand pose, seated task switching and controls, stand up')
  await p.reload();await ready();await active(2)
  await p.evaluate(id=>qa.converse(qa.staff.team.find(m=>m.live===id)),ids[2])
- assert.deepEqual(await p.locator('#employeeMenu .employeeActions button').allTextContents(),['查看进度','工作回放','追加任务','中断工作'])
+ assert.deepEqual(await p.locator('#employeeMenu .employeeActions button').allTextContents(),['查看进度','查看屏幕','工作回放','追加任务','同项目新开会话','召回','中断工作'])
  await p.click('#employeeMenu .mainAction')
  await p.waitForFunction(id=>qa.drink.viewingSession===id,ids[2])
  assert.equal(await p.getAttribute('#taskRows [aria-pressed=true]','data-task'),ids[2])
